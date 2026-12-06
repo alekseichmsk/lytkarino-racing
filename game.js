@@ -1732,8 +1732,11 @@ const MIR=[];window.__MIR=MIR;function mirror(w,h,pos,ry,cpos,cry,fov){const rt=
 mirror(.2,.05,[0,1.42,-.452],0,[0,1.4,-.3],Math.PI,28);
 mirror(.2,.1,[-1.0,1.0,-.668],-.25,[-1.06,1.0,-.75],Math.PI-.3,40);
 mirror(.2,.1,[1.0,1.0,-.668],.25,[1.06,1.0,-.75],Math.PI+.3,40);
-MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;const LOWM=GSET.preset==='low';const dv=mobile&&!/mfull/.test(Q)?3:(GSET.mrate|0)>=2?2:1;if(mfr%dv)return;mrr++;
- // full rate: every mirror every frame (desktop & phones); Low: round-robin one mirror per frame
+MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
+ const rateInterval=(GSET.mrate|0)>=2?2:1;
+ const interval=/[?&]mfull(?:=|&|$)/.test(Q)?rateInterval:Math.max(presetInterval,rateInterval);
+ if(mfr%interval)return;mrr++;
+ // Low and medium spread mirror updates over multiple frames. Ultra updates all mirrors together.
  const RR=GSET.preset!=='ultra';const list=RR?[MIR[mrr%MIR.length]]:MIR;const hid=[];const hide=x=>{if(x.visible){x.visible=false;hid.push(x);}};const light=mobile||LOWM||GSET.preset!=='ultra';// perf: one mirror per frame + no small props in mirrors (was 3 extra full-scene renders/frame on desktop)
  if(GRASS.m)hide(GRASS.m);if(light){(window.__TREECH||[]).forEach(g=>{if(g.userData.r<1)hide(g);});(window.__FURNCH||[]).forEach(hide);Object.values(NEAR.im).forEach(hide);(PCAR.ch||[]).forEach(hide);}if(window.__XM&&__XM.int)__XM.int.forEach(hide);
  if(!MIR.glass){MIR.glass=[];const T=new Set(MIR.map(m=>m.rt.texture));S.traverse(x=>{if(x.isMesh&&x.material&&!Array.isArray(x.material)&&T.has(x.material.map))MIR.glass.push(x);});}
