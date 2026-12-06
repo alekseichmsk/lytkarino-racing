@@ -1119,10 +1119,25 @@ const WH=[];{const tire=new THREE.MeshStandardMaterial({color:0x111111,roughness
   const r=new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.29,20),rim);r.rotation.z=Math.PI/2;sp.add(r);
   for(let k=0;k<5;k++){const a=k/5*Math.PI*2,sk=new THREE.Mesh(new THREE.BoxGeometry(.3,.05,.03),rim);sk.position.set(s*.15,Math.sin(a)*.13,Math.cos(a)*.13);sk.rotation.x=-a;sk.rotation.z=0;sp.add(sk);}
   WH.push({g,sp,f});});}
-const procShow=v=>body.children.forEach(o=>o.visible=v);if(THREE.GLTFLoader&&!/nomodel/.test(Q))procShow(false);const cabPH=[];if(THREE.GLTFLoader&&!/nomodel/.test(Q)){cab.children.forEach(o=>{if(o.isCamera||o.isLight||!o.visible)return;o.visible=false;cabPH.push(o);});const ov=document.createElement('div');ov.id='carLoad';ov.textContent='Загрузка машины…';ov.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0d10;color:#ddd;font:600 18px sans-serif;z-index:50;pointer-events:none;transition:opacity .4s';if(!window.__LDR)document.body.appendChild(ov);const iv=setInterval(()=>{if(XM&&(XM.ok&&XM.cabOk||XM.fail)){clearInterval(iv);ov.style.opacity=0;setTimeout(()=>ov.remove(),500);}},100);}// no placeholder flash: procedural X5 only shown if the glb fails
+const loadX5Model=!!THREE.GLTFLoader&&!/nomodel/.test(Q);
+const procShow=v=>body.children.forEach(o=>o.visible=v);
+const cabPH=[];
+if(loadX5Model){
+ procShow(false);
+ cab.children.forEach(o=>{if(o.isCamera||o.isLight||!o.visible)return;o.visible=false;cabPH.push(o);});
+ if(!window.__LDR){
+  const ov=document.createElement('div');ov.id='carLoad';ov.textContent='Загрузка машины…';ov.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0d10;color:#ddd;font:600 18px sans-serif;z-index:50;pointer-events:none;transition:opacity .4s';
+  document.body.appendChild(ov);
+  const iv=setInterval(()=>{if(XM.ready){clearInterval(iv);ov.style.opacity=0;setTimeout(()=>ov.remove(),500);}},100);
+ }
+}
 // ---------- Sketchfab "2024 BMW X5 xDrive40i" by ddiaz-design (CC BY-NC-SA 4.0), optimised glb; procedural body stays as fallback ----------
-const XM={ok:0,t0:performance.now(),eye:(/eye=([-\d.]+),([-\d.]+),([-\d.]+)/.exec(Q)||[0,-.394,1.32,.12]).slice(1).map(Number)};window.__XM=XM;
-if(THREE.GLTFLoader&&!/nomodel/.test(Q)){const ld=new THREE.GLTFLoader();if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);
+const XM={ok:0,ready:!loadX5Model,t0:performance.now(),eye:(/eye=([-\d.]+),([-\d.]+),([-\d.]+)/.exec(Q)||[0,-.394,1.32,.12]).slice(1).map(Number)};window.__XM=XM;
+function x5Fallback(error){
+ console.warn('X5 model failed, keeping procedural body',error);
+ procShow(true);cabPH.forEach(o=>o.visible=true);XM.fail=1;XM.ready=true;
+}
+if(loadX5Model){const ld=new THREE.GLTFLoader();if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);
  ld.load('models/x5.glb',gl=>{const root=gl.scene;const N={};root.traverse(o=>{if(o.name)N[o.name]=N[o.name]||o;if(o.isMesh){o.castShadow=true;o.receiveShadow=false;const ms=Array.isArray(o.material)?o.material:[o.material];if(mobile&&!/nomlam/.test(Q)){const cv=m=>{if(!m||!(m.isMeshStandardMaterial))return m;if(m.name=='CARPAINT'||m.name=='WINDOWS'||m.transparent||m.transmission>0)return m.isMeshPhysicalMaterial?(()=>{const n=new THREE.MeshStandardMaterial();THREE.MeshStandardMaterial.prototype.copy.call(n,m);n.transparent=m.transparent||m.transmission>0;return n;})():m;const n=new THREE.MeshLambertMaterial({name:m.name,color:m.color,map:m.map,emissive:m.emissive,emissiveMap:m.emissiveMap,emissiveIntensity:m.emissiveIntensity,alphaMap:m.alphaMap,transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,side:m.side,vertexColors:m.vertexColors});n.color.multiplyScalar(1-.5*(m.metalness||0));return n;};o.material=Array.isArray(o.material)?o.material.map(cv):cv(o.material);}(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.transmission>0){m.transmission=0;m.transparent=true;m.opacity=.4;m.depthWrite=false;}if(m.name=='CARPAINT'){m.color.setHex(0x2d4f93);m.metalness=.6;m.roughness=.3;}m.envMapIntensity=1;if(m.name=='WINDOWS'&&!m.userData.wz){m.userData.wz=1;const g=o.geometry;g.computeBoundingBox();const gb=g.boundingBox;const cb=new THREE.Box3().setFromObject(root);const inv=new THREE.Matrix4().copy(o.matrixWorld).invert();const cc=cb.getCenter(new THREE.Vector3()).applyMatrix4(inv);
  // rear end of the glass = the end farther from the car centre; front windows (windshield + front doors) clear, rear tinted
  const rearPlus=(gb.max.z-cc.z)>(cc.z-gb.min.z);const span=gb.max.z-gb.min.z;const cut=rearPlus?gb.min.z+span*.56:gb.max.z-span*.56;m.color.setHex(0xcfdde4);m.opacity=.12;
@@ -1153,7 +1168,8 @@ if(THREE.GLTFLoader&&!/nomodel/.test(Q)){const ld=new THREE.GLTFLoader();if(wind
   const xb=new THREE.Group();xb.add(root);XM.root=root;XM.int=[N.Interior,N.Steering].filter(Boolean);
   const nw=[];[['Wheel_FL','Caliper_FL',1],['Wheel_FR','Caliper_FR',1],['Wheel_RL',null,0],['Wheel_RR',null,0]].forEach(([wn,cn,f])=>{const w=N[wn];if(!w)return;const g=new THREE.Group();g.position.copy(w.position).add(root.position);xb.add(g);w.position.set(0,0,0);g.add(w);if(cn&&N[cn]){N[cn].position.set(0,0,0);g.add(N[cn]);}nw.push({g,sp:w,f});});
   if(N.Steering){const ax=(N.Steering.userData&&N.Steering.userData.axis)||[0,.909,.417];XM.sw=N.Steering;XM.swQ=N.Steering.quaternion.clone();XM.swAx=new THREE.Vector3(ax[0],ax[2],-ax[1]).normalize();}
-  if(nw.length==4&&!/nocabmodel/.test(Q)){// cabin: clone of body+interior+steering with cheap unlit-ish materials, procedural cabin hidden except screens/mirrors
+  if(nw.length!==4){x5Fallback(new Error('X5 model is missing wheel meshes'));return;}
+  if(!/nocabmodel/.test(Q)){// cabin: clone of body+interior+steering with cheap unlit-ish materials, procedural cabin hidden except screens/mirrors
    const cx=root.clone(true),MC={};
    // Poly Haven CC0 cabin textures: fabric_leather_02 (wheel rim, armrests/edges), velour_velvet (seats, doors, headliner lighter), coated_pine (fineline wood trims)
    const CTON=!/[?&]nocabtex/.test(Q);const CTLO=GSET.preset==='low'||mobile;const CT=!CTON?{}:(()=>{const L=new THREE.TextureLoader(),S=(mobile||CTLO)?512:1024,t=(n,srgb)=>{const x=L.load('tex/cab/'+n+S+'.webp');x.wrapS=x.wrapT=THREE.RepeatWrapping;x.anisotropy=4;if(srgb)x.encoding=THREE.sRGBEncoding;return x;};
@@ -1242,7 +1258,12 @@ if(THREE.GLTFLoader&&!/nomodel/.test(Q)){const ld=new THREE.GLTFLoader();if(wind
   const w=u1-u0,ht=v1-v0,dist=ctr.distanceTo(E);o.c.fov=2*Math.atan(ht/2/dist)*57.3*fovK;o.c.aspect=w/ht;o.c.near=near;o.c.updateProjectionMatrix();o.fit={w,ht,ctr,N};return true;};
  MIR[0].aim=new THREE.Vector3(0,1.42,2.6);const ok=[fit(MIR[0],c=>Math.abs(c.x)<.13&&c.y>1.42&&c.y<1.5&&c.z<-.4&&c.z>-.53,2.6,.08),fit(MIR[1],c=>c.x<-.89&&c.y>1.12&&c.y<1.3&&c.z<-.54&&c.z>-.66,1.9,.25),fit(MIR[2],c=>c.x>.89&&c.y>1.12&&c.y<1.3&&c.z<-.54&&c.z>-.66,2.2,.25)];
  XM.mirOk=ok;cx.traverse(q=>{if(q.isMesh&&q.name=='Body_8')XM.cabWin=q;});MIR[0].modelCab=true;}cam.position.set(-.394,1.22,.15);XM.cabOk=1;if(CTON&&CT.wc)setTimeout(()=>{try{woodTrim(cx);}catch(e){console.warn('wood trim',e);}try{woodRim(cx);}catch(e){console.warn('wood rim',e);}},300);}
-  if(nw.length==4){body.children.forEach(o=>o.visible=false);WH.length=0;nw.forEach(w=>WH.push(w));body.add(xb);XM.ok=1;console.log('X5 model loaded in',(performance.now()-XM.t0).toFixed(0),'ms');}},undefined,e=>{console.warn('X5 model failed, keeping procedural body',e);procShow(true);cabPH.forEach(o=>o.visible=true);XM.fail=1;});}
+  if(!XM.cabOk)cabPH.forEach(o=>o.visible=true);
+  body.children.forEach(o=>o.visible=false);WH.length=0;nw.forEach(w=>WH.push(w));body.add(xb);
+  XM.ok=1;XM.ready=true;
+  console.log('X5 model loaded in',(performance.now()-XM.t0).toFixed(0),'ms');
+ },undefined,x5Fallback);
+}
 // ---------- cabin look: PMREM room environment for reflections, procedural leather grain normal, window fill + night ambient lights ----------
 const CABX={};{try{if(THREE.RoomEnvironment&&!(GSET.preset==='low'||mobile)){const pm=new THREE.PMREMGenerator(R);CABX.env=pm.fromScene(new THREE.RoomEnvironment(),.04).texture;pm.dispose();}}catch(e){}
  const N=256,c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d');const id=g.createImageData(N,N);const H=new Float32Array(N*N);for(let i=0;i<N*N;i++)H[i]=Math.random();
@@ -1711,8 +1732,11 @@ const MIR=[];window.__MIR=MIR;function mirror(w,h,pos,ry,cpos,cry,fov){const rt=
 mirror(.2,.05,[0,1.42,-.452],0,[0,1.4,-.3],Math.PI,28);
 mirror(.2,.1,[-1.0,1.0,-.668],-.25,[-1.06,1.0,-.75],Math.PI-.3,40);
 mirror(.2,.1,[1.0,1.0,-.668],.25,[1.06,1.0,-.75],Math.PI+.3,40);
-MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;const LOWM=GSET.preset==='low';const dv=mobile&&!/mfull/.test(Q)?3:(GSET.mrate|0)>=2?2:1;if(mfr%dv)return;mrr++;
- // full rate: every mirror every frame (desktop & phones); Low: round-robin one mirror per frame
+MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
+ const rateInterval=(GSET.mrate|0)>=2?2:1;
+ const interval=/[?&]mfull(?:=|&|$)/.test(Q)?rateInterval:Math.max(presetInterval,rateInterval);
+ if(mfr%interval)return;mrr++;
+ // Low and medium spread mirror updates over multiple frames. Ultra updates all mirrors together.
  const RR=GSET.preset!=='ultra';const list=RR?[MIR[mrr%MIR.length]]:MIR;const hid=[];const hide=x=>{if(x.visible){x.visible=false;hid.push(x);}};const light=mobile||LOWM||GSET.preset!=='ultra';// perf: one mirror per frame + no small props in mirrors (was 3 extra full-scene renders/frame on desktop)
  if(GRASS.m)hide(GRASS.m);if(light){(window.__TREECH||[]).forEach(g=>{if(g.userData.r<1)hide(g);});(window.__FURNCH||[]).forEach(hide);Object.values(NEAR.im).forEach(hide);(PCAR.ch||[]).forEach(hide);}if(window.__XM&&__XM.int)__XM.int.forEach(hide);
  if(!MIR.glass){MIR.glass=[];const T=new Set(MIR.map(m=>m.rt.texture));S.traverse(x=>{if(x.isMesh&&x.material&&!Array.isArray(x.material)&&T.has(x.material.map))MIR.glass.push(x);});}
@@ -1920,8 +1944,11 @@ const NAV={on:false,route:null,dest:null,name:'',t:0,next:null};window.__NAV=NAV
    // player
    {const [a,c]=toS(st.x,st.z),an=Math.atan2(Math.cos(st.h),Math.sin(st.h));g.save();g.translate(a,c);g.rotate(an);g.fillStyle='#3fa8ff';g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.moveTo(13,0);g.lineTo(-9,9);g.lineTo(-4,0);g.lineTo(-9,-9);g.closePath();g.fill();g.stroke();g.restore();}
    info.textContent=(NAV.on?NAV.txt()+(NAV.name?'  →  '+NAV.name:''):'Нажмите на карту, чтобы проложить маршрут')+'   ·   '+(window.__ADR?__ADR.txt:'');bClr.style.display=NAV.on?'block':'none';};
-  let lastDraw=0;const loop=t=>{if(!FM.open)return;if(FM.dirty||t-lastDraw>250){lastDraw=t;draw();}requestAnimationFrame(loop);};
-  const open=()=>{if(FM.open)return;FM.open=true;dv.style.display='block';fit();FM.cx=st.x;FM.cz=st.z;requestAnimationFrame(loop);};const close=()=>{FM.open=false;dv.style.display='none';};NAV.mapOpen=open;NAV.mapClose=close;
+  let lastDraw=0,mapFrame=null;
+  const loop=t=>{if(FM.dirty||t-lastDraw>250){lastDraw=t;draw();}mapFrame=requestAnimationFrame(loop);};
+  const open=()=>{if(FM.open)return;FM.open=true;dv.style.display='block';fit();FM.cx=st.x;FM.cz=st.z;mapFrame=requestAnimationFrame(loop);};
+  const close=()=>{FM.open=false;cancelAnimationFrame(mapFrame);mapFrame=null;dv.style.display='none';};
+  NAV.mapOpen=open;NAV.mapClose=close;
   // pointers: drag pan, pinch zoom, tap waypoint
   const pts=new Map();let moved=0,pinch0=0,sc0=1;
   dv.addEventListener('pointerdown',e=>{dv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=pts.size>1?99:0;if(pts.size===2){const [p,q]=[...pts.values()];pinch0=Math.hypot(p[0]-q[0],p[1]-q[1]);sc0=FM.sc;}});
@@ -2119,7 +2146,7 @@ const FinalShader={uniforms:{tDiffuse:{value:null},uTone:{value:0},uExp:{value:1
    if(uVig>0.){vec2 d=vUv-.5;col*=1.-uVig*smoothstep(.35,.85,length(d*vec2(1.25,1.)));}
    if(uGrain>0.)col+=(h(vUv*vec2(1733.,977.)+uT)-.5)*uGrain;gl_FragColor=vec4(col,1.);}`};
 function postBuild(){const g=GSET,want=!!(g.bloom||g.ssao||g.mblur||g.dof||g.tone||g.vig||g.grain||g.aa)&&!!THREE.EffectComposer;
- if(POST.c){POST.c.passes.forEach(p=>p.dispose&&p.dispose());POST.c=null;}POST.on=want;if(!want)return;
+ if(POST.c){POST.c.passes.forEach(p=>p.dispose&&p.dispose());POST.c.dispose();POST.c=null;}POST.on=want;if(!want)return;
  const w=innerWidth,h=innerHeight,rt=new THREE.WebGLRenderTarget(w*R.getPixelRatio(),h*R.getPixelRatio(),{type:THREE.HalfFloatType});if(g.aa>=2&&R.capabilities.isWebGL2)rt.samples=g.aa>=3?8:4;POST.msaa=rt.samples|0;const c=new THREE.EffectComposer(R,rt);c.setPixelRatio(R.getPixelRatio());c.setSize(w,h);
  POST.rp=new THREE.RenderPass(S,cam);c.addPass(POST.rp);
  POST.ssao=null;if(g.ssao&&THREE.SSAOPass){const p=new THREE.SSAOPass(S,cam,w,h);p.kernelRadius=.6;p.minDistance=.0004;p.maxDistance=.02;p.output=THREE.SSAOPass.OUTPUT.Default;c.addPass(p);POST.ssao=p;}
@@ -2415,4 +2442,4 @@ requestAnimationFrame(frame);
 
 
 // cabin glass haze fix: the X5 'WINDOWS'/'D_Glass' MeshStandard glass added an un-dimmed specular/env veil (pale grey haze over the whole view from inside); swap for a plain tinted basic material
-{const gfx=()=>{if(!(window.__XM&&__XM.ok))return setTimeout(gfx,1000);const rep={};let n=0;__S.traverse(o=>{if(!o.isMesh)return;const on=o.name,one=m=>{if(!m||!m.transparent)return m;let nm=m.name;if(!nm&&m.isMeshStandardMaterial&&m.opacity<.6)nm=on==='Body_8'?'WINDOWS':on==='Body_11'?'D_Glass':'';if(!(nm==='WINDOWS'||nm==='D_Glass'))return m;m={name:nm,opacity:m.opacity,side:m.side,uuid:m.uuid};if(!rep[m.uuid]){const b=new THREE.MeshBasicMaterial({name:m.name+'_b',color:m.name==='WINDOWS'?0x18222a:0x050607,transparent:true,opacity:m.name==='WINDOWS'?.16:Math.min(m.opacity,.35),depthWrite:false,side:m.side});b.userData.glass=1;rep[m.uuid]=b;}n++;return rep[m.uuid];};o.material=Array.isArray(o.material)?o.material.map(one):one(o.material);});if(!n)setTimeout(gfx,3000);};if(!/oldglass/.test(location.search))gfx();}
+{const gfx=()=>{if(!(window.__XM&&__XM.ok)){if(!window.__XM||!__XM.ready)setTimeout(gfx,1000);return;}const rep={};let n=0;__S.traverse(o=>{if(!o.isMesh)return;const on=o.name,one=m=>{if(!m||!m.transparent)return m;let nm=m.name;if(!nm&&m.isMeshStandardMaterial&&m.opacity<.6)nm=on==='Body_8'?'WINDOWS':on==='Body_11'?'D_Glass':'';if(!(nm==='WINDOWS'||nm==='D_Glass'))return m;m={name:nm,opacity:m.opacity,side:m.side,uuid:m.uuid};if(!rep[m.uuid]){const b=new THREE.MeshBasicMaterial({name:m.name+'_b',color:m.name==='WINDOWS'?0x18222a:0x050607,transparent:true,opacity:m.name==='WINDOWS'?.16:Math.min(m.opacity,.35),depthWrite:false,side:m.side});b.userData.glass=1;rep[m.uuid]=b;}n++;return rep[m.uuid];};o.material=Array.isArray(o.material)?o.material.map(one):one(o.material);});if(!n)setTimeout(gfx,3000);};if(!/oldglass/.test(location.search))gfx();}
