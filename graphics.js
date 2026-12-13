@@ -125,28 +125,81 @@ const RacingGraphics = (() => {
       sh.uniforms.citySky = uniforms.citySky;
       sh.uniforms.cityFill = uniforms.cityFill;
       let code = '';
-      if (kind === 'paint') {
-        // Clear-coat tint and a world-space skyline reflected in body panels.
-        // Uses the existing normal and a few ALU operations, no cube camera.
+      if (kind === 'paint' || kind === 'glass') {
+        // Both materials look up the same local silhouettes. The camera ray
+        // changes over a curved body panel, while the street stays in place.
+        sh.uniforms.cityBlock = uniforms.cityBlock;
+        sh.uniforms.streetOrigin = uniforms.streetOrigin;
+        sh.uniforms.streetLamps = uniforms.streetLamps;
+        sh.vertexShader = 'varying vec3 panelPosition;\n' + sh.vertexShader.replace(
+          '#include <project_vertex>',
+          'panelPosition=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+        sh.fragmentShader = `varying vec3 panelPosition;
+          uniform sampler2D cityBlock;
+          uniform vec2 streetOrigin;
+          uniform float streetLamps;
+        ` + sh.fragmentShader;
         code = `
           vec3 eye = normalize(vViewPosition);
           vec3 ray = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
-          float rim = 1. - max(0., dot(eye,normal));
-          float sky = smoothstep(-.12,.24,ray.y);
-          float band = 1. - smoothstep(.0,.12,abs(ray.y-.19));
-          vec3 reflection = citySky * (sky*.52 + .35*band);
-          outgoingLight = outgoingLight * .77 + reflection * (.14 + .52*rim*rim)
-            + cityFill * vec3(.016,.038,.085);
+          float rim = 1.-clamp(dot(eye,normal),0.,1.);
+          vec2 base = (panelPosition.xz - streetOrigin)/160.;
+          vec3 nearBlock = texture2D(cityBlock,base+ray.xz*(12./160.)).rgb;
+          vec3 farBlock = texture2D(cityBlock,base+ray.xz*(27./160.)).rgb;
+          float roof = max(nearBlock.r*.78,farBlock.r*.39);
+          float openSky = smoothstep(roof-.08,roof+.12,ray.y);
+          float line = 1.-smoothstep(.0,.085,abs(ray.y-roof-.04));
+          vec3 clouds = mix(vec3(1.,.98,.95),vec3(.44,.61,.84),clamp(ray.y,0.,1.));
+          vec3 reflection = citySky * (clouds*(.09+.71*openSky) + .32*line);
+          vec2 lights = (nearBlock.gb+.53*farBlock.gb)*streetLamps;
+          reflection += vec3(1.,.57,.23)*(lights.x*.45+lights.y)*smoothstep(-.15,.09,ray.y);
+          ${kind === 'paint' ? `
+            outgoingLight = outgoingLight*.76 + reflection*(.17+.51*rim*rim)
+              + vec3(.016,.038,.085)*(.24+.76*cityFill);
+          ` : `
+            outgoingLight = outgoingLight*.65 + reflection*(.43+.44*rim*rim);
+            diffuseColor.a += (1.-diffuseColor.a)*(.28*rim*rim+.12*openSky);
+          `}
         `;
       } else if (kind === 'cabin') {
         code = `
           vec3 bounce = sqrt(max(outgoingLight,vec3(0.)));
-          outgoingLight = outgoingLight*.68 + bounce*.38
-            + cityFill*vec3(.013,.016,.021);
+          vec3 leather = outgoingLight*.59 + bounce*.53;
+          // Roll off bright console trim without clipping the brushed highlights.
+          outgoingLight = leather/(1.+leather*.49)
+            + (.45+.55*cityFill)*vec3(.022,.031,.042);
+        `;
+      } else if (kind === 'canopy') {
+        // The close meshes and the distant atlas use the same colour curve.
+        // Height and per-instance variation are computed once per vertex.
+        sh.vertexShader = 'varying vec2 leafLight;\n' + sh.vertexShader.replace(
+          '#include <fog_vertex>', `
+            #include <fog_vertex>
+            leafLight = vec2(-1.,0.);
+            #ifdef USE_INSTANCING
+              vec2 foot = instanceMatrix[3].xz;
+              float h = ${mat.userData.atlas ? 'uv.y' : 'position.y*.085'};
+              leafLight = vec2(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))));
+            #endif`);
+        sh.fragmentShader = 'varying vec2 leafLight;\n' + sh.fragmentShader;
+        code = `
+          if(leafLight.x>=0.){
+            float topLight = smoothstep(.08,.88,leafLight.x);
+            vec3 tint = mix(vec3(.79,.98,1.0),vec3(1.11,1.02,.85),leafLight.y);
+            vec3 fill = sqrt(max(vec3(0.),diffuseColor.rgb));
+            outgoingLight = outgoingLight*tint*(.86+.29*topLight)
+              + fill*(vec3(.043,.083,.125)+cityFill*(.16+.29*topLight)*tint);
+          }
         `;
       } else {
+        sh.vertexShader = 'varying float wallHeight;\n' + sh.vertexShader.replace(
+          '#include <begin_vertex>', '#include <begin_vertex>\nwallHeight=position.y;');
+        sh.fragmentShader = 'varying float wallHeight;\n' + sh.fragmentShader;
         code = `
-          outgoingLight = outgoingLight*.73 + sqrt(max(outgoingLight,vec3(0.)))*.34;
+          float baseShade = smoothstep(.0,3.8,wallHeight);
+          outgoingLight = (outgoingLight*.74 + sqrt(max(outgoingLight,vec3(0.)))*.38)
+            * mix(vec3(.72,.77,.84),vec3(1.05,1.035,1.),baseShade);
+          outgoingLight += vec3(.012,.022,.04)*(1.-cityFill);
         `;
       }
       sh.fragmentShader = 'uniform vec3 citySky; uniform float cityFill;\n' +
@@ -161,11 +214,107 @@ const RacingGraphics = (() => {
     return c;
   }
 
+  // Staggered concrete pavers with narrow bevels and a dirt strip at the curb.
+  function paving(g,size) {
+    let seed=41;
+    const rand=()=> (seed=seed*16807%2147483647)/2147483647;
+    const w=size/4,h=size/8;
+    g.fillStyle='#676866';
+    g.fillRect(0,0,size,size);
+    for(let j=0;j<8;j++) {
+      for(let i=0;i<4;i++){
+        const x=(i-(j%2)*.5)*w,y=j*h,c=Math.round(153+rand()*21);
+        for(const a of x<0?[x,x+size]:[x]){
+          g.fillStyle='#c6c3ba';
+          g.fillRect(a+1,y+1,w-1,h-1);
+          g.fillStyle='rgb('+c+','+c+','+(c-4)+')';
+          g.fillRect(a+2,y+2,w-2,h-2);
+        }
+      }
+    }
+    const edge=g.createLinearGradient(0,0,size,0);
+    edge.addColorStop(0,'rgba(46,40,24,.42)');
+    edge.addColorStop(.09,'rgba(46,40,24,0)');
+    edge.addColorStop(.9,'rgba(46,40,24,0)');
+    edge.addColorStop(1,'rgba(46,40,24,.29)');
+    g.fillStyle=edge;
+    g.fillRect(0,0,size,size);
+  }
+
+  // Shared by the car and wet road. Footprints carry approximate heights
+  // in R, window streaks in G, lamp highlights in B. No reflection camera.
+  function blockMap() {
+    const size=256;
+    const canvas=stamp(size,()=>{});
+    const ctx=canvas.getContext('2d');
+    const texture=new THREE.CanvasTexture(canvas);
+    texture.flipY=false;
+    texture.generateMipmaps=false;
+    texture.minFilter=THREE.LinearFilter;
+    const lamp=stamp(48,g=>{
+      const grad=g.createRadialGradient(24,24,0,24,24,24);
+      grad.addColorStop(0,'#00f');
+      grad.addColorStop(.36,'#009');
+      grad.addColorStop(1,'#000');
+      g.fillStyle=grad;
+      g.fillRect(0,0,48,48);
+    });
+    function paint(x,z,bounds,groups,lamps) {
+      const scale=size/160;
+      ctx.setTransform(scale,0,0,scale,-x*scale,-z*scale);
+      ctx.globalCompositeOperation='source-over';
+      ctx.fillStyle='#000';
+      ctx.fillRect(x,z,160,160);
+      for(const g of groups){
+        const u=g.userData;
+        if(!u.L || u.k==='bush' || u.k==='tuft' ||
+           Math.abs(u.c[0]-x-80)>90+u.rad || Math.abs(u.c[1]-z-80)>90+u.rad)continue;
+        ctx.beginPath();
+        for(let i=0;i<u.L.length;i++){
+          const [a,b]=u.L[i];
+          if(a<x-5||b<z-5||a>x+165||b>z+165||u.brk?.has(i))continue;
+          const r=Math.min(4,2.7*Math.abs(u.MS[16*i+5]));
+          ctx.moveTo(a+r,b);
+          ctx.arc(a,b,r,0,Math.PI*2);
+        }
+        ctx.fillStyle='#900';
+        ctx.fill();
+      }
+      for(const b of bounds) {
+        if(b.x1<x||b.x0>x+160||b.z1<z||b.z0>z+160)continue;
+        ctx.fillStyle='rgb('+Math.min(255,Math.round(16*b.h))+',0,0)';
+        ctx.beginPath();
+        for(const v of b.p)ctx.lineTo(v[0],v[1]);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation='lighter';
+      ctx.lineWidth=1.45;
+      ctx.strokeStyle='#090';
+      ctx.setLineDash([1.4,4,1.2,1.6,1.3,8]);
+      ctx.beginPath();
+      for(const b of bounds) {
+        if(b.h<5||b.x1<x-2||b.x0>x+162||b.z1<z-2||b.z0>z+162)continue;
+        ctx.moveTo(...b.p[0]);
+        for(let j=1;j<b.p.length;j++)ctx.lineTo(...b.p[j]);
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for(const [a,b,ang] of lamps) {
+        if(a<x-5||b<z-5||a>x+165||b>z+165)continue;
+        ctx.drawImage(lamp,a+Math.sin(ang)*.85-4,b+Math.cos(ang)*.85-4,8,8);
+      }
+      texture.needsUpdate=true;
+    }
+    return {texture,paint};
+  }
+
   // One local light mask, shared by all road surfaces. Red = sun occlusion,
   // green = lamp pools, blue = contact shadows. Texels stay aligned to world
   // coordinates. Repaint on a cell change, not on camera movement or rotation.
-  function streetLight(buildings, lamps, parked, groups, mobile, shadowMaps) {
+  function streetLight(buildings, lamps, parked, groups, mobile, shadowMaps, roads=[]) {
     const size = mobile ? 512 : 1024, span = 160;
+    const block=blockMap();
     const canvas = stamp(size, () => {});
     const ctx = canvas.getContext('2d', {alpha:false});
     const map = new THREE.CanvasTexture(canvas);
@@ -173,6 +322,9 @@ const RacingGraphics = (() => {
     map.minFilter = THREE.LinearFilter;
     map.flipY = false;
     const U = {
+      cityBlock:{value:block.texture},
+      beamPose:{value:new THREE.Vector4()},
+      beamStrength:{value:0},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
       streetMap: {value:map}, streetOrigin: {value:new THREE.Vector2()},
       streetSun: {value:0}, streetLamps: {value:0}
@@ -205,22 +357,66 @@ const RacingGraphics = (() => {
       return {x0,x1,z0,z1,p:b.p,h:b.h || 3};
     });
     const heights = {birch:15,poplar:22,linden:14,spruce:13,pine:20,maple:11,rowan:7,popcut:11,bush:2.6};
+    // Reuse the contact channel for two pairs of worn wheel paths.
+    // Each 40 m tile contains references to segments, including long avenues.
+    const lanes = new Map();
+    for (const {p,w} of roads) {
+      if(w<5.6 || w>14)continue;
+      for(let i=1;i<p.length;i++){
+        const [x,z]=p[i-1], [a,b]=p[i], dx=a-x, dz=b-z;
+        const length=Math.hypot(dx,dz);
+        if(length<2)continue;
+        const segment={x,z,a,b,nx:-dz/length,nz:dx/length,offset:w/4};
+        for(let j=Math.floor(Math.min(a,x)/40);j<=Math.floor(Math.max(a,x)/40);j++){
+          for(let k=Math.floor(Math.min(b,z)/40);k<=Math.floor(Math.max(b,z)/40);k++){
+            const key=j+','+k;
+            if(!lanes.has(key))lanes.set(key,[]);
+            lanes.get(key).push(segment);
+          }
+        }
+      }
+    }
+    const nearby=new Set();
+    function tracks(x,z){
+      nearby.clear();
+      for(let i=Math.floor((x-8)/40);i<=Math.floor((x+168)/40);i++)
+        for(let j=Math.floor((z-8)/40);j<=Math.floor((z+168)/40);j++){
+          const batch=lanes.get(i+','+j);
+          if(batch)for(const segment of batch)nearby.add(segment);
+        }
+      ctx.beginPath();
+      for(const {x,z,a,b,nx,nz,offset} of nearby) {
+        for(const d of [offset-.79,offset+.79,-offset-.79,-offset+.79]){
+          ctx.moveTo(x+nx*d,z+nz*d);
+          ctx.lineTo(a+nx*d,b+nz*d);
+        }
+      }
+      ctx.lineWidth=.72;
+      ctx.strokeStyle='#001';
+      ctx.stroke();
+      ctx.lineWidth=.39;
+      ctx.strokeStyle='#002';
+      ctx.stroke();
+    }
     let lastX, lastZ, lastTime, lastBroken, lastTrees, pending = 0;
-    function tick(px,pz,time,weather,broken) {
-      const x = Math.round(px/24)*24, z = Math.round(pz/24)*24;
+    function tick(px,pz,time,weather,broken,revision=groups.length) {
+      // A 25 m step is an integer pixel offset for both the light and block masks.
+      const x = Math.round(px/25)*25, z = Math.round(pz/25)*25;
       const solar = time === 0 ? .53 : time === 1 ? .66 : 0;
       U.streetSun.value = shadowMaps ? 0 : solar * [1,.24,.08][weather];
       U.streetLamps.value = [0,.54,1][time];
       U.cityFill.value = [1,.68,.18][time] * [1,.8,.6][weather];
-      U.citySky.value.setHex([0x9dceff,0xffaa74,0x425586][time]).multiplyScalar([1,.56,.4][weather]);
+      U.citySky.value.setHex([0x9dceff,0xffaa74,0x425586][time]).multiplyScalar([1,.73,.61][weather]);
       if (x===lastX && z===lastZ && time===lastTime && lastBroken===broken) {
         // Streaming arrives in batches. Coalesce arrivals into one texture upload.
-        if (lastTrees===groups.length || ++pending<18) return;
+        if (lastTrees===revision || ++pending<18) return;
       }
+      const updateBlock=x!==lastX || z!==lastZ || lastBroken!==broken || lastTrees!==revision;
       pending=0;
-      lastX=x; lastZ=z; lastTime=time; lastBroken=broken; lastTrees=groups.length;
+      lastX=x; lastZ=z; lastTime=time; lastBroken=broken; lastTrees=revision;
       const lowX=x-span/2, lowZ=z-span/2, sc=size/span;
       U.streetOrigin.value.set(lowX,lowZ);
+      if(updateBlock)block.paint(lowX,lowZ,bounds,groups,lamps);
       ctx.setTransform(sc,0,0,sc,-lowX*sc,-lowZ*sc);
       ctx.fillStyle='#000';
       ctx.fillRect(lowX,lowZ,span,span);
@@ -270,6 +466,18 @@ const RacingGraphics = (() => {
         const a=l[0]+Math.sin(l[2])*2, b=l[1]+Math.cos(l[2])*2;
         ctx.drawImage(pool,a-10,b-10,20,20);
       }
+      tracks(lowX,lowZ);
+      // Contact at the foot of walls also remains in overcast weather.
+      ctx.lineWidth=1.65;
+      ctx.strokeStyle='#004';
+      ctx.beginPath();
+      for(const b of bounds){
+        if(b.x1<lowX-1||b.x0>lowX+span+1||b.z1<lowZ-1||b.z0>lowZ+span+1)continue;
+        ctx.moveTo(...b.p[0]);
+        for(let j=1;j<b.p.length;j++)ctx.lineTo(...b.p[j]);
+        ctx.closePath();
+      }
+      ctx.stroke();
       ctx.fillStyle='#00e';
       for (const car of parked) {
         if (car.gone || Math.abs(car[0]-x)>84 || Math.abs(car[1]-z)>84) continue;
@@ -288,6 +496,12 @@ const RacingGraphics = (() => {
           uniform vec2 streetOrigin;
           uniform sampler2D streetMap;
           uniform float streetSun,streetLamps;
+          ${road ? `
+            uniform sampler2D cityBlock;
+            uniform vec3 citySky;
+            uniform vec4 beamPose;
+            uniform float beamStrength;
+          ` : ''}
         `+sh.fragmentShader.replace('#include <output_fragment>',`
           vec2 tileUV=(streetCoord-streetOrigin)/${span}.;
           vec2 border=abs(tileUV-.5);
@@ -295,7 +509,43 @@ const RacingGraphics = (() => {
           vec3 mask=texture2D(streetMap,tileUV).rgb*fade;
           ${road ? 'outgoingLight=.78*outgoingLight+.31*sqrt(max(vec3(0.),outgoingLight));' : ''}
           outgoingLight*=1.-mask.r*streetSun*vec3(1.,.91,.75);
-          outgoingLight+=vec3(.34,.212,.095)*mask.g*streetLamps*(diffuseColor.rgb+.34);
+          outgoingLight+=vec3(.40,.244,.123)*mask.g*streetLamps*(diffuseColor.rgb+.34);
+          ${road ? `
+            // Project the view ray through the road onto two height slices.
+            // World-space texture noise breaks highlights up across wet aggregate.
+            if(uWetA>.0){
+              vec2 viewRay = streetCoord-cameraPosition.xz;
+              float eyeHeight = max(.72,abs(cameraPosition.y-.07));
+              vec2 slope = viewRay/eyeHeight;
+              float grazing = 1.-inversesqrt(1.+dot(slope,slope));
+              float grit = clamp((aRough-.77)*3.7,-.52,.52);
+              vec2 ripple = vec2(an-.5,grit);
+              vec2 lo = tileUV+(slope*(2.7+grit*2.1)+ripple*.95)/160.;
+              vec2 hi = tileUV+(slope*(6.9+grit*6.2)+ripple*1.28)/160.;
+              vec3 low = texture2D(cityBlock,lo).rgb;
+              vec3 high = texture2D(cityBlock,hi).rgb;
+              vec2 edge = abs(hi-.5);
+              float reach = 1.-smoothstep(.37,.499,max(edge.x,edge.y));
+              vec2 lowEdge = abs(lo-.5);
+              low *= 1.-smoothstep(.37,.499,max(lowEdge.x,lowEdge.y));
+              float film = uWetA*(.46+.54*grazing*grazing)*(.83+.64*aPud-.48*grit);
+              float cover = max(low.r,high.r*reach);
+              vec3 wash = citySky*(1.-.85*cover)*vec3(.62,.78,.96);
+              float windows = low.g*.67+high.g*.52*reach;
+              float glint = high.b*2.35*reach+low.b*.93;
+              vec3 shine = vec3(1.,.55,.215)*streetLamps*(windows+glint);
+              outgoingLight = mix(outgoingLight,wash,min(.77,film*.78)*fade)+shine*uWetA*fade*(.48+.52*grazing);
+            }
+            if(beamStrength>.0) {
+              vec2 toRoad=streetCoord-beamPose.xy;
+              float along=dot(toRoad,beamPose.zw);
+              float across=dot(toRoad,vec2(-beamPose.w,beamPose.z));
+              float spread=abs(across)/max(1.,1.+.23*along);
+              float beam=(1.-smoothstep(.37,1.38,spread))*smoothstep(2.,5.,along)
+                *(1.-smoothstep(6.,31.*beamStrength,along));
+              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*(.23+diffuseColor.rgb*.85);
+            }
+          ` : ''}
           outgoingLight*=1.-mask.b*.58;
           #include <output_fragment>`);
       });
@@ -324,7 +574,7 @@ const RacingGraphics = (() => {
           vec4 view=modelViewMatrix*vec4(position,1.);
           gl_Position=projectionMatrix*view;
           strength=1.-smoothstep(55.,155.,-view.z);
-          gl_PointSize=clamp(viewportHeight*projectionMatrix[1][1]*1.6/max(1.,-view.z),1.,128.);
+          gl_PointSize=clamp(viewportHeight*projectionMatrix[1][1]*2.9/max(1.,-view.z),1.,128.);
           if(strength<=0.)gl_Position=vec4(2.,2.,2.,1.);
         }`,
       fragmentShader:`
@@ -333,7 +583,8 @@ const RacingGraphics = (() => {
         void main(){
           vec2 p=gl_PointCoord-.5;
           float d=dot(p,p);
-          float glow=.28*exp(-21.*d)+.88*exp(-280.*d);
+          float glow=.25*exp(-18.*d)+.89*exp(-240.*d);
+          glow+=.18*exp(-abs(p.x)*6.-abs(p.y)*104.);
           gl_FragColor=vec4(1.,.705,.35,glow*strength*streetLamps);
         }`
     });
@@ -342,37 +593,92 @@ const RacingGraphics = (() => {
     return m;
   }
 
-  // Elliptical pools of red light on wet asphalt or after sunset.
+  // The same quad carries dry light spill and longer reflections on wet roads.
   function tailPool(car) {
-    const tex=new THREE.CanvasTexture(stamp(96,g=>{
-      for(const x of [28,68]){
-        const grad=g.createRadialGradient(x,48,0,x,48,28);
-        grad.addColorStop(0,'#ff180a');
-        grad.addColorStop(.44,'rgba(230,13,4,.33)');
-        grad.addColorStop(1,'rgba(230,13,4,0)');
-        g.fillStyle=grad;g.fillRect(0,0,96,96);
-      }
-    }));
+    function imprint(wet){
+      return new THREE.CanvasTexture(stamp(128,g=>{
+        let seed=57;
+        const rand=()=> (seed=seed*16807%2147483647)/2147483647;
+        for(const x of [42,86]){
+          g.save();
+          g.translate(x,wet?78:64);
+          g.scale(wet?.52:1,wet?1.58:1);
+          const grad=g.createRadialGradient(0,0,0,0,0,31);
+          grad.addColorStop(0,'#ff240e');
+          grad.addColorStop(.46,'rgba(242,16,5,.42)');
+          grad.addColorStop(1,'rgba(230,13,4,0)');
+          g.fillStyle=grad;
+          g.fillRect(-32,-32,64,64);
+          g.restore();
+        }
+        if(wet){
+          g.globalCompositeOperation='destination-out';
+          for(let i=0;i<1800;i++){
+            g.fillStyle='rgba(0,0,0,'+rand()*.6+')';
+            g.fillRect(rand()*128,rand()*128,1+rand()*7,1);
+          }
+        }
+      }));
+    }
+    const dry=imprint(false),wet=imprint(true);
     const m=new THREE.Mesh(new THREE.PlaneGeometry(4,7).rotateX(-Math.PI/2),
-      new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+      new THREE.MeshBasicMaterial({map:dry,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
     m.visible=false;
+    m.userData.cabM=true;
     m.position.set(0,.09,-2.85);
     m.renderOrder=4;
     car.add(m);
-    return m;
+    return function update(visible,rain,intensity){
+      m.visible=visible;
+      m.material.map=rain?wet:dry;
+      m.material.opacity=intensity*(rain?1.56:1);
+    };
   }
 
-  function contact(car) {
-    const tex = new THREE.CanvasTexture(stamp(128,g=>{
-      for(let i=0;i<16;i++){
-        g.fillStyle='rgba(3,6,14,.093)';
-        g.beginPath();g.roundRect(9+i*1.7,7+i,110-i*3.4,114-i*2,18-i*.7);g.fill();
-      }
-    }));
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(3.9,6.7).rotateX(-Math.PI/2),
-      new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
-    m.position.set(0,.085,0);m.renderOrder=2;car.add(m);
+  // Project the vehicle footprint and roof away from the sun in local space.
+  // Reuse the contact quad. When real shadow maps are on, keep only tyre AO.
+  function contact(car,U) {
+    const material=new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
+      uniforms:{streetSun:U.streetSun,streetLamps:U.streetLamps},
+      vertexShader:`
+        uniform float streetSun,streetLamps;
+        varying vec2 ground,shadowOffset;
+        void main(){
+          vec3 sunward=vec3(-1.,0.,-.75);
+          vec2 dir=vec2(dot(modelMatrix[0].xyz,sunward),dot(modelMatrix[2].xyz,sunward));
+          shadowOffset=streetSun>0.?dir*mix(1.22,2.92,step(.1,streetLamps)):vec2(0.);
+          ground=position.xz*(vec2(3.6,6.6)+abs(shadowOffset))+shadowOffset*.5;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(ground.x,.0,ground.y,1.);
+        }`,
+      fragmentShader:`
+        uniform float streetSun;
+        varying vec2 ground,shadowOffset;
+        float roundedBox(vec2 p,vec2 size){
+          return length(max(abs(p)-size,0.));
+        }
+        void main(){
+          float d=roundedBox(ground,vec2(.63,1.99));
+          float shade=.74*(1.-smoothstep(.19,.86,d));
+          vec2 wheel=abs(ground)-vec2(.84,1.48);
+          shade+=.21*(1.-smoothstep(.09,.37,length(wheel)));
+          if(streetSun>.0){
+            float body=roundedBox(ground-shadowOffset*.48,vec2(.75,2.02));
+            float roof=roundedBox(ground-shadowOffset+vec2(.0,.23),vec2(.56,1.26));
+            float middle=roundedBox(ground-shadowOffset*.75,vec2(.68,1.64));
+            shade=max(shade,streetSun*(1.-smoothstep(.14,.58,min(body,min(roof,middle)))));
+          }
+          gl_FragColor=vec4(.016,.023,.056,shade);
+        }`
+    });
+    const g=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+    g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),8);
+    const m=new THREE.Mesh(g,material);
+    m.position.set(0,.085,0);
+    m.renderOrder=2;
+    m.userData.cabM=true;
+    car.add(m);
     return m;
   }
-  return {governor,pixelRatio,signs,streetLight,grade,contact,lanterns,tailPool};
+  return {governor,pixelRatio,signs,paving,streetLight,grade,contact,lanterns,tailPool};
 })();

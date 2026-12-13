@@ -127,6 +127,10 @@ const CityWindows = (() => {
         // different floor/side has independent, camera-stable room lights.
         shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
           vec3 rooms=texture2D(emissiveMap,vUv).rgb;
+          // Daylight on the actual panes, with variation along the facade.
+          float pane=dot(rooms,vec3(1.));
+          float daylight=1.-clamp(emissive.r,0.,1.);
+          vec3 glass=vec3(.105,.195,.29)*(.62+.38*fract(vUv.y));
           float tile=dot(floor(vUv),vec2(1.,17.));
           float roomSeed=fract(tile*.618034);
           vec3 phase=fract(vec3(.12,.45,.79)+roomSeed*(roomSeed+7.1));
@@ -135,9 +139,10 @@ const CityWindows = (() => {
           float blue=dot(light,cool);
           float amber=dot(light,vec3(1.)-cool);
           totalEmissiveRadiance*=amber*vec3(1.,.635,.316)+blue*vec3(.51,.66,.80);
+          totalEmissiveRadiance+=glass*pane*daylight;
         `);
       };
-      m.customProgramCacheKey=()=>'rooms-v1';
+      m.customProgramCacheKey=()=>'rooms-v2';
       lit.push(m);
     }
     for (const [name,m] of Object.entries(photo)) {
