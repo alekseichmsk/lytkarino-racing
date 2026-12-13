@@ -13,7 +13,9 @@
 | --- | --- | --- |
 | ![Вид водителя](shots/mobile-driver.jpg) | ![Пионерская улица](shots/mobile-drive.jpg) | ![Ночная поездка](shots/mobile-drive-rain.jpg) |
 
-Тесты авторегулировки и дорожных знаков запускаются командой `node --test tests/graphics.test.cjs` без установки пакетов.
+Деревья и кусты учитывают ширину дороги, запас для корней и размах веток. Для травы вдоль асфальта и тротуаров зарезервировано место на изгиб от ветра. Окна на жилых фасадах размечены по фотографиям. Ночные виды можно посмотреть на скриншотах [Пионерской](shots/pionerskaya-night.jpg) и [Коммунистической](shots/kommunisticheskaya-night.jpg).
+
+Тесты авторегулировки, дорожных знаков, растительности и фасадов запускаются командой `node --test tests/*.test.cjs` без установки пакетов.
 
 ## Credits (assets)
 - Combat/footstep/whoosh/impact sounds: synthesized in-browser (WebAudio), no samples. Punch_Jab/Punch_Cross/Hit_Head: Quaternius Universal Animation Library (CC0).
