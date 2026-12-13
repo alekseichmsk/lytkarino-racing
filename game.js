@@ -1394,7 +1394,17 @@ const GFX={on:localStorage.getItem('x5gfx')!=='0',x:0,y:0,z:0,p:0,v:[0,0,0,0],k:
 function gfxTick(dt){const on=GFX.on?1:0;GFX.k=on;const a=Math.max(-11,Math.min(8,st.along||0)),l=Math.max(-10,Math.min(10,st.alat||0));
  const T=[on*-l*.0022,on*(a<0?a*.0018:-a*.0006),on*Math.max(-.035,Math.min(.025,a*.0039)),on*Math.max(-.026,Math.min(.018,a*.0028))],K=70,C=2*Math.sqrt(K)*.65,key=['x','y','z','p'];
  const h=Math.min(dt,.05)/2;for(let s2=0;s2<2;s2++)for(let i=0;i<4;i++){const x=GFX[key[i]];GFX.v[i]+=(K*(T[i]-x)-C*GFX.v[i])*h;GFX[key[i]]=x+GFX.v[i]*h;}}
-function bodyTick(dt){lightTick();gfxTick(dt);const delta=st.steer*.6/(1+Math.abs(st.v)*.06);if(XM.sw){XM.sw.quaternion.copy(XM.swQ).premultiply(_q1.setFromAxisAngle(XM.swAx,-st.steer*2.4));}if(XM.sw2){XM.sw2.quaternion.copy(XM.sw2Q).premultiply(_q1.setFromAxisAngle(XM.swAx,st.steer*2.4));}WH.forEach(w=>{if(w.f)w.g.rotation.y=delta;w.sp.rotation.x+=st.v/.372*dt;});
+XM.wheel=DrivingWheel.create();
+function bodyTick(dt){lightTick();gfxTick(dt);const delta=st.steer*.6/(1+Math.abs(st.v)*.06);
+ // Both model copies have the same axis in car space. The hands use this exact pose.
+ XM.wheel.update(window.__PLY?.dbgSteer??st.steer,dt);
+ swr.rotation.z=XM.wheel.angle;
+ if(XM.sw){
+  _q1.setFromAxisAngle(XM.swAx,XM.wheel.angle);
+  XM.sw.quaternion.multiplyQuaternions(_q1,XM.swQ);
+  if(XM.sw2)XM.sw2.quaternion.multiplyQuaternions(_q1,XM.sw2Q);
+ }
+ WH.forEach(w=>{if(w.f)w.g.rotation.y=delta;w.sp.rotation.x+=st.v/.372*dt;});
  tailM.color.setHex(st.brk>.1||st.held?0xff1010:(lights?0x8a1010:0x400606));revM.color.setHex(st.sel==='R'?0xffffff:0x333333);
  body.children.forEach(o=>{if(o.userData.side){const on=(st.haz||st.ind===o.userData.side*-1||st.ind===o.userData.side)&&indOn;}});
  const iL=(st.haz||st.ind===-1)&&indOn,iR=(st.haz||st.ind===1)&&indOn;body.children.forEach(o=>{if(o.userData.side){o.material=o.userData.side>0?(iL?indOnM:indM):(iR?indOnM:indM);}});
@@ -1807,7 +1817,7 @@ function frame(t){
   last=t;DRS.reset();POST.ft=POST.fc=0;requestAnimationFrame(frame);return;
  }
  PF.b();if(!PCAR.sp&&PCAR.clear){PCAR.sp=1;PCAR.clear(st.x,st.z,14);}GSTR.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,LK&&!LK.g?(LK.g=1):0);WIND.value=t/1000;{const wp=LK?null:(chase?chaseCam:cam).getWorldPosition(_v3),cx=LK?LK[0]:wp.x,cz=LK?LK[1]:wp.z;NEAR.tick(cx,cz);satTick(cx,cz);if(GRASS.tick)GRASS.tick(cx,cz);}PF.m(0);if(!window.__cabNS){window.__cabNS=1;cab.traverse(o=>{if(o.isMesh)o.castShadow=false;});}if(/pf/.test(Q)){R.info.autoReset=false;R.info.reset();}const elapsed=t-last,dt=Math.max(0,Math.min(.05,elapsed*.001))||1/60;last=t;if(TST&&/fast/.test(Q)){const fd=+(Q.match(/fdt=([\d.]+)/)||[0,1/60])[1];for(let i=0;i<Math.round(.2/fd);i++)step(fd);}else step(dt);PF.m(1);updAI(dt);PF.m(2);
- car.position.set(st.x,(st.bmp||0)*Math.abs(Math.sin(performance.now()*.045)),st.z);car.rotation.y=st.h;swr.rotation.z=st.steer*2.4;gasP.rotation.x=-st.thr*.35;brkP.position.z=.03-st.brk*.05;
+ car.position.set(st.x,(st.bmp||0)*Math.abs(Math.sin(performance.now()*.045)),st.z);car.rotation.y=st.h;gasP.rotation.x=-st.thr*.35;brkP.position.z=.03-st.brk*.05;
  const vib=st.rpm>4500?(Math.random()-.5)*.0006*(st.rpm-4500)/2000:0;if(lookBack){cam.position.set(0,1.32,-.15);}else {st.gs=(st.gs||0)+((st.along||0)-(st.gs||0))*Math.min(1,dt*5);const ga=Math.max(-10,Math.min(9,st.gs)),sh=st.thr>.8&&ga>2?(Math.random()-.5)*.0025*ga/8:0;cam.position.set((XM.cabOk?XM.eye[0]:-.37)+GFX.x+sh,(XM.cabOk?XM.eye[1]:1.34)+SEAT.h+vib+GFX.y+sh,(XM.cabOk?XM.eye[2]:.05)+SEAT.f+GFX.z);const fv=(innerWidth<innerHeight?95:68)+Math.max(0,ga)*.45;if(Math.abs(cam.fov-fv)>.05){cam.fov=fv;cam.updateProjectionMatrix();}}lookTick(dt);cam.rotation.set(lookBack?-.05:-.15+SEAT.t+GFX.p+lookP,lookBack?Math.PI:lookY+(st.beta||0)*.4,-st.alat*.004*GFX.k);
  sun.position.set(st.x+80,tod===1?44:103,st.z+60);sun.target.position.set(st.x,0,st.z);
  if(fr++%(mobile?8:6)==0&&!chase)drawDisp(st.v,st.steer);PF.m(3);// 7.5-10 Hz

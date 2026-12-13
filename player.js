@@ -80,7 +80,17 @@ function cutDoor(){if(DOOR.piv||!XM.root)return;body.updateMatrixWorld(true);con
  ga.scene.traverse(n=>{if(n.isBone||/mixamorig/.test(n.name))SRCB[n.name]={q:n.quaternion.clone(),p:n.position.clone(),par:n.parent&&/mixamorig/.test(n.parent.name)?n.parent.name:null};});
  const g=await ldp(ld,'models/peds/player.glb');o=g.scene.children[0];o.traverse(n=>{if(n.isSkinnedMesh)sk=n;if(n.isBone)n.name=n.name.replace(/_\d+$/,'');});
  const m=sk.material;if(m.map){m.map.magFilter=T.LinearFilter;m.map.encoding=T.sRGBEncoding;}sk.material=new T.MeshLambertMaterial({map:m.map});sk.frustumCulled=false;sk.castShadow=true;o.position.set(0,0,0);
- const rest={},restP={};sk.skeleton.bones.forEach(b=>{rest[b.name]=b.quaternion.clone();restP[b.name]=b.position.clone();B[b.name]=b;});tpl={sk,rest,restP};try{o.updateMatrixWorld(true);PLY.palm={};['Left','Right'].forEach(sd=>{const h=B['mixamorig'+sd+'Hand'];if(!h)return;const q=new THREE.Quaternion();h.getWorldQuaternion(q);PLY.palm[sd]=new THREE.Vector3(0,-1,0).applyQuaternion(q.invert()).normalize();});}catch(e){}
+ const rest={},restP={};sk.skeleton.bones.forEach(b=>{rest[b.name]=b.quaternion.clone();restP[b.name]=b.position.clone();B[b.name]=b;});tpl={sk,rest,restP};
+ // Arms hang at the character's sides in the bind pose. Each palm faces
+ // the other hand, while the downward axis runs along the fingers.
+ o.updateMatrixWorld(true);
+ PLY.palm={};
+ const left=B.mixamorigLeftHand,right=B.mixamorigRightHand;
+ if(left&&right){
+  const inward=right.getWorldPosition(new T.Vector3()).sub(left.getWorldPosition(new T.Vector3())).normalize();
+  PLY.palm.Left=inward.clone().applyQuaternion(left.getWorldQuaternion(new T.Quaternion()).invert());
+  PLY.palm.Right=inward.negate().applyQuaternion(right.getWorldQuaternion(new T.Quaternion()).invert());
+ }
  const root=new T.Group();root.add(o);root.name="PLAYER";PLY.root=root;mx=new T.AnimationMixer(o);const CL=retarget(tpl,CLIPS,SRCB);for(const n in CL)A[n]=mx.clipAction(CL[n]);
  ['JumpStart','JumpLand','SitExit','SitEnter','Interact','Jab','Cross','HitHead'].forEach(n=>{if(A[n]){A[n].setLoop(T.LoopOnce);A[n].clampWhenFinished=true;}});
  car.add(root);play('Drive',0);PLY.ready=true;PLY.clips=Object.keys(A);console.log('PLY ready clips',PLY.clips.join(','));}catch(e){console.error('player.js load',e);}})();
@@ -95,37 +105,79 @@ function ik(side,target,pole){const up=B['mixamorig'+side+'Arm'],lo=B['mixamorig
  const ca=Math.max(-1,Math.min(1,(a*a+d*d-b*b)/(2*a*d))),al=Math.acos(ca);const pp=pole.clone().sub(dv.clone().multiplyScalar(pole.dot(dv)));if(pp.lengthSq()<1e-8)pp.set(0,-1,0);pp.normalize();
  const ne=s.clone().add(dv.clone().multiplyScalar(Math.cos(al)*a)).add(pp.multiplyScalar(Math.sin(al)*a));rotBoneWorld(up,e.clone().sub(s),ne.clone().sub(s));
  const e2=wp(lo,new T.Vector3()),h2=wp(ha,new T.Vector3());rotBoneWorld(lo,h2.clone().sub(e2),target.clone().sub(e2));}
-// wheel grips (car-local rest frame of the steering wheel -> follow XM.sw world matrix as it turns)
-let GRIP=null;const GEAR=new T.Vector3(.03,.88,.24),gearH={t:-1};PLY.GEAR=GEAR;
-// Steering hands: each hand holds an offset o on the rim (wheel-relative angle). Car-frame rim angle phi=o+W (W=steer*2.4, measured from top).
-// a=sg*phi is the hand-side angle (rest 1.25 = 10/2 o'clock). If a hand is carried out of its comfort range it releases and
-// travels (lifted, along the rim) to a new grip while the other hand holds (push-pull shuffle); hands return to 10&2 at center.
-function initGrip(){const sw=XM.sw;if(!sw)return;const ctr=new T.Vector3(.394,1.101,.43),n=XM.swAx.clone().normalize();const u=new T.Vector3(0,1,0).sub(n.clone().multiplyScalar(n.y)).normalize(),r=new T.Vector3().crossVectors(u,n).normalize();
- const R=.175,pt=ang=>ctr.clone().add(u.clone().multiplyScalar(Math.cos(ang)*R)).add(r.clone().multiplyScalar(Math.sin(ang)*R));const sL=pt(1.25).x>pt(-1.25).x?1:-1;
- GRIP={ctr,n,u,r,R,pt,H:{Left:{sg:sL,o:1.25*sL,t:-1},Right:{sg:-sL,o:-1.25*sL,t:-1}}};PLY.GRIP=GRIP;}
-const LO=.05,HI=2.45,REST=1.25,TT=.32;
-function gripPos(sd,W,dt){const G2=GRIP,h=G2.H[sd],oth=G2.H[sd==='Left'?'Right':'Left'];let a=h.sg*(h.o+W),lift=0;
- if(h.t>=0){h.t+=dt/TT;const k=Math.min(1,h.t),e=k*k*(3-2*k);h.o=h.o0+(h.o1-h.o0)*e;lift=Math.pow(Math.sin(Math.PI*k),1.5);a=h.sg*(h.o+W);if(k>=1)h.t=-1;}
- else if(oth.t<0&&!(sd==='Right'&&gearH.t>=0)){let tgt=null;const vW=(W-(h.pW??W))*h.sg;
-  if(a<LO)tgt=Math.min(HI-.25,a+1.6);else if(a>HI)tgt=Math.max(LO+.25,a-1.6);
-  else if(Math.abs(W)<.06&&Math.abs(a-REST)>.2&&Math.abs(vW)<.01)tgt=REST;
-  if(tgt!==null){h.o0=h.o;h.o1=tgt*h.sg-W;h.t=0;}}
- h.pW=W;const ang=a*h.sg,p=G2.pt(ang),rad=p.clone().sub(G2.ctr).normalize();
- const tg=G2.u.clone().multiplyScalar(-Math.sin(ang)).add(G2.r.clone().multiplyScalar(Math.cos(ang)));h.rim=p.clone().applyMatrix4(car.matrixWorld);h.rad=rad.clone().transformDirection(car.matrixWorld);h.tg=tg.transformDirection(car.matrixWorld);h.lift=lift;
- p.add(rad.multiplyScalar(.05+lift*.012)).add(G2.n.clone().multiplyScalar(.04+lift*.025)).sub(G2.u.clone().multiplyScalar(.015));return p.applyMatrix4(car.matrixWorld);}
-// orient the hand on the rim: wrist->knuckles continues the forearm (minus the rim-tangent part), palm turned toward the rim tube, index (mitten) chain curled round the rim
-function handGrip(sd,blend){const h=GRIP.H[sd],ha=B['mixamorig'+sd+'Hand'],lo=B['mixamorig'+sd+'ForeArm'],f1=B['mixamorig'+sd+'HandIndex1'];if(!ha||!lo||!f1||!h.rim||!PLY.palm||!PLY.palm[sd])return;
- // start from the rest pose every frame: the Drive clip doesn't key hand/finger bones, so the incremental curl/twist used to accumulate frame after frame -> hands spun round the rim
- ['Hand','HandIndex1','HandIndex2','HandIndex3'].forEach(n=>{const b=B['mixamorig'+sd+n];if(b&&tpl.rest[b.name])b.quaternion.copy(tpl.rest[b.name]);});ha.updateMatrixWorld(true);
- const hp=wp(ha,new T.Vector3()),ep=wp(lo,new T.Vector3()),fa=hp.clone().sub(ep).normalize(),tg=h.tg,nW=GRIP.n.clone().transformDirection(car.matrixWorld);
- // knuckles aim at the rim (wrist sits just outside/behind it) so the palm lies ON the rim instead of the hand reaching in over the hub
- let fd=h.rim.clone().add(nW.clone().multiplyScalar(.012)).sub(hp);fd.sub(tg.clone().multiplyScalar(fd.dot(tg)*.7));if(fd.lengthSq()<1e-8)fd.copy(fa);fd.normalize();const cur=wp(f1,new T.Vector3()).sub(hp).normalize();fd=cur.clone().lerp(fd,blend).normalize();rotBoneWorld(ha,cur,fd);
- const q=new T.Quaternion();ha.getWorldQuaternion(q);const pn=PLY.palm[sd].clone().applyQuaternion(q);const want=h.rim.clone().sub(hp);want.sub(fd.clone().multiplyScalar(want.dot(fd)));if(want.lengthSq()>1e-8){want.normalize();const pp=pn.sub(fd.clone().multiplyScalar(pn.dot(fd))).normalize();let an=Math.atan2(fd.dot(pp.clone().cross(want)),pp.dot(want));an=Math.max(-1.3,Math.min(1.3,an))*blend;// clamp: never flip the palm through 180deg
-  const tq=new T.Quaternion().setFromAxisAngle(fd,an);q.premultiply(tq);const pq=new T.Quaternion();ha.parent.getWorldQuaternion(pq);ha.quaternion.copy(pq.invert().multiply(q));ha.updateMatrixWorld(true);}
- // curl: each index segment bends toward the palm by ~55deg (less while lifted)
- const c=(1-h.lift*.6)*blend;['Index1','Index2','Index3'].forEach((n,i)=>{const b=B['mixamorig'+sd+'Hand'+n];if(!b)return;const ax=new T.Vector3();const q2=new T.Quaternion();ha.getWorldQuaternion(q2);const pn2=PLY.palm[sd].clone().applyQuaternion(q2),fd2=wp(f1,new T.Vector3()).sub(wp(ha,new T.Vector3())).normalize();ax.crossVectors(fd2,pn2).normalize();
-  const bq=new T.Quaternion();b.getWorldQuaternion(bq);bq.premultiply(new T.Quaternion().setFromAxisAngle(ax,(i?0.95:0.75)*c*(PLY.curlS??1)));const pq=new T.Quaternion();b.parent.getWorldQuaternion(pq);b.quaternion.copy(pq.invert().multiply(bq));b.updateMatrixWorld(true);});}
-PLY.onGear=g=>{if(!PLY.foot&&PLY.ready)gearH.t=0;};
+// Driver's hands. Build orthogonal finger/palm frames instead of inferring a
+// twist from the tiny distance between a knuckle and its contact point.
+let GRIP=null;
+const GEAR=new T.Vector3(.03,.88,.24);
+PLY.GEAR=GEAR;
+const handFrame=(forward,palm,q)=>{
+ _c.crossVectors(forward,palm).normalize();
+ _d.crossVectors(_c,forward);
+ return q.setFromRotationMatrix(_m.makeBasis(forward,_d,_c));
+};
+function gripRig(side,pose){
+ const prefix='mixamorig'+side+'Hand',hand=B[prefix],index=B[prefix+'Index1'];
+ if(!hand||!index||!PLY.palm?.[side])return null;
+ const f=index.position.clone().normalize(),p=PLY.palm[side];
+ const bind=handFrame(f,p,new T.Quaternion()).invert();
+ // Cache the bend axis in each joint's parent space. Apply curl from bind
+ // pose every frame, otherwise it accumulates when the clip has no hand keys.
+ const fingers=[],axis=new T.Vector3().crossVectors(f,p).normalize();
+ for(let i=1;i<=3;i++){
+  const bone=B[prefix+'Index'+i];
+  if(!bone)break;
+  const rest=tpl.rest[bone.name];
+  fingers.push({bone,rest,axis:axis.clone(),bend:[.88,1.31,.87][i-1]});
+  axis.applyQuaternion(_q.copy(rest).invert());
+ }
+ return {hand,pose,bind,fingers,rim:new T.Vector3(),rad:new T.Vector3(),
+  wrist:new T.Vector3(),pole:new T.Vector3(side==='Left'?.66:-.66,-1,-.24).normalize()};
+}
+function initGrip(){
+ const sw=XM.sw2||XM.sw;
+ if(!sw)return;
+ // Use the actual steering pivot, including the cabin clone's parent transforms.
+ sw.updateWorldMatrix(true,false);
+ const inv=_m.copy(car.matrixWorld).invert();
+ const ctr=new T.Vector3().setFromMatrixPosition(sw.matrixWorld).applyMatrix4(inv);
+ const n=XM.swAx.clone().transformDirection(sw.parent.matrixWorld).transformDirection(inv);
+ const u=new T.Vector3(0,1,0).addScaledVector(n,-n.y).normalize();
+ const r=new T.Vector3().crossVectors(n,u).normalize();
+ const H={Left:gripRig('Left',XM.wheel.left),Right:gripRig('Right',XM.wheel.right)};
+ GRIP={ctr,n,u,r,R:.175,H};
+ PLY.GRIP=GRIP;
+}
+function driveHand(side,gear){
+ const h=GRIP.H[side];
+ if(!h)return;
+ const {pose,hand,rad,rim,wrist}=h,{u,r,n,ctr,R}=GRIP;
+ const a=pose.angle,lift=pose.lift*(1-gear);
+ rad.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(r,Math.sin(a));
+ rim.copy(ctr).addScaledVector(rad,R);
+ // Lift the entire palm away from the wheel while changing grip.
+ wrist.copy(rim).addScaledVector(rad,.059+.027*lift).addScaledVector(n,.035+.048*lift);
+ if(gear>0)wrist.lerp(GEAR,gear);
+ wrist.applyMatrix4(car.matrixWorld);
+ rim.applyMatrix4(car.matrixWorld);
+ ik(side,wrist,_e.copy(h.pole).transformDirection(car.matrixWorld));
+
+ // Aim the knuckles just outside the rim. The palm faces inward and the
+ // fingertips wrap behind the tube. Level the right hand as it reaches the lever.
+ if(gear>0)rad.lerp(_a.copy(r).negate(),gear).normalize();
+ const forward=_a.copy(n).multiplyScalar(-.847).addScaledVector(rad,-.531).normalize();
+ const palm=_b.copy(rad).negate();
+ handFrame(forward,palm,_q).multiply(h.bind);
+ car.getWorldQuaternion(_q2);
+ _q.premultiply(_q2);
+ hand.parent.getWorldQuaternion(_q2);
+ hand.quaternion.copy(_q2.invert().multiply(_q));
+ const curl=(1-.38*lift)*(1-.42*gear)*(PLY.curlS??1);
+ for(const joint of h.fingers){
+  joint.bone.quaternion.setFromAxisAngle(joint.axis,joint.bend*curl).multiply(joint.rest);
+ }
+ hand.updateMatrixWorld(true);
+}
+PLY.onGear=()=>{if(!PLY.foot&&PLY.ready)XM.wheel.shift();};
 // seated: align head to the driver eye point, then arms to the wheel
 const EYE=new T.Vector3(.394,1.32,-.12);
 const armK=k=>{if(PLY._ak===k)return;PLY._ak=k;['Left','Right'].forEach(sd=>['ForeArm','Hand'].forEach(n=>{const bn=B['mixamorig'+sd+n];if(bn)bn.position.copy(tpl.restP[bn.name]).multiplyScalar(k);}));const m=sk.material;m.emissiveMap=k>1?m.map:null;m.emissive.setScalar(k>1?.32:0);m.needsUpdate=true;};
@@ -144,11 +196,11 @@ function seatPose(dt,showHead){armK(1.22);const root=PLY.root;if(root.parent!==c
   o.position.set(EYE.x-hp.x,EYE.y-.07-hp.y,EYE.z+.05-hp.z);
   root.updateMatrixWorld(true);
  }
- if(GRIP===null)initGrip();if(GRIP&&XM.sw){const W=(PLY.dbgSteer??st.steer)*2.4;const gl=gripPos('Left',W,dt),gr=gripPos('Right',W,dt);
-  const down=new T.Vector3(0,-1,0),outL=new T.Vector3(1,0,0).transformDirection(car.matrixWorld),fwd=new T.Vector3(0,0,-.3).transformDirection(car.matrixWorld).multiplyScalar(.3);
-  ik('Left',gl,down.clone().add(outL.clone().multiplyScalar(.8)).add(fwd));handGrip('Left',1);
-  let tr=gr;if(PLY.dbgGear)gearH.t=.3;if(gearH.t>=0){gearH.t+=dt;const k=gearH.t<.18?gearH.t/.18:gearH.t<.58?1:Math.max(0,1-(gearH.t-.58)/.18);if(gearH.t>.76)gearH.t=-1;const gp=GEAR.clone().applyMatrix4(car.matrixWorld);tr=gr.clone().lerp(gp,k*k*(3-2*k));}
-  ik('Right',tr,down.clone().sub(outL.clone().multiplyScalar(.8)).add(fwd));handGrip('Right',gearH.t>=0?.3:1);}
+ if(GRIP===null)initGrip();
+ if(GRIP&&XM.sw){
+  driveHand('Left',0);
+  driveHand('Right',PLY.dbgGear?1:XM.wheel.gear);
+ }
  setHead(showHead);}
 const setHead=v=>{const hd=B.mixamorigNeck||B.mixamorigHead;if(hd){const s=v?1:.001;hd.scale.setScalar(s);hd.updateMatrixWorld(true);}};
 // ---------- input (on foot)
