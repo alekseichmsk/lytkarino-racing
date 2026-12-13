@@ -243,24 +243,53 @@ const RacingGraphics = (() => {
               leafLight = vec2(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))));
             #endif`);
         sh.fragmentShader = 'varying vec2 leafLight;\n' + sh.fragmentShader;
-        code = `
+        code = mat.userData.prebaked ? `
+          // The Cycles atlas already contains self-shadowing and translucency.
+          // Relight that detail using the street palette, not a flat quad normal.
+          float h=smoothstep(.04,.88,leafLight.x);
+          vec3 canopy=sqrt(max(diffuseColor.rgb,vec3(0.)));
+          vec3 variation=mix(vec3(.81,.98,1.14),vec3(1.18,1.05,.85),leafLight.y);
+          vec3 key=(vec3(.79,.81,.79)+.21*citySky)*cityFill+vec3(.01,.026,.056);
+          outgoingLight=canopy*variation*key*(.84+.36*h)
+            +h*cityFill*vec3(.016,.026,.021);
+        ` : `
           if(leafLight.x>=0.){
             float topLight = smoothstep(.08,.88,leafLight.x);
             vec3 tint = mix(vec3(.79,.98,1.0),vec3(1.11,1.02,.85),leafLight.y);
             vec3 fill = sqrt(max(vec3(0.),diffuseColor.rgb));
-            outgoingLight = outgoingLight*tint*(.86+.29*topLight)
-              + fill*(vec3(.043,.083,.125)+cityFill*(.16+.29*topLight)*tint);
+            outgoingLight = outgoingLight*tint*(.75+.31*topLight)
+              + fill*(vec3(.043,.083,.125)+cityFill*(.14+.35*topLight)*tint);
           }
         `;
       } else {
-        sh.vertexShader = 'varying float wallHeight;\n' + sh.vertexShader.replace(
-          '#include <begin_vertex>', '#include <begin_vertex>\nwallHeight=position.y;');
-        sh.fragmentShader = 'varying float wallHeight;\n' + sh.fragmentShader;
+        sh.uniforms.streetMap=uniforms.streetMap;
+        sh.uniforms.streetOrigin=uniforms.streetOrigin;
+        sh.uniforms.streetLamps=uniforms.streetLamps;
+        sh.uniforms.streetSun=uniforms.streetSun;
+        sh.vertexShader = 'varying vec3 wallPoint;\n' + sh.vertexShader.replace(
+          '#include <begin_vertex>', '#include <begin_vertex>\nwallPoint=(modelMatrix*vec4(transformed,1.)).xyz;');
+        sh.fragmentShader = `varying vec3 wallPoint;
+          uniform sampler2D streetMap;
+          uniform vec2 streetOrigin;
+          uniform float streetLamps,streetSun;
+        ` + sh.fragmentShader;
         code = `
-          float baseShade = smoothstep(.0,3.8,wallHeight);
-          outgoingLight = (outgoingLight*.74 + sqrt(max(outgoingLight,vec3(0.)))*.38)
-            * mix(vec3(.72,.77,.84),vec3(1.05,1.035,1.),baseShade);
-          outgoingLight += vec3(.012,.022,.04)*(1.-cityFill);
+          float plinth = smoothstep(.0,4.8,wallPoint.y);
+          vec3 N = inverseTransformDirection(normal,viewMatrix);
+          vec2 cellUV=(wallPoint.xz+N.xz*1.1-streetOrigin)/160.;
+          float localMask=1.-smoothstep(.38,.49,max(abs(cellUV.x-.5),abs(cellUV.y-.5)));
+          vec2 area=texture2D(streetMap,cellUV).rg*localMask;
+          float key=max(0.,dot(N.xz,vec2(.8,.6)));
+          float shadow=area.r*streetSun*(1.-smoothstep(1.,11.,wallPoint.y));
+          vec3 sunTone=mix(vec3(.84,.94,1.08),vec3(1.13,1.04,.88),key);
+          vec3 masonry=max(outgoingLight-totalEmissiveRadiance,vec3(.0));
+          vec3 bounce=sqrt(masonry);
+          vec3 colour=masonry*.66+bounce*.46;
+          colour*=mix(vec3(.61,.68,.79),vec3(1.,1.,1.),plinth);
+          colour*=mix(vec3(1.),sunTone,cityFill)*(1.-shadow*.54);
+          float sconce=area.g*streetLamps*(1.-smoothstep(1.,10.,abs(wallPoint.y-5.)));
+          colour+=vec3(1.,.59,.26)*sconce*(.09+.16*bounce);
+          outgoingLight=colour+totalEmissiveRadiance*.81+vec3(.014,.024,.046)*(1.-cityFill);
         `;
       }
       sh.fragmentShader = 'uniform vec3 citySky; uniform float cityFill;\n' +
@@ -548,18 +577,20 @@ const RacingGraphics = (() => {
       ctx.globalCompositeOperation='source-over';
       map.needsUpdate=true;
     }
-    function surface(mat, road=false) {
-      patch(mat, road ? 'asphalt' : 'pavement', sh => {
+    function surface(mat, road=false,paint=false) {
+      patch(mat, road ? 'asphalt' : paint?'roadPaint':'pavement', sh => {
         Object.assign(sh.uniforms,U);
+        if(paint)sh.uniforms.paintGrain={value:paint};
         sh.vertexShader='varying vec2 streetCoord;\n'+sh.vertexShader.replace(
           '#include <begin_vertex>', '#include <begin_vertex>\nstreetCoord=(modelMatrix*vec4(position,1.)).xz;');
         sh.fragmentShader=`varying vec2 streetCoord;
           uniform vec2 streetOrigin;
           uniform sampler2D streetMap;
           uniform float streetSun,streetLamps;
+          ${paint?'uniform sampler2D paintGrain;':''}
           ${road ? `
             uniform sampler2D cityBlock;
-            uniform vec3 citySky;
+            uniform vec3 citySky;uniform float cityFill;
             uniform vec4 beamPose;
             uniform float beamStrength;
           ` : ''}
@@ -569,9 +600,18 @@ const RacingGraphics = (() => {
           float fade=1.-smoothstep(.35,.495,max(border.x,border.y));
           vec3 mask=texture2D(streetMap,tileUV).rgb*fade;
           ${road ? 'outgoingLight=.78*outgoingLight+.31*sqrt(max(vec3(0.),outgoingLight));' : ''}
+          ${paint?`
+            float chips=texture2D(paintGrain,streetCoord*.83).b;
+            outgoingLight=mix(vec3(.15,.16,.17),outgoingLight*.86,smoothstep(.18,.55,chips));
+          `:''}
           outgoingLight*=1.-mask.r*streetSun*vec3(1.,.91,.75);
           outgoingLight+=vec3(.40,.244,.123)*mask.g*streetLamps*(diffuseColor.rgb+.34);
           ${road ? `
+            // Aggregate and sheen at grazing angles reuse existing height and noise samples.
+            float angle=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);
+            float grain=clamp((aRough-.71)*.39,-.065,.085);
+            outgoingLight*=vec3(.9,.94,1.02)*(.96+grain+.13*(an-.5));
+            outgoingLight+=citySky*cityFill*angle*angle*.082*(1.-mask.r*streetSun);
             // Project the view ray through the road onto two height slices.
             // World-space texture noise breaks highlights up across wet aggregate.
             if(uWetA>.0){
