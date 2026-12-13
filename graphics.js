@@ -125,42 +125,103 @@ const RacingGraphics = (() => {
       sh.uniforms.citySky = uniforms.citySky;
       sh.uniforms.cityFill = uniforms.cityFill;
       let code = '';
-      if (kind === 'paint' || kind === 'glass') {
-        // Both materials look up the same local silhouettes. The camera ray
-        // changes over a curved body panel, while the street stays in place.
+      if (['paint','glass','brightwork','alloy','lens'].includes(kind)) {
+        // The detail probe is a single daylight capture of Pionerskaya. Its
+        // vertical coordinate is direction.y, so only longitude needs atan.
+        // The live street mask supplies local occlusion and light sources.
         sh.uniforms.cityBlock = uniforms.cityBlock;
+        sh.uniforms.cityProbe = uniforms.cityProbe;
         sh.uniforms.streetOrigin = uniforms.streetOrigin;
         sh.uniforms.streetLamps = uniforms.streetLamps;
+        sh.uniforms.beamPose = uniforms.beamPose;
         sh.vertexShader = 'varying vec3 panelPosition;\n' + sh.vertexShader.replace(
           '#include <project_vertex>',
           'panelPosition=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
         sh.fragmentShader = `varying vec3 panelPosition;
-          uniform sampler2D cityBlock;
+          uniform sampler2D cityBlock,cityProbe;
           uniform vec2 streetOrigin;
+          uniform vec4 beamPose;
           uniform float streetLamps;
         ` + sh.fragmentShader;
+        const finish = {
+          paint:`
+            // Pigment in the base coat, broad metallic highlights and a
+            // separate grazing reflection from the clear varnish.
+            vec3 coat = outgoingLight * .88;
+            coat /= (1. + coat*.92);
+            float sill = smoothstep(.22,1.04,panelPosition.y);
+            vec3 pigment = vec3(.011,.034,.081)*(.38+.62*cityFill);
+            coat += pigment*(.44+.72*sill+.63*rim);
+            coat += reflection*(vec3(.153,.198,.256)+.49*fresnel);
+            outgoingLight = coat*(.77+.23*sill);`,
+          glass:`
+            float rear = 1.-step(-.37,dot(offset.xz,beamPose.zw));
+            vec3 tint = mix(vec3(.036,.068,.091),vec3(.009,.018,.029),rear);
+            outgoingLight = tint+reflection*(.52+.19*fresnel)+min(outgoingLight*.13,vec3(.11));
+            diffuseColor.a = min(.97,.22+.48*rear+.5*rim*rim+.12*sky);`,
+          brightwork:`
+            float silver = smoothstep(.042,.49,diffuseColor.r);
+            float polished = mix(.063,.53,silver);
+            outgoingLight = min(outgoingLight*.44,vec3(.46))
+              + sqrt(max(vec3(0.),diffuseColor.rgb))*(.045+.19*cityFill)
+              + reflection*(polished+.14*fresnel)+vec3(.012,.014,.018);`,
+          alloy:`
+            float metal = smoothstep(.025,.49,diffuseColor.r);
+            vec3 cut = sqrt(max(diffuseColor.rgb,vec3(0.)));
+            outgoingLight = min(outgoingLight*.66,vec3(.55)) + cut*(.12+.32*cityFill)
+              + reflection*(.057+.61*metal+.08*fresnel) + vec3(.016,.018,.021);`,
+          lens:`
+            outgoingLight = reflection*.44 + vec3(.018,.023,.032);
+            diffuseColor.a = .19+.29*rim*rim;`
+        };
         code = `
           vec3 eye = normalize(vViewPosition);
           vec3 ray = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
           float rim = 1.-clamp(dot(eye,normal),0.,1.);
+          float fresnel = rim*rim*rim*rim;
+          vec3 offset = panelPosition - vec3(beamPose.x,1.34,beamPose.y);
+          vec3 lookup = normalize(ray + offset*.078);
+          float u = atan(lookup.z,lookup.x)*.15915494+.5;
+          // Small movement of the reflected skyline as the car passes a block.
+          u += dot(beamPose.xy,vec2(.003,-.004));
+          vec3 probe = texture2D(cityProbe,vec2(u,.5+.5*lookup.y),.35).rgb;
           vec2 base = (panelPosition.xz - streetOrigin)/160.;
           vec3 nearBlock = texture2D(cityBlock,base+ray.xz*(12./160.)).rgb;
           vec3 farBlock = texture2D(cityBlock,base+ray.xz*(27./160.)).rgb;
           float roof = max(nearBlock.r*.78,farBlock.r*.39);
-          float openSky = smoothstep(roof-.08,roof+.12,ray.y);
-          float line = 1.-smoothstep(.0,.085,abs(ray.y-roof-.04));
-          vec3 clouds = mix(vec3(1.,.98,.95),vec3(.44,.61,.84),clamp(ray.y,0.,1.));
-          vec3 reflection = citySky * (clouds*(.09+.71*openSky) + .32*line);
+          float sky = smoothstep(roof-.06,roof+.09,ray.y);
+          float horizon = 1.-smoothstep(.0,.06,abs(ray.y-roof-.025));
+          vec3 neutral = vec3(.98,.98,.94);
+          vec3 tintSky = mix(neutral,citySky,.32+.68*streetLamps);
+          vec3 reflection = probe*probe*(.84+.51*sky)*tintSky;
+          reflection += citySky*(.042+.17*sky+.15*horizon);
           vec2 lights = (nearBlock.gb+.53*farBlock.gb)*streetLamps;
-          reflection += vec3(1.,.57,.23)*(lights.x*.45+lights.y)*smoothstep(-.15,.09,ray.y);
-          ${kind === 'paint' ? `
-            outgoingLight = outgoingLight*.76 + reflection*(.17+.51*rim*rim)
-              + vec3(.016,.038,.085)*(.24+.76*cityFill);
-          ` : `
-            outgoingLight = outgoingLight*.65 + reflection*(.43+.44*rim*rim);
-            diffuseColor.a += (1.-diffuseColor.a)*(.28*rim*rim+.12*openSky);
-          `}
-        `;
+          reflection += vec3(1.,.55,.23)*(lights.x*.58+lights.y)*smoothstep(-.12,.08,ray.y);
+        ` + finish[kind];
+      } else if (kind === 'walnut' || kind === 'hide' || kind === 'console') {
+        // Wide reflections from the side windows roll over the moving wheel.
+        const finish = {
+          walnut:`
+            vec3 grain = sqrt(max(outgoingLight,vec3(0.)));
+            float tone = dot(grain,vec3(.57,.34,.09));
+            outgoingLight = tone*vec3(.51,.296,.18) + grain*.079
+              + glint*(.068+.29*edge) + vec3(.014,.018,.021);`,
+          hide:`
+            outgoingLight = sqrt(max(outgoingLight,vec3(0.)))*vec3(.56,.58,.61)
+              + glint*(.038+.066*edge) + vec3(.026,.029,.033);`,
+          console:`
+            vec3 trim = sqrt(max(outgoingLight,vec3(0.)));
+            float silver = smoothstep(.22,.65,trim.g);
+            outgoingLight = trim/(1.+trim*.61) + vec3(.017,.022,.029)
+              + glint*(.035+.23*silver);`
+        };
+        code = `
+          vec3 eye = normalize(vViewPosition);
+          float edge = 1.-clamp(dot(normal,eye),0.,1.);
+          vec3 ray = reflect(-eye,normal);
+          float pane = smoothstep(.68,.91,abs(ray.x))+.52*smoothstep(.24,.78,ray.y);
+          vec3 glint = (.34+.66*cityFill)*pane*vec3(.84,.92,1.);
+        `+finish[kind];
       } else if (kind === 'cabin') {
         code = `
           vec3 bounce = sqrt(max(outgoingLight,vec3(0.)));
@@ -322,7 +383,7 @@ const RacingGraphics = (() => {
     map.minFilter = THREE.LinearFilter;
     map.flipY = false;
     const U = {
-      cityBlock:{value:block.texture},
+      cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
       beamStrength:{value:0},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
@@ -628,7 +689,8 @@ const RacingGraphics = (() => {
     m.position.set(0,.09,-2.85);
     m.renderOrder=4;
     car.add(m);
-    return function update(visible,rain,intensity){
+    return function update(visible,rain,intensity,ride=0){
+      m.position.y=.09-ride;
       m.visible=visible;
       m.material.map=rain?wet:dry;
       m.material.opacity=intensity*(rain?1.56:1);
@@ -660,7 +722,7 @@ const RacingGraphics = (() => {
         void main(){
           float d=roundedBox(ground,vec2(.63,1.99));
           float shade=.74*(1.-smoothstep(.19,.86,d));
-          vec2 wheel=abs(ground)-vec2(.84,1.48);
+          vec2 wheel=abs(ground-vec2(.0,.101))-vec2(.835,1.486);
           shade+=.21*(1.-smoothstep(.09,.37,length(wheel)));
           if(streetSun>.0){
             float body=roundedBox(ground-shadowOffset*.48,vec2(.75,2.02));
@@ -680,5 +742,5 @@ const RacingGraphics = (() => {
     car.add(m);
     return m;
   }
-  return {governor,pixelRatio,signs,paving,streetLight,grade,contact,lanterns,tailPool};
+  return {governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool};
 })();

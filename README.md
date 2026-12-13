@@ -1,6 +1,16 @@
 # Лыткарино Гонки
 Браузерная игра: езда по Лыткарино из салона авто. Данные © OpenStreetMap contributors (ODbL), Imagery © Esri.
 
+## BMW X5
+
+Для осмотра остановитесь и включите внешнюю камеру кнопкой с фотоаппаратом или клавишей **V**. Проведите пальцем по свободной части экрана или потяните мышью. По горизонтали камера обходит машину, по вертикали меняет высоту. При начале движения камера плавно возвращается за автомобиль.
+
+| Дневные ходовые огни | Габариты ночью в дождь |
+| --- | --- |
+| ![BMW X5 днём на Пионерской](shots/x5-day.jpg) | ![Задние фонари и отражения в дождь](shots/x5-night.jpg) |
+
+Для бликов на синем металлике, стёклах и хроме игра совмещает панораму Пионерской из [tex/x5-street.jpg](tex/x5-street.jpg) с картой ближайших объектов и освещением улиц. Мелкие детали в отражениях приблизительные. Панорама снята в самой игре и загружается один раз.
+
 ## Запуск и мобильная графика
 
 Для локального запуска из корня проекта выполните `python3 -m http.server 8000` и откройте [игру](http://localhost:8000/). Сборка не нужна. Three.js r149 загружается из [lib](lib/three.r149.min.js) под [лицензией MIT](lib/three.LICENSE).
@@ -17,14 +27,16 @@
 
 Деревья и кусты учитывают ширину дороги, запас для корней и размах веток. Для травы вдоль асфальта и тротуаров зарезервировано место на изгиб от ветра. Окна на жилых фасадах размечены по фотографиям. Ночные виды можно посмотреть на скриншотах [Пионерской](shots/pionerskaya-night.jpg) и [Коммунистической](shots/kommunisticheskaya-night.jpg).
 
-Тесты авторегулировки, освещения, дорожных знаков, растительности, фасадов и анимации рук запускаются командой `node --test tests/*.test.cjs` без установки пакетов.
+Тесты авторегулировки, освещения, дорожных знаков, растительности, фасадов, камеры, подвески, светотехники и анимации рук запускаются командой `node --test tests/*.test.cjs` без установки пакетов.
 
 ## Credits (assets)
+
+- BMW X5 — [2024 Bmw X5 xDrive40i](https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Model adaptations include panel normals, paint, cabin finishes, lights, fictional plates and wheel animation. The adapted model and its depictions above share that licence. [Original attribution](models/x5_LICENSE.txt).
 - Combat/footstep/whoosh/impact sounds: synthesized in-browser (WebAudio), no samples. Punch_Jab/Punch_Cross/Hit_Head: Quaternius Universal Animation Library (CC0).
 - Road/parking asphalt: **asphalt_02** by Poly Haven (https://polyhaven.com/a/asphalt_02), CC0 1.0 — downscaled webp, packed AO/roughness/height (tex/asph).
 - Ground (CC0, Poly Haven): clean_pebbles, brown_mud_leaves_01, forest_ground_06, concrete_pavement (tex/gnd2).
 - Trees (CC0, Poly Haven): island_tree_01/02/03, tree_small_02, fir_tree_01 — decimated trunks + leaf-cluster cards rendered from the real foliage, far LOD = runtime impostors (tools_ph_trees/). Bushes: wild_rooibos_bush (CC0). Grass: grass_medium_02, grass_bermuda_01 (CC0).
-- Cabin (CC0, Poly Haven, opt-in ?cabtex): fabric_leather_02, velour_velvet, coated_pine (tex/cab).
+- Cabin (CC0, Poly Haven): fabric_leather_02, velour_velvet, coated_pine (tex/cab).
 
 - Pedestrians: user's PSX character packs; animations: Quaternius Universal Animation Library (CC0), retargeted in Blender.
 - Ambulance: **"ГАЗ-3221 Скорая помощь / GAZ-3221 Ambulance R.2"** by Yo.Ri (@grox777), https://sketchfab.com/3d-models/3221-gaz-3221-ambulance-r2-f3daf79ea4e843c8a159e8ead7af6e74 — licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified: scaled to 5.5 m, doors cut out of the body mesh at load time onto hinge pivots, added lightbar/head/tail light overlays (models/ambulance.glb).

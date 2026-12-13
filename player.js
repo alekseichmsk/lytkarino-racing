@@ -79,7 +79,19 @@ function cutDoor(){if(DOOR.piv||!XM.root)return;body.updateMatrixWorld(true);con
 (async()=>{try{const ga=await ldp(ld,'models/peds/anims_player.glb');ga.animations.forEach(a=>{a.tracks=a.tracks.filter(t=>t.name.endsWith('.quaternion')||/Hips\.position/.test(t.name));CLIPS[a.name]=a;});
  ga.scene.traverse(n=>{if(n.isBone||/mixamorig/.test(n.name))SRCB[n.name]={q:n.quaternion.clone(),p:n.position.clone(),par:n.parent&&/mixamorig/.test(n.parent.name)?n.parent.name:null};});
  const g=await ldp(ld,'models/peds/player.glb');o=g.scene.children[0];o.traverse(n=>{if(n.isSkinnedMesh)sk=n;if(n.isBone)n.name=n.name.replace(/_\d+$/,'');});
- const m=sk.material;if(m.map){m.map.magFilter=T.LinearFilter;m.map.encoding=T.sRGBEncoding;}sk.material=new T.MeshLambertMaterial({map:m.map});sk.frustumCulled=false;sk.castShadow=true;o.position.set(0,0,0);
+ const m=sk.material;if(m.map){m.map.magFilter=T.LinearFilter;m.map.encoding=T.sRGBEncoding;}sk.material=new T.MeshLambertMaterial({map:m.map});
+ // The seated variant uses the atlas as an emissive map. Keep dark fabric
+ // and fingers readable against the black wheel without changing foot mode.
+ sk.material.onBeforeCompile=sh=>{
+  sh.fragmentShader=sh.fragmentShader.replace('#include <output_fragment>',`
+   #ifdef USE_EMISSIVEMAP
+    float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+    vec3 cloth=sqrt(max(vec3(.0),outgoingLight));
+    outgoingLight=outgoingLight*.77+cloth*.38+vec3(.028,.034,.042)*(edge*edge+.24);
+   #endif
+   #include <output_fragment>`);
+ };
+ sk.frustumCulled=false;sk.castShadow=true;o.position.set(0,0,0);
  const rest={},restP={};sk.skeleton.bones.forEach(b=>{rest[b.name]=b.quaternion.clone();restP[b.name]=b.position.clone();B[b.name]=b;});tpl={sk,rest,restP};
  // Arms hang at the character's sides in the bind pose. Each palm faces
  // the other hand, while the downward axis runs along the fingers.
@@ -201,7 +213,15 @@ function seatPose(dt,showHead){armK(1.22);const root=PLY.root;if(root.parent!==c
   driveHand('Left',0);
   driveHand('Right',PLY.dbgGear?1:XM.wheel.gear);
  }
- setHead(showHead);}
+ setHead(showHead);
+ // IK targets are in the unsprung car frame. Move the seated driver with
+ // the exterior body after solving, so the hands and wheel bank together.
+ if(showHead&&XM.ok){
+  root.position.copy(body.position);
+  root.quaternion.copy(body.quaternion);
+  root.updateMatrixWorld(true);
+ }
+}
 const setHead=v=>{const hd=B.mixamorigNeck||B.mixamorigHead;if(hd){const s=v?1:.001;hd.scale.setScalar(s);hd.updateMatrixWorld(true);}};
 // ---------- input (on foot)
 const J={x:0,y:0,on:false,id:-1,ox:0,oy:0,look:-1,lx:0,ly:0};let drag=false,dx0=0,dy0=0;
