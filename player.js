@@ -79,7 +79,7 @@ function cutDoor(){if(DOOR.piv||!XM.root)return;body.updateMatrixWorld(true);con
 (async()=>{try{const ga=await ldp(ld,'models/peds/anims_player.glb');ga.animations.forEach(a=>{a.tracks=a.tracks.filter(t=>t.name.endsWith('.quaternion')||/Hips\.position/.test(t.name));CLIPS[a.name]=a;});
  ga.scene.traverse(n=>{if(n.isBone||/mixamorig/.test(n.name))SRCB[n.name]={q:n.quaternion.clone(),p:n.position.clone(),par:n.parent&&/mixamorig/.test(n.parent.name)?n.parent.name:null};});
  const g=await ldp(ld,'models/peds/player.glb');o=g.scene.children[0];o.traverse(n=>{if(n.isSkinnedMesh)sk=n;if(n.isBone)n.name=n.name.replace(/_\d+$/,'');});
- const m=sk.material;if(m.map){m.map.magFilter=T.NearestFilter;m.map.encoding=T.sRGBEncoding;}sk.material=new T.MeshLambertMaterial({map:m.map});sk.frustumCulled=false;sk.castShadow=true;o.position.set(0,0,0);
+ const m=sk.material;if(m.map){m.map.magFilter=T.LinearFilter;m.map.encoding=T.sRGBEncoding;}sk.material=new T.MeshLambertMaterial({map:m.map});sk.frustumCulled=false;sk.castShadow=true;o.position.set(0,0,0);
  const rest={},restP={};sk.skeleton.bones.forEach(b=>{rest[b.name]=b.quaternion.clone();restP[b.name]=b.position.clone();B[b.name]=b;});tpl={sk,rest,restP};try{o.updateMatrixWorld(true);PLY.palm={};['Left','Right'].forEach(sd=>{const h=B['mixamorig'+sd+'Hand'];if(!h)return;const q=new THREE.Quaternion();h.getWorldQuaternion(q);PLY.palm[sd]=new THREE.Vector3(0,-1,0).applyQuaternion(q.invert()).normalize();});}catch(e){}
  const root=new T.Group();root.add(o);root.name="PLAYER";PLY.root=root;mx=new T.AnimationMixer(o);const CL=retarget(tpl,CLIPS,SRCB);for(const n in CL)A[n]=mx.clipAction(CL[n]);
  ['JumpStart','JumpLand','SitExit','SitEnter','Interact','Jab','Cross','HitHead'].forEach(n=>{if(A[n]){A[n].setLoop(T.LoopOnce);A[n].clampWhenFinished=true;}});
@@ -128,11 +128,23 @@ function handGrip(sd,blend){const h=GRIP.H[sd],ha=B['mixamorig'+sd+'Hand'],lo=B[
 PLY.onGear=g=>{if(!PLY.foot&&PLY.ready)gearH.t=0;};
 // seated: align head to the driver eye point, then arms to the wheel
 const EYE=new T.Vector3(.394,1.32,-.12);
-const armK=k=>{if(PLY._ak===k)return;PLY._ak=k;['Left','Right'].forEach(sd=>['ForeArm','Hand'].forEach(n=>{const bn=B['mixamorig'+sd+n];if(bn)bn.position.copy(tpl.restP[bn.name]).multiplyScalar(k);}));const m=sk.material;m.emissiveMap=k>1?m.map:null;m.emissive.setScalar(k>1?.45:0);m.needsUpdate=true;};
+const armK=k=>{if(PLY._ak===k)return;PLY._ak=k;['Left','Right'].forEach(sd=>['ForeArm','Hand'].forEach(n=>{const bn=B['mixamorig'+sd+n];if(bn)bn.position.copy(tpl.restP[bn.name]).multiplyScalar(k);}));const m=sk.material;m.emissiveMap=k>1?m.map:null;m.emissive.setScalar(k>1?.32:0);m.needsUpdate=true;};
 function seatPose(dt,showHead){armK(1.22);const root=PLY.root;if(root.parent!==car)car.add(root);root.position.set(0,0,0);root.rotation.set(0,0,0);o.position.set(0,0,0);
- play('Drive',.3);mx.update(dt);car.updateMatrixWorld(true);// car pose for THIS frame was just set in frame(); its matrixWorld is still last frame's -> refresh first, else the head-to-eye offset lags one frame and the body shakes with every bump/turn
- root.updateMatrixWorld(true);const hd=B.mixamorigHead;if(hd){const hp=car.worldToLocal(wp(hd,new T.Vector3()));o.position.set(EYE.x-hp.x,EYE.y-.07-hp.y,EYE.z+.05-hp.z);root.updateMatrixWorld(true);}
- if(GRIP===null)initGrip();if(GRIP&&XM.sw){car.updateMatrixWorld(true);const W=(PLY.dbgSteer??st.steer)*2.4;const gl=gripPos('Left',W,dt),gr=gripPos('Right',W,dt);
+ play('Drive',.3);mx.update(dt);
+ // Align using the full neck even if it was hidden in first person last frame.
+ // The grip targets are car-local. Updating the entire car twice here also
+ // traversed both detailed BMW models before every render.
+ const neck=B.mixamorigNeck||B.mixamorigHead;
+ if(neck)neck.scale.setScalar(1);
+ car.updateWorldMatrix(true,false);
+ root.updateMatrixWorld(true);
+ const hd=B.mixamorigHead;
+ if(hd){
+  const hp=wp(hd,_a).applyMatrix4(_m.copy(car.matrixWorld).invert());
+  o.position.set(EYE.x-hp.x,EYE.y-.07-hp.y,EYE.z+.05-hp.z);
+  root.updateMatrixWorld(true);
+ }
+ if(GRIP===null)initGrip();if(GRIP&&XM.sw){const W=(PLY.dbgSteer??st.steer)*2.4;const gl=gripPos('Left',W,dt),gr=gripPos('Right',W,dt);
   const down=new T.Vector3(0,-1,0),outL=new T.Vector3(1,0,0).transformDirection(car.matrixWorld),fwd=new T.Vector3(0,0,-.3).transformDirection(car.matrixWorld).multiplyScalar(.3);
   ik('Left',gl,down.clone().add(outL.clone().multiplyScalar(.8)).add(fwd));handGrip('Left',1);
   let tr=gr;if(PLY.dbgGear)gearH.t=.3;if(gearH.t>=0){gearH.t+=dt;const k=gearH.t<.18?gearH.t/.18:gearH.t<.58?1:Math.max(0,1-(gearH.t-.58)/.18);if(gearH.t>.76)gearH.t=-1;const gp=GEAR.clone().applyMatrix4(car.matrixWorld);tr=gr.clone().lerp(gp,k*k*(3-2*k));}
