@@ -69,7 +69,13 @@ test('snow tracks reset on thaw, skip teleports, avoid pavement and stay bounded
   assert.equal(snow.tread.geometry.drawRange.count,0);
   for(let i=0;i<1000;i++){player.z++;tick(3);}
   assert.equal(snow.tread.geometry.drawRange.count,700*6);
-  assert.ok(snow.flakes.geometry.drawRange.count<3600);
+  const reduced=snow.flakes.geometry.drawRange.count;
+  snow.tick(3,10,player,[],0,720);
+  const normal=snow.flakes.geometry.drawRange.count;
+  assert.ok(normal>10000&&reduced<normal*.5);
+  snow.tick(3,11,player,[],0,720,1);
+  assert.ok(snow.flakes.geometry.drawRange.count>normal);
+  assert.equal(snow.flakes.material.uniforms.clock.value,11);
   tick(4);assert.ok(!snow.tread.visible&&!snow.flakes.visible);
   tick(3);assert.equal(snow.tread.geometry.drawRange.count,0);
   tick(0);assert.equal(U.winter.value,0);

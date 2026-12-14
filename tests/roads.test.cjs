@@ -27,6 +27,17 @@ test('all generated kerbs, hedges and solid barriers stay outside drivable aspha
   assert.equal(segments.length,CURB.n);
   assert.equal(P.length,N.length);
   assert.equal(segments.filter(([a,b])=>road.cuts(a,b,.075).length).length,0);
+  // Check the entire envelope of each bank, not just the ridge.
+  let spans=0;
+  for(const edge of segments){
+    for(const s of lib.bankRuns(road,edge)){
+      const a=[s.x,s.z],b=[s.x+s.ux*s.length,s.z+s.uz*s.length];
+      assert.equal(road.cuts(a,b,s.radius).length,0);
+      spans++;
+    }
+  }
+  assert.ok(spans>10000);
+  console.log(spans,'snowbank runs clear of asphalt');
   for(const [kind,r] of [['fe',.12],['gr',.15],['wl',.2],['hg',.4]]){
     const trimmed=road.trim(F[kind]||[],r+.12);
     assert.equal(trimmed.filter(([a,b])=>road.cuts(a,b,r).length).length,0,kind);

@@ -172,13 +172,28 @@ const RoadSpace=(()=>{
         quad(ag,bg,bi,ai,-nx,0,-nz);quad(ai,bi,bo,ao,0,1,0);
         // end caps so cut ends look like dropped kerbs, not hollow
         P.push(...ag,...ai,...ao,...ag,...ao,...aE);for(let k=0;k<6;k++)N.push(-ux,0,-uz);
-        CURB.n++;const s0=[A[0]+nx*(o+W/2),A[1]+nz*(o+W/2)],s1=[B[0]+nx*(o+W/2),B[1]+nz*(o+W/2)];const segment=[s0,s1];
+        CURB.n++;const s0=[A[0]+nx*(o+W/2),A[1]+nz*(o+W/2)],s1=[B[0]+nx*(o+W/2),B[1]+nz*(o+W/2)];const segment=[s0,s1];segment.nx=nx;segment.nz=nz;
         // Include the full wheel sweep, even across a 20 m cell boundary.
         for(let gx=Math.floor((Math.min(s0[0],s1[0])-5)/20);gx<=Math.floor((Math.max(s0[0],s1[0])+5)/20);gx++)
          for(let gz=Math.floor((Math.min(s0[1],s1[1])-5)/20);gz<=Math.floor((Math.max(s0[1],s1[1])+5)/20);gz++)
           (CURB.G[gx+','+gz]||=[]).push(segment);
        });});}});
     return {P,N,CURB};
+  }
+  // A bank lies inside a capsule on the verge. Clip the entire width against
+  // other streets too, even where a second ribbon runs parallel to the kerb.
+  function bankRuns(roads,segment){
+    const [a,b]=segment,{nx,nz}=segment;
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    const radius=.67;
+    const shift=p=>[p[0]+nx*radius,p[1]+nz*radius];
+    const A=shift(a),B=shift(b);
+    return runs(roads.cuts(A,B,radius+.036),.06,length-.06)
+      .filter(([lo,hi])=>hi-lo>1.15)
+      .map(([lo,hi])=>({
+        x:A[0]+dx*lo/length,z:A[1]+dz*lo/length,
+        ux:dx/length,uz:dz/length,nx,nz,radius,length:hi-lo
+      }));
   }
   // Keep the source indices of the main sections for the facade selectors.
   // Some courtyard passages divide one footprint into separate polygons.
@@ -193,5 +208,5 @@ const RoadSpace=(()=>{
     });
     return blocks.concat(extras);
   }
-  return {index,runs,suspension,barrier,kerbs,buildings};
+  return {index,runs,suspension,barrier,kerbs,bankRuns,buildings};
 })();

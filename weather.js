@@ -34,7 +34,9 @@ const CityWeather=(()=>{
     st.snowDrag=w===3?(st.road?290+950*(.475-st.grip):940):0;
   }
   function winter(T,scene,mobile,road,U){
-    const count=mobile?3600:7200;
+    // Interleave close flurries and a deeper curtain of fine snow. Both
+    // volumes wrap in world space and keep falling as the camera turns.
+    const count=mobile?15800:21600;
     const geo=new T.BufferGeometry(),seeds=new Float32Array(count*4);
     let seed=171;
     for(let i=0;i<seeds.length;i++)seeds[i]=(seed=seed*16807%2147483647)/2147483647;
@@ -42,32 +44,57 @@ const CityWeather=(()=>{
     geo.setAttribute('seed',new T.BufferAttribute(seeds,4));
     const mat=new T.ShaderMaterial({
       depthWrite:false,transparent:true,
-      uniforms:{clock:{value:0},pixels:{value:0},ambient:U.cityFill,beam:U.beamPose},
+      uniforms:{clock:{value:0},pixels:{value:0},speed:{value:0},ambient:U.cityFill,beam:U.beamPose,
+        power:U.beamStrength||{value:0}},
       vertexShader:`
-        attribute vec4 seed; uniform float clock,pixels,ambient;
+        attribute vec4 seed;
+        uniform float clock,pixels,speed,ambient,power;
         uniform vec4 beam;
-        varying float opacity,shade;
+        varying vec2 motion;
+        varying float opacity,shade,stretch;
         void main(){
+          float depth=step(.38,fract(seed.z*73.47));
+          float size=seed.w*seed.w;
           float phase=seed.z*6.28+clock*(.71+.44*seed.w);
-          vec3 drift=vec3(clock*1.34+.66*sin(phase),-clock*(1.55+1.89*seed.w),.32*clock+.54*cos(phase));
-          vec3 box=vec3(30.,14.,30.);
-          vec3 point=mod(seed.xyz*box+drift-cameraPosition,box)-.5*box+cameraPosition;
-          vec3 rel=point-cameraPosition;
+          float gust=clock*.57+seed.y*.85;
+          float fall=1.08+1.39*seed.w;
+          vec3 drift=vec3(clock*.81+1.1*sin(gust)+.57*sin(phase),-clock*fall,.26*clock+.63*cos(phase));
+          vec3 box=mix(vec3(16.,10.,16.),vec3(39.,21.,39.),depth);
+          vec3 rel=mod(seed.xyz*box+drift-cameraPosition,box)-.5*box;
+          vec3 point=rel+cameraPosition;
           vec2 car=point.xz-beam.xy;
           float l=dot(car,beam.zw),r=dot(car,vec2(beam.w,-beam.z));
           vec4 p=viewMatrix*vec4(point,1.);
           gl_Position=projectionMatrix*p;
-          gl_PointSize=clamp(pixels*(.012+.036*seed.w)/max(1.,-p.z),1.75,10.);
-          float dist=length(rel);
-          opacity=smoothstep(.75,2.8,dist)*(1.-smoothstep(10.,15.,dist))*(.5+seed.w*.48);
-          if(point.y<.1||(abs(l)<2.55&&abs(r)<1.08&&point.y<1.92))opacity=0.;
-          shade=.62+.41*ambient+.32*step(2.,l)*(1.-smoothstep(1.,3.,abs(r)));
+          float dist=length(rel),radius=box.x*.5;
+          float edge=max(length(rel.xz)/radius,abs(rel.y)/(box.y*.5));
+          opacity=smoothstep(.75,2.35,dist)*(1.-smoothstep(.71,1.,edge))*
+             (.57+.42*seed.w)*(1.-.28*depth)*smoothstep(.08,.38,point.y);
+          if(p.z>-.2||(abs(l)<2.57&&abs(r)<1.1&&point.y<1.94)||opacity<.01){
+            gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
+          }
+          float pool=smoothstep(1.9,4.,l)*(1.-smoothstep(8.,18.,l))*
+             (1.-smoothstep(.48,1.,abs(r)/(1.45+.39*max(0.,l))))*(1.-smoothstep(1.,2.8,point.y));
+          shade=.56+.68*ambient+.7*power*pool;
+          vec3 air=vec3(.81+.63*cos(gust)+.5*cos(phase),-fall,.26-.54*sin(phase));
+          air.xz-=beam.zw*speed;
+          vec3 vel=mat3(viewMatrix)*air;
+          vec2 screen=vel.xy-p.xy*vel.z/p.z;
+          motion=normalize(screen*vec2(1.,-1.)+vec2(.001));
+          stretch=1.+min(1.12,length(screen)*.047);
+          float width=pixels*(.021+.035*size+.007*depth)/max(1.,-p.z);
+          gl_PointSize=clamp(max(2.35,width)*stretch,2.,min(18.,pixels*.033));
         }`,
       fragmentShader:`
-        varying float opacity,shade;
+        varying vec2 motion;
+        varying float opacity,shade,stretch;
         void main(){
-          vec2 d=gl_PointCoord-.5;
-          gl_FragColor=vec4(vec3(.91,.96,1.)*shade,opacity*(1.-smoothstep(.015,.25,dot(d,d))));
+          vec2 v=gl_PointCoord-.5;
+          vec2 q=vec2(dot(v,motion),dot(v,vec2(-motion.y,motion.x))*stretch);
+          float d=dot(q,q);
+          float mask=1.-smoothstep(.008,.239,d);
+          float sparkle=1.-smoothstep(.0,.085,d);
+          gl_FragColor=vec4(vec3(.915,.963,1.)*shade*(.9+.25*sparkle),opacity*mask);
         }`
     });
     const flakes=new T.Points(geo,mat);
@@ -100,7 +127,7 @@ const CityWeather=(()=>{
       }
       old.x=x;old.z=z;old.h=h;
     }
-    function tick(w,clock,player,traffic,level,height){
+    function tick(w,clock,player,traffic,level,height,density=mobile?.5:1){
       const snowy=w===3;
       U.winter.value=w===4?2:snowy?1:0;
       flakes.visible=snowy;tread.visible=snowy;
@@ -109,8 +136,9 @@ const CityWeather=(()=>{
         return;
       }
       mat.uniforms.clock.value=clock;
-      mat.uniforms.pixels.value=height;
-      geo.setDrawRange(0,Math.round(count*(1-.11*level)));
+      mat.uniforms.pixels.value=Math.max(180,height);
+      mat.uniforms.speed.value=player.v||0;
+      geo.setDrawRange(0,Math.round(count*(.48+.52*density)*[1,.83,.65,.48,.35][Math.min(level,4)]));
       const before=cursor;
       mark(player,.825,.09);
       for(const car of traffic)if((car.x-player.x)**2+(car.z-player.z)**2<42*42)mark(car,.72,.85);

@@ -981,7 +981,7 @@ PT("pre-landmarks");{const LMs=window.LM||[];const white=new THREE.MeshLambertMa
  '<li><b>Фасады</b> (хрущёвки 1-447, П-44, II-49, сталинки, частные дома, гаражи, первые этажи с магазинами): процедурно сгенерированные текстуры из набора lytkarino-textures (GenerateImage + post.py). Настоящие фото фасадов Лыткарино скоро будут добавлены.</li>'+
  '<li><b>Референсы BMW X5 G05</b>: фото с Wikimedia Commons (авторы указаны на страницах файлов, CC BY-SA); размеры: официальные данные BMW (4935×2004×1765, база 2975).</li>'+
  '<li><b>Достопримечательности</b> (модели сделаны вручную по OSM): '+(window.LM||[]).filter(l=>l[3]).map(l=>l[3]).filter((v,i,a)=>a.indexOf(v)==i).join(', ')+'.</li>'+
- '<li><b>Капли на стекле</b>: техника water-map/рефракции по мотивам <a style="color:#8cf" href="https://github.com/codrops/RainEffect" target="_blank">Codrops RainEffect</a> (Lucas Bebber, лицензия Codrops: разрешено встраивать и дорабатывать), собственная реализация шейдера. Звуки дождя и дворников синтезированы. Постэффекты: three.js examples (MIT).<br><b>Звук двигателя</b>: петли motorseamless (Ziph, OpenGameArt «Some sounds», CC0) с кроссфейдом по оборотам + синтезированный V8-слой, турбина и выхлопные хлопки (Web Audio).</li><li><b>Фото-фасады</b>: текстуры по реальным фото Лыткарино (Gemini); ДК «Мир» — фото Bloger iz lyt, Wikimedia Commons, CC BY-SA 4.0.</li><li><b>3D-модель автомобиля</b>: «2024 BMW X5 xDrive40i» — <a style="color:#8cf" href="https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f" target="_blank">Sketchfab</a>, автор <a style="color:#8cf" href="https://sketchfab.com/ddiaz-design" target="_blank">ddiaz-design</a>, лицензия <a style="color:#8cf" href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a>; модель упрощена и сжата для браузера (изменённая версия распространяется на тех же условиях).</li><li><b>Движок</b>: three.js r149 (MIT).</li></ul>';
+ '<li><b>Осадки на стекле</b>. Капли и мокрый снег привязаны к поверхности стекла BMW. Звуки дождя и дворников синтезированы. Постэффекты: three.js examples (MIT).<br><b>Звук двигателя</b>: петли motorseamless (Ziph, OpenGameArt «Some sounds», CC0) с кроссфейдом по оборотам + синтезированный V8-слой, турбина и выхлопные хлопки (Web Audio).</li><li><b>Фото-фасады</b>: текстуры по реальным фото Лыткарино (Gemini); ДК «Мир» — фото Bloger iz lyt, Wikimedia Commons, CC BY-SA 4.0.</li><li><b>3D-модель автомобиля</b>: «2024 BMW X5 xDrive40i» — <a style="color:#8cf" href="https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f" target="_blank">Sketchfab</a>, автор <a style="color:#8cf" href="https://sketchfab.com/ddiaz-design" target="_blank">ddiaz-design</a>, лицензия <a style="color:#8cf" href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a>; модель упрощена и сжата для браузера (изменённая версия распространяется на тех же условиях).</li><li><b>Движок</b>: three.js r149 (MIT).</li></ul>';
  document.body.appendChild(d);const b=document.createElement('b');b.id='bCr';b.title='Источники и авторы';b.innerHTML=ICO('info');const fs=document.getElementById('fs');if(fs&&fs.parentNode)fs.parentNode.insertBefore(b,fs);
  const tg=e=>{e&&e.stopPropagation();d.style.display=d.style.display=='none'?'block':'none';};b.addEventListener('click',tg);b.addEventListener('touchend',e=>{e.preventDefault();tg(e);});d.querySelector('#crx').addEventListener('click',tg);if(/credits/.test(Q))d.style.display='block';}
 PT("photo facades "+JSON.stringify(window.__phc||{}));PT("pre-furn");// Clip once so visible barriers and their collision shapes have identical ends.
@@ -2367,6 +2367,7 @@ setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0'
 const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,ph:0,a:0,aPrev:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0,sndT:0};
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
+const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U);
 window.__WX=WX;
 {// rain streaks: one LineSegments draw call, animated fully in the vertex shader around the camera
  const N=mobile?3000:9000,pos=new Float32Array(N*6),e=new Float32Array(N*2);for(let i=0;i<N;i++){const x=Math.random(),y=Math.random(),z=Math.random();pos.set([x,y,z,x,y,z],i*6);e[i*2]=0;e[i*2+1]=1;}
@@ -2397,18 +2398,16 @@ function weatherApply(){
  }
  roadM.roughness=WX.road0.r;roadM.color.copy(WX.road0.c);
  __ROADU.uWetA.value=[0,.74,1,0,.59][w];
- if(WX.ws){
-  if(w===4||w===3&&WX.previous!==3){WX.drops=0;WX.dg.clearRect(0,0,WX.CW,WX.CH);WX.dt.needsUpdate=true;}
-  WX.ws.visible=!!GSET.drop&&(rain>0||WX.drops>0);
-  const U=WX.ws.material.uniforms;
-  U.uSky.value.copy(S.fog.color).multiplyScalar(t===2?1.6:1.15);
-  U.uGnd.value.copy(S.fog.color).multiplyScalar(.18);U.uK.value=t===2?.5:1;
+ if(w!==WX.previous){
+  WX.drops=0;
+  WX.glass?.clear();
  }
+ if(WX.glass)WX.ws.material.uniforms.light.value=[1,.74,.29][t];
  WX.previous=w;
 }
 function setWeather(w){WX.w=w;applyTod();}
 function wiperMode(m){WX.wm=m;}
-// windshield (fitted to the model's WINDOWS mesh in the cabin clone) + droplet canvas + blades
+// windshield (fitted to the model's WINDOWS mesh in the cabin clone) + precipitation + blades
 function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.name=='Body_8')W8=q;});if(!W8)return false;cab.updateMatrixWorld(true);
  const inv=cab.matrixWorld.clone().invert(),M=inv.clone().multiply(W8.matrixWorld),g=W8.geometry,p=g.attributes.position,cnt=g.index?g.index.count:p.count,A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),tri=[],Nn=new THREE.Vector3();
  for(let k=0;k<cnt;k+=3){const f=j=>g.index?g.index.getX(k+j):k+j;A.fromBufferAttribute(p,f(0)).applyMatrix4(M);B.fromBufferAttribute(p,f(1)).applyMatrix4(M);C.fromBufferAttribute(p,f(2)).applyMatrix4(M);c.copy(A).add(B).add(C).divideScalar(3);
@@ -2416,24 +2415,8 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  if(tri.length<6)return false;Nn.normalize();// Nn points outward (forward/up)
  const h=new THREE.Vector3(1,0,0),v=Nn.clone().cross(h).normalize();if(v.y<0)v.negate();let u0=9,u1=-9,v0=9,v1=-9;tri.forEach(q=>{u0=Math.min(u0,q.dot(h));u1=Math.max(u1,q.dot(h));v0=Math.min(v0,q.dot(v));v1=Math.max(v1,q.dot(v));});
  const Wm=u1-u0,Hm=v1-v0,pos=[],uv=[];tri.forEach(q=>{const r=q.clone().addScaledVector(Nn,-.006);pos.push(r.x,r.y,r.z);uv.push((q.dot(h)-u0)/Wm,(q.dot(v)-v0)/Hm);});
- const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));gg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
- const CW=mobile?384:640,CH=Math.round(CW*Hm/Wm),dc=cv(CW,CH,()=>{}),dg=dc.getContext('2d'),dt=new THREE.CanvasTexture(dc);dt.encoding=THREE.sRGBEncoding;
- const ws=new THREE.Mesh(gg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{map:{value:dt},uSky:{value:new THREE.Color(.6,.65,.7)},uGnd:{value:new THREE.Color(.08,.09,.1)},uK:{value:1},uFB:{value:null},uHas:{value:0},uRes:{value:new THREE.Vector2(1,1)}},toneMapped:false,fog:false,
-  vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:`uniform sampler2D map,uFB;uniform vec3 uSky,uGnd;uniform float uK,uHas;uniform vec2 uRes;varying vec2 vU;void main(){vec4 c=texture2D(map,vU);float a=clamp(c.a*2.2-.35,0.,1.);if(a<.01)discard;
-   vec2 n=(vec2(c.g,c.r)-.5)*2.;float th=c.b,ln=length(n);
-   // clear water bead: refract the real frame behind (previous frame copy), image inverted & minified inside the drop
-   vec2 su=gl_FragCoord.xy/uRes;vec2 ru=clamp(su-n*vec2(.035,.035*uRes.x/uRes.y)*(.35+th),vec2(.001),vec2(.999));
-   vec3 bg=texture2D(uFB,ru).rgb;
-   float rim=smoothstep(.78,1.,ln);
-   float sh=pow(max(0.,dot(normalize(vec3(n,th+.25)),normalize(vec3(-.45,-.55,.7)))),30.);
-   if(uHas>.5){vec3 col=bg*(1.04-rim*.55)+sh*1.1*uK;gl_FragColor=vec4(col,a);}
-   else{float al=a*(rim*.35+sh*.9);gl_FragColor=vec4(vec3(sh*1.2*uK),al);}}`}));ws.renderOrder=6;cab.add(ws);
- WX.ws=ws;WX.dc=dc;WX.dg=dg;WX.dt=dt;WX.CW=CW;WX.CH=CH;WX.Wm=Wm;WX.Hm=Hm;
- // drop sprite
- // drop sprite = water map (technique from Codrops RainEffect, Lucas Bebber): R=normal.y, G=normal.x, B=thickness, A=mask
- WX.dsp=cv(48,48,(g)=>{const im=g.createImageData(48,48);for(let y=0;y<48;y++)for(let x=0;x<48;x++){const dx=(x-23.5)/22,dy=(y-25)/22*1.08,d=Math.hypot(dx,dy),i=(y*48+x)*4;if(d>=1)continue;const t=Math.sqrt(1-d*d);
-  im.data[i]=128+dy*127|0;im.data[i+1]=128+dx*127|0;im.data[i+2]=t*255|0;im.data[i+3]=Math.min(255,(1-d)*900)|0;}g.putImageData(im,0,0);});
+ WX.glass=Windshield.create(THREE,pos,uv,Wm,Hm,mobile);
+ WX.ws=WX.glass.mesh;cab.add(WX.ws);
  // blades (on the outer glass surface, children of car so visible in chase view too); tandem, LHD: pivots at the bottom, rest pointing to the passenger side
  const bm=new THREE.MeshLambertMaterial({color:/wipdbg/.test(Q)?0xff0000:0x18181a}),base=new THREE.Matrix4().makeBasis(h,v,Nn);
  [[.2,.62],[.6,.56]].forEach(([pu,len])=>{const piv=new THREE.Group();const P=new THREE.Vector3().addScaledVector(h,u0+pu*Wm).addScaledVector(v,v0+.03*Hm);// point on plane; move onto glass along Nn
@@ -2442,10 +2425,9 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
   const bl=new THREE.Mesh(new THREE.BoxGeometry(len,.024,.014),bm);bl.position.x=len/2;arm.add(bl);const ar=new THREE.Mesh(new THREE.BoxGeometry(len*.92,.008,.02),bm);ar.position.set(len*.46,0,.012);arm.add(ar);
   (WX.bg||(WX.bg=(()=>{const q=new THREE.Group();q.position.copy(cab.position);q.quaternion.copy(cab.quaternion);cab.parent.add(q);return q;})())).add(piv);WX.blades.push({piv,arm,pu,len});});
  weatherApply();return true;}
-function wsWipe(a0,a1){const g=WX.dg,sx=WX.CW/WX.Wm,sy=WX.CH/WX.Hm;g.save();g.globalCompositeOperation='destination-out';g.fillStyle='#000';
- WX.blades.forEach(b=>{const px=b.pu*WX.CW,py=WX.CH-.03*WX.CH;g.beginPath();const lo=Math.min(a0,a1)-.04,hi=Math.max(a0,a1)+.04;g.moveTo(px,py);for(let k=0;k<=8;k++){const a=lo+(hi-lo)*k/8;g.lineTo(px+Math.cos(a)*b.len*sx,py-Math.sin(a)*b.len*sy);}g.closePath();g.fill();});g.restore();}
 function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc=0;WX.t+=dt;const snowing=WX.w===3,w=CityWeather.rain(WX.w),L=WX.L;
- winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height);
+ snowbanks.tick(WX.w,st);
+ winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
  if(GRASS.m)GRASS.m.visible=WX.w<3;
  street.U.waterMix.value=0; // other cameras have their own viewing angles
  if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set(Math.sin(st.h)*st.v*.045+.08,Math.cos(st.h)*st.v*.045);}
@@ -2459,13 +2441,12 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  if(WX.cyc>0){WX.cyc+=Math.min(dt,.1)/per;if(WX.cyc>=1){WX.cyc=run?(WX.cyc%1)+.001:0;if(AU&&WX.cyc==0)AU.burst(160,2,.08,.12);}}
  const ph=WX.cyc;const a=ph<=0?0:SW*Math.sin(Math.PI*ph);const aPrev=WX.a;WX.a=a;WX.blades.forEach(b=>b.arm.rotation.z=a);
  if(AU&&Math.abs(a-aPrev)>1e-3&&WX.sndT<=0){AU.burst(420,1.2,per*.45,.05);WX.sndT=per*.5;}WX.sndT-=dt;
- // droplets canvas @10Hz (cabin only)
- if(WX.ws){WX.dAcc=chase||!GSET.drop?0:Math.min(.2,(WX.dAcc||0)+dt);if(Math.abs(a-aPrev)>1e-4)wsWipe(aPrev,a);
-  if(WX.dAcc>.1&&!chase){const g=WX.dg,n=!w&&!snowing?0:Math.round((snowing?3:w==2?30:12)*(1+kmh/60)*WX.dAcc*10);if(kmh>40&&w){g.save();g.globalAlpha=Math.min(.5,(kmh-40)/80);g.drawImage(WX.dc,0,-Math.min(6,kmh/25));g.restore();}// runs: beads creep up and smear at speed
-   const el=1+Math.max(0,kmh-40)/35;for(let i=0;i<n;i++){const r=(3+Math.random()*Math.random()*11)*(WX.CW/640);g.globalAlpha=1;g.drawImage(WX.dsp,Math.random()*WX.CW-r,Math.random()*WX.CH-r*el,r*2,r*2*el);}g.globalAlpha=1;
-   WX.drops=Math.min(200,WX.drops+n*.25);if(Math.abs(a-aPrev)>1e-4)WX.drops=Math.max(0,WX.drops-25);
-   if(!w&&!snowing&&WX.drops>0){g.save();g.globalCompositeOperation='destination-out';g.fillStyle='rgba(0,0,0,.04)';g.fillRect(0,0,WX.CW,WX.CH);g.restore();WX.drops=Math.max(0,WX.drops-.5);}
-   WX.dt.needsUpdate=true;WX.dAcc=0;WX.ws.visible=(w>0||WX.drops>1)&&!!GSET.drop;}}
+ // Rain sensor follows precipitation even when the player uses chase view
+ // or has switched off the glass effect. A sweep clears the sensor.
+ const moving=Math.abs(a-aPrev)>.0001;
+ const rate=snowing?13:w===2?47:w===1?19:0;
+ WX.drops=moving?0:Math.min(150,WX.drops+rate*(1+Math.min(kmh,120)/95)*dt);
+ if(WX.glass)WX.glass.tick(dt,WX.w,kmh,!chase&&!!GSET.drop,R.domElement.height,WX.blades,aPrev,a);
  // rain sound on roof/glass (synth noise; louder in cabin, heavy = denser)
  if(AU){if(!WX.snd){const ac=AU.ac,nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){const wv=Math.random()*2-1;l=l*.6+wv*.4;d[i]=l+(Math.random()<.0009?(Math.random()*2-1)*3:0);}
   const s=ac.createBufferSource();s.buffer=nb;s.loop=true;const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=400;const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=5000;const gg=ac.createGain();gg.gain.value=0;s.connect(hp);hp.connect(lp);lp.connect(gg);gg.connect(ac.destination);s.start();WX.snd={gg,lp};}
@@ -2520,22 +2501,17 @@ function postResize(w,h,ratioChanged,sizeChanged){
  if(sizeChanged)POST.c.setSize(w,h);
  if(POST.aa&&POST.aa.uniforms&&POST.aa.uniforms.resolution)POST.aa.uniforms.resolution.value.set(1/(w*pr),1/(h*pr));
 }
-const DFB={t:null,w:0,h:0,v:new THREE.Vector2(),f:0};
-function dropsFB(){const ws=typeof WX!='undefined'&&WX.ws;if(!ws||!ws.visible||chase||(WX.w==0&&!WX.wet))return;const U=ws.material.uniforms;R.getDrawingBufferSize(DFB.v);const w=DFB.v.x|0,h=DFB.v.y|0;
- if(!DFB.t||DFB.w!==w||DFB.h!==h){if(DFB.t)DFB.t.dispose();DFB.f=0;DFB.t=new THREE.FramebufferTexture(w,h,THREE.RGBAFormat);DFB.t.minFilter=DFB.t.magFilter=THREE.LinearFilter;DFB.w=w;DFB.h=h;}
- if((DFB.f++%(GSET.preset=='low'?3:2))==0){R.setRenderTarget(null);try{R.copyFramebufferToTexture(DFB.o||(DFB.o=new THREE.Vector2(0,0)),DFB.t);}catch(e){}}
- U.uFB.value=DFB.t;U.uHas.value=1;U.uRes.value.set(w,h);}
 function RENDER(c){
  puddles.update(c,WX.w===3?0:WX.w,tod,GSET.wet,DRS.level,GSET.preset==='ultra');
  if(!POST.on||!POST.c){
   if(GSET.grade&&DRS.level<4)finish.render(S,c,tod,GSET.exp,DRS.level);
   else R.render(S,c);
-  if(c===cam)dropsFB();
+
   return;
  }
  POST.rp.camera=c;if(POST.ssao)POST.ssao.camera=c;if(POST.dof){POST.dof.camera=c;POST.dof.uniforms.focus.value=chase?7:18;}
  if(POST.ai){const k=Math.abs(st.v)*3.6;POST.ai.uniforms.damp.value=k>70?Math.min(.62,(k-70)/120):0;}
- if(POST.bl)POST.bl.strength=tod==2?.85:.45;const U=POST.fin.uniforms;U.uLight.value.set(+(tod===1),+(tod===2));U.uTone.value=GSET.tone;U.uExp.value=GSET.exp;U.uVig.value=GSET.vig?.32:0;U.uGrain.value=GSET.grain?.035:0;U.uT.value=(performance.now()%1e5)/1000;POST.c.render();if(c===cam)dropsFB();}
+ if(POST.bl)POST.bl.strength=tod==2?.85:.45;const U=POST.fin.uniforms;U.uLight.value.set(+(tod===1),+(tod===2));U.uTone.value=GSET.tone;U.uExp.value=GSET.exp;U.uVig.value=GSET.vig?.32:0;U.uGrain.value=GSET.grain?.035:0;U.uT.value=(performance.now()%1e5)/1000;POST.c.render();}
 // lens flare on the sun (day, clear)
 {const fl=(sz,f)=>{const cnv=cv(sz,sz,(g)=>{const gr=g.createRadialGradient(sz/2,sz/2,0,sz/2,sz/2,sz/2);f(gr);g.fillStyle=gr;g.fillRect(0,0,sz,sz);});const t=new THREE.CanvasTexture(cnv);return t;};
  if(THREE.Lensflare){const L=new THREE.Lensflare(),t0=fl(256,gr=>{gr.addColorStop(0,'rgba(255,250,235,1)');gr.addColorStop(.12,'rgba(255,240,200,.6)');gr.addColorStop(1,'rgba(255,220,160,0)');}),t1=fl(64,gr=>{gr.addColorStop(0,'rgba(160,200,255,.35)');gr.addColorStop(.7,'rgba(160,200,255,.12)');gr.addColorStop(1,'rgba(160,200,255,0)');});
@@ -2554,8 +2530,8 @@ function postTick(dt){POST.fr++;
 function gsetApply(){if(DRS.tick(0,GSET.dres,false,mobile))applyBudget();fit();window.__recull=1;postBuild();MIR.forEach((o,i)=>{const sz=[[128,64],[256,128],[512,256]][GSET.mir].map(v=>mobile?v*.6|0:v);o.rt.setSize(sz[0],sz[1]);});if(typeof WX!='undefined'&&WX.L)try{weatherApply();}catch(e){}}
 // settings panel
 {const pn=document.createElement('div');pn.id='gfxP';pn.style.cssText='position:fixed;right:10px;top:50px;max-height:80vh;overflow:auto;width:270px;background:rgba(10,14,20,.92);color:#dfe8f0;border:1px solid #345;border-radius:12px;padding:10px;font:12px sans-serif;z-index:65;display:none;touch-action:pan-y';
- const ROW=[['scale','Масштаб рендера',.5,1.25,.05],['dist','Дальность прорисовки',.6,4,.1],['aa','Сглаживание 0 выкл / 1 FXAA / 2 MSAA4+SMAA / 3 MSAA8',0,3,1],['green','Плотность зелени',.5,1.6,.05],['gdist','Дальность зелени',.6,2.5,.05],['shadow','Тени 0/1k/2k/4k',0,3,1,1],['mir','Зеркала качество',0,2,1],['mrate','Частота зеркал (1 чаще / 2 реже)',1,2,1],['rain','Частицы дождя',.2,1,.1],['exp','Экспозиция',.6,1.6,.05]];
- const CHK=[['grade','Цветокоррекция на низком пресете'],['bloom','Bloom фар/огней'],['ssao','SSAO (тяжёлое)'],['mblur','Motion blur'],['dof','Глубина резкости'],['tone','ACES тонмаппинг'],['wet','Детальные отражения в дождь'],['flare','Блики солнца'],['grain','Зерно плёнки'],['vig','Виньетка'],['drop','Капли-шейдер на стекле'],['fps','Счётчик FPS'],['dres','Автонастройка под 60 FPS']];
+ const ROW=[['scale','Масштаб рендера',.5,1.25,.05],['dist','Дальность прорисовки',.6,4,.1],['aa','Сглаживание 0 выкл / 1 FXAA / 2 MSAA4+SMAA / 3 MSAA8',0,3,1],['green','Плотность зелени',.5,1.6,.05],['gdist','Дальность зелени',.6,2.5,.05],['shadow','Тени 0/1k/2k/4k',0,3,1,1],['mir','Зеркала качество',0,2,1],['mrate','Частота зеркал (1 чаще / 2 реже)',1,2,1],['rain','Плотность осадков',.2,1,.1],['exp','Экспозиция',.6,1.6,.05]];
+ const CHK=[['grade','Цветокоррекция на низком пресете'],['bloom','Bloom фар/огней'],['ssao','SSAO (тяжёлое)'],['mblur','Motion blur'],['dof','Глубина резкости'],['tone','ACES тонмаппинг'],['wet','Детальные отражения в дождь'],['flare','Блики солнца'],['grain','Зерно плёнки'],['vig','Виньетка'],['drop','Капли и снег на стекле'],['fps','Счётчик FPS'],['dres','Автонастройка под 60 FPS']];
  let h='<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙ Графика</b><b id="gfxX" style="cursor:pointer;padding:2px 8px">✕</b></div><div style="margin:6px 0">Пресет: <select id="gfxPre">'+['low','medium','high','ultra','custom'].map(k=>`<option value="${k}">${{low:'Низкое',medium:'Среднее',high:'Высокое',ultra:'Ультра',custom:'Своё'}[k]}</option>`).join('')+'</select> <span style="opacity:.6">авто: '+GSET.auto+'</span></div>';
  h+='<div style="margin:6px 0">Дальность прорисовки: <select id="gfxDD">'+[[.6,'Близко'],[1,'Средне'],[2,'Далеко'],[3.5,'Максимум']].map(([v,n])=>`<option value="${v}">${n}</option>`).join('')+'</select></div>';ROW.forEach(([k,n,a,b,st2])=>h+=`<div style="margin:4px 0">${n}: <span id="gv_${k}"></span><input type="range" id="gr_${k}" min="${a}" max="${b}" step="${st2}" style="width:100%"></div>`);
  CHK.forEach(([k,n])=>h+=`<label style="display:block;margin:3px 0"><input type="checkbox" id="gc_${k}"> ${n}</label>`);h+='<div style="opacity:.6;margin-top:4px">Сглаживание, тени и плотность зелени применяются после перезагрузки.</div>';
