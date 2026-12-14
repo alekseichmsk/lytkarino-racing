@@ -16,7 +16,7 @@ const BMW = (() => {
       active=false;
     }
     function frame(camera,car,dt,drivingFov=60) {
-      if(Math.abs(car.v)>.65)stop();
+      if(Math.hypot(car.v,car.vl||0)>.65)stop();
       mix+=((active?1:0)-mix)*(1-Math.exp(-dt*9));
       if(mix<.001&&!active){mix=angle=0;height=1.36;}
       const aspect=camera.aspect;

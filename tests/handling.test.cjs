@@ -20,7 +20,7 @@ function turn(kmh,{hz=60,grip=1,brake=0,sign=1,mode=1,drive=0}={}){
     beta=Math.max(beta,Math.abs(st.beta)*deg);
     peakG=Math.max(peakG,Math.abs(st.alat)/9.81);
     yaw=Math.max(yaw,Math.abs(st.r)*deg);
-    heading+=st.r*deg/hz;
+    heading+=st.yawStep*deg;
     if(i===hz*1.5-1)atLock=st.r*deg;
   }
   return {st,beta,yaw,heading,atLock,peakG};
@@ -55,4 +55,28 @@ test('reverse changes yaw sign and a stationary car does not rotate',()=>{
   const atRest=turn(0);
   assert.equal(atRest.heading,0);
   assert.equal(atRest.st.vl,0);
+});
+
+test('one thumb sweep reaches full lock and the 60 degree input works at motorway speeds',()=>{
+  assert.equal(handling.touchSteer(0),0);
+  assert.ok(Math.abs(handling.touchSteer(155)-1)<1e-8);
+  assert.equal(handling.touchSteer(-60),-handling.touchSteer(60));
+  for(const speed of [100,115,130]){
+    const st={v:speed/3.6,vl:0,r:0,steer:0,mode:1,thr:0,brk:0,road:true,grip:1,
+      absOn:true,dscOn:true,tcOn:true};
+    let x=0,h=0;
+    for(let i=0;i<60;i++){
+      st.steer=handling.rack(st.steer,handling.touchSteer(60),st.v,handling.modes[1],1/60);
+      handling.integrate(st,1/60,st.v,st.vl,0,false,[1,.75,0,0,0],2420);
+      h+=st.yawStep;
+      x+=(st.v*Math.sin(h)+st.vl*Math.cos(h))/60;
+    }
+    assert.ok(x>2.65&&x<4.2,speed+' km/h, lateral displacement '+x);
+  }
+});
+
+test('holding the handbrake at rest cannot launch the car or force a drift',()=>{
+  const st={v:0,vl:0,r:0,steer:.6,mode:2,thr:1,brk:0,road:true,grip:1};
+  for(let i=0;i<90;i++)handling.integrate(st,1/60,st.v,st.vl,16000,true,[1,.75,0,0,0],2420);
+  assert.equal(st.v,0);assert.equal(st.r,0);assert.equal(st.slide,0);
 });

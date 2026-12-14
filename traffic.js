@@ -53,14 +53,20 @@ const CityTraffic=(()=>{
     }
     a.x=e.a[0]+e.ux*s+dx;a.z=e.a[1]+e.uz*s+dz;
     a.h=Math.atan2(hx,hz);
+    // Displace a struck car briefly, then return it to its lane. Keep
+    // path distance and lane selection intact, including on bends.
+    if(a.kick){
+      const k=a.kick,f=k.t*Math.exp(-4.3*k.t);
+      a.x+=k.x*f;a.z+=k.z*f;a.h+=k.yaw*f;
+    }
     a.sin=Math.sin(a.h);a.cos=Math.cos(a.h);
   }
 
   // Separating axes for the two actual vehicle rectangles. Adjacent lanes
   // are closer than the old 3.4 m circle, particularly on six-metre roads.
-  function contact(x,z,h,a){
+  function contact(x,z,h,a,width=.9,length=2.1){
     const dx=x-a.x,dz=z-a.z;
-    if(dx*dx+dz*dz>26)return null;
+    if(dx*dx+dz*dz>(length>2.1?33:26))return null;
     const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
     const cos=Math.abs(c*C+s*S),sin=Math.abs(c*S-s*C);
     let depth=Infinity,nx=0,nz=0;
@@ -70,8 +76,8 @@ const CityTraffic=(()=>{
       if(k<depth){depth=k;const sign=d<0?-1:1;nx=ax*sign;nz=az*sign;}
       return true;
     }
-    if(!axis(c,-s,.97+.9*cos+2.1*sin)||!axis(s,c,2.44+2.1*cos+.9*sin)||
-       !axis(C,-S,.9+.97*cos+2.44*sin)||!axis(S,C,2.1+2.44*cos+.97*sin))return null;
+    if(!axis(c,-s,.97+width*cos+length*sin)||!axis(s,c,2.44+length*cos+width*sin)||
+       !axis(C,-S,width+.97*cos+2.44*sin)||!axis(S,C,length+2.44*cos+.97*sin))return null;
     return {nx,nz,depth};
   }
 
@@ -153,7 +159,7 @@ const CityTraffic=(()=>{
       }
       return false;
     }
-    function tick(st,dt,t,level,far,density=1,speed=1){
+    function tick(st,dt,t,level,far,density=1,speed=1,notify){
       roadSpeed=speed;
       const limit=density?Math.max(3,Math.round((mobile?9:16)*density*(1-.09*level))):0;
       const radius=clamp(far*.9,94,mobile?210:305);
@@ -185,6 +191,11 @@ const CityTraffic=(()=>{
       }
       if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
       for(const a of cars){
+        if(a.kick){
+          a.kick.t+=dt;
+          if(a.kick.t<.62)a.target=0;
+          if(a.kick.t>1.8)a.kick=null;
+        }
         a.braking=a.target<a.v-.45||a.v<.35;
         a.v+=clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
@@ -195,6 +206,10 @@ const CityTraffic=(()=>{
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
         pose(a);
         if(a.v&&blocked(a,st,x,z,h)){
+          // AI approaching a player between two planning updates. A real
+          // overlap must transfer momentum even when the player is still.
+          const hit=notify&&contact(st.x,st.z,st.h,a);
+          if(hit)collide(st,a,hit,notify);
           a.s=s;a.e=e;a.prev=prev;a.next=next;
           a.target=a.v=0;a.braking=true;
           pose(a);
@@ -203,18 +218,25 @@ const CityTraffic=(()=>{
       }
       stats.active=cars.length;
     }
-    function resolve(st){
+    function collide(st,a,hit,notify){
+      const {nx,nz}=hit,dx=a.x-st.x,dz=a.z-st.z,c=Math.cos(st.h),s=Math.sin(st.h);
+      const u=Math.abs(c*a.cos+s*a.sin),v=Math.abs(c*a.sin-s*a.cos);
+      Object.assign(hit,Impacts.offset(st,nx,nz,dx,dz,.9*u+2.1*v,.9*v+2.1*u));
+      const kick=Impacts.strike(st,hit,'traffic',notify,a);
+      if(!kick)return;
+      const along=-(a.sin*nx+a.cos*nz)*kick;
+      const speed=clamp(a.v+along,0,24),change=speed-a.v;
+      a.v=speed;a.target=0;a.braking=true;
+      if(kick>1.2){
+        const torque=(hit.cx-dx)*nz-(hit.cz-dz)*nx;
+        a.kick={t:0,x:clamp(-nx*kick-change*a.sin,-13,13),
+          z:clamp(-nz*kick-change*a.cos,-13,13),yaw:clamp(torque*kick*.38,-4.5,4.5)};
+      }
+    }
+    function resolve(st,notify){
       for(const a of cars){
         const hit=contact(st.x,st.z,st.h,a);
-        if(!hit)continue;
-        const {nx,nz,depth}=hit;
-        st.x+=nx*depth;st.z+=nz*depth;
-        const vn=(st.vx-a.sin*a.v)*nx+(st.vz-a.cos*a.v)*nz;
-        if(vn<0){
-          st.vx-=nx*vn*.72;st.vz-=nz*vn*.72;
-          a.v=Math.max(0,a.v+vn*(a.sin*nx+a.cos*nz)*.48);
-          a.target=0;a.braking=true;
-        }
+        if(hit)collide(st,a,hit,notify);
       }
     }
     return {tick,cars,resolve,stats};

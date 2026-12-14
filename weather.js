@@ -15,23 +15,52 @@ const CityWeather=(()=>{
     if(w===4)return onRoad?.315-.176*ice(x,z):.265*surface[0]+.065;
     return surface[0]+(surface[1]-surface[0])*(w===2?1:w===1?.75:0);
   }
-  // Two tyre patches per axle. Front and rear clear the same band at
-  // different instants. Keep a single dry path for the normal city drive.
+  // One repeatable 128 m depth tile. Its bytes occupy the existing
+  // asphalt texture's unused alpha channel. Match WebGL linear sampling,
+  // including the half-texel offset and wrapping at negative coordinates.
+  const pools=new Uint8Array(64*64);
+  let seed=5907;
+  for(let i=0;i<pools.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    pools[i]=seed>>>24;
+  }
+  function smooth(x){
+    const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);
+  }
+  function puddle(x,z){
+    const u=x*.5-.5,v=z*.5-.5,i=Math.floor(u),j=Math.floor(v),t=u-i,k=v-j;
+    const a=i&63,b=(i+1)&63,c=(j&63)*64,d=((j+1)&63)*64;
+    const level=(pools[c+a]*(1-t)+pools[c+b]*t)*(1-k)+(pools[d+a]*(1-t)+pools[d+b]*t)*k;
+    return smooth((level/255-.57)/.28);
+  }
   function contact(st,w,surface,sin,cos){
-    if(w<3){
-      st.grip=st.gripFront=st.gripRear=grip(w,surface,st.road,st.x,st.z);
-      st.snowDrag=0;
+    const base=grip(w,surface,st.road,st.x,st.z);
+    st.water=st.waterPull=st.splitF=st.splitR=st.snowDrag=st.waterDrag=0;
+    st.slippery=0;
+    if(!w||!st.road){
+      st.grip=st.gripFront=st.gripRear=base;
+      if(w===3)st.snowDrag=940;
       return;
     }
-    const axle=(d,half)=>{
-      const x=st.x+d*sin,z=st.z+d*cos;
-      return .5*(grip(w,surface,st.road,x+half*cos,z-half*sin)
-        +grip(w,surface,st.road,x-half*cos,z+half*sin));
-    };
-    st.gripFront=axle(1.45,.838);
-    st.gripRear=axle(-1.525,.851);
+    const rainScale=w===2?1:w===1?.57:0;
+    const kmh=Math.hypot(st.v||0,st.vl||0)*3.6;
+    const hydro=smooth((kmh-32)/75);
+    function tyre(d,side){
+      const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
+      if(!rainScale)return grip(w,surface,true,x,z);
+      const depth=puddle(x,z)*rainScale;
+      st.water+=.25*depth;
+      st.waterPull+=.25*depth*Math.sign(side);
+      return base*(1-depth*(.06+.64*hydro));
+    }
+    const fl=tyre(1.45,.838),fr=tyre(1.45,-.838),rl=tyre(-1.525,.851),rr=tyre(-1.525,-.851);
+    st.splitF=fl-fr;st.splitR=rl-rr;
+    st.gripFront=(fl+fr)*.5;st.gripRear=(rl+rr)*.5;
     st.grip=(st.gripFront+st.gripRear)*.5;
-    st.snowDrag=w===3?(st.road?290+950*(.475-st.grip):940):0;
+    st.waterDrag=st.water*hydro*990;
+    st.waterPull*=hydro*780;
+    st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+st.water*hydro*1.25);
+    if(w===3)st.snowDrag=290+950*(.475-st.grip);
   }
   function winter(T,scene,mobile,road,U){
     // Interleave close flurries and a deeper curtain of fine snow. Both
@@ -147,5 +176,5 @@ const CityWeather=(()=>{
     }
     return {tick,flakes,tread};
   }
-  return {names,rain,speed,ice,grip,contact,winter};
+  return {names,rain,speed,ice,grip,pools,puddle,contact,winter};
 })();

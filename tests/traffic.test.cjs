@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const load=name=>readFileSync(require.resolve('../'+name),'utf8');
-const lib=runInNewContext(load('traffic.js')+'\nCityTraffic',{Math,Set,Map});
+const lib=runInNewContext(load('impacts.js')+'\n'+load('traffic.js')+'\nCityTraffic',{Math,Set,Map});
 const city={window:{}};
 for(const name of ['data.js','signs_osm.js'])runInNewContext(load(name),city);
 const {CITY:C,SOSM:signs}=city.window;
@@ -82,4 +82,25 @@ test('cars negotiate actual bends and merges without leaving the road or overlap
     }
   }
   assert.ok(observations>10000);
+});
+
+test('rear-ending traffic shares momentum and an offset strike turns both vehicles',()=>{
+  const sim=lib.create(graph,true),events=[];
+  const car={x:.8,z:4.48,h:0,cos:1,sin:0,v:6};
+  sim.cars.push(car);
+  const st={x:0,z:0,h:0,vx:0,vz:24,r:0};
+  sim.resolve(st,e=>events.push(e));
+  assert.equal(events.length,1);assert.equal(events[0].kind,'traffic');
+  assert.equal(events[0].speed,18);
+  assert.ok(car.v>6&&st.vz<22&&car.braking);
+  assert.ok(Math.abs(car.kick.yaw)>.2&&Math.abs(st.r)>.2);
+  assert.equal(lib.contact(st.x,st.z,st.h,car),null);
+});
+
+test('an approaching vehicle can jolt a stationary player from behind',()=>{
+  const sim=lib.create(graph,true),events=[];
+  sim.cars.push({x:0,z:-4.5,h:0,cos:1,sin:0,v:12});
+  const st={x:0,z:0,h:0,vx:0,vz:0,r:0};
+  sim.resolve(st,e=>events.push(e));
+  assert.ok(st.v>4&&events[0].cz<0&&events[0].nz>0);
 });

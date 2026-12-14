@@ -134,3 +134,14 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
 }
 #speed[data-cold] { padding-top:6px; font-size:25px; line-height:24px }
 #speed:is([data-cold="ABS"],[data-cold="TC"],[data-cold="DSC"])::after { color:var(--amber) }
+
+#driveEvent {
+  display:none; position:fixed; z-index:12; left:50%; bottom:calc(var(--base) + 4%);
+  transform:translateX(-50%); pointer-events:none; white-space:pre;
+  font:700 12px/1.2 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  letter-spacing:.03em; border-radius:7px; padding:7px 12px;
+  background:rgba(7,14,23,.82); color:#fff; border-bottom:2px solid;
+}
+#driveEvent.impact {display:block; border-color:#ff6750}
+#driveEvent.drift {display:block; border-color:var(--amber)}
+@media (orientation:portrait) {#driveEvent {bottom:calc(var(--base) + 188px)}}

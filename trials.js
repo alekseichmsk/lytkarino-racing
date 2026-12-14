@@ -96,7 +96,7 @@ const Trials=(()=>{
       const projection=c.project(p.x,p.z,s.distance);
       const gate=c.gates[s.index],f=crossing(prev,p,gate,c.width/2+.35);
       const end=f>=0&&s.index===c.gates.length-1;
-      const kmh=Math.max(0,p.v*3.6);
+      const kmh=p.v<0?0:Math.hypot(p.v,p.vl||0)*3.6;
       if(s.hundred===null&&kmh>=100&&prev.v<100){
         const part=(100-prev.v)/(kmh-prev.v);
         if(!end||part<=f)s.hundred=s.elapsed+dt*part;

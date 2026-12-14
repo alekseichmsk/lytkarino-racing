@@ -252,7 +252,7 @@ cv.addEventListener('touchstart',tstart,{passive:true});addEventListener('touchm
 const lerp=(a,b,t)=>a+(b-a)*t;const DOORPT=new T.Vector3(1.45,0,.05);PLY.DOORPT=DOORPT;
 const doorWorld=()=>{const s=Math.sin(st.h),c=Math.cos(st.h);return [st.x+DOORPT.x*c+DOORPT.z*s,st.z-DOORPT.x*s+DOORPT.z*c];};
 let prevChase=false;
-function toggle(){if(!PLY.ready||PLY.seq)return;if(!PLY.foot){if(Math.abs(st.v)*3.6>4)return;exitCar();}else{const [dx,dz]=doorWorld(),d=Math.hypot(P.x-dx,P.z-dz);if(d<15)enterCar(d);else hint('Подойди к машине');}}
+function toggle(){if(!PLY.ready||PLY.seq)return;if(!PLY.foot){if(Handling.groundSpeed(st)*3.6>4)return;exitCar();}else{const [dx,dz]=doorWorld(),d=Math.hypot(P.x-dx,P.z-dz);if(d<15)enterCar(d);else hint('Подойди к машине');}}
 function hint(t){let h=document.getElementById('plyHint');if(!h){h=document.createElement('div');h.id='plyHint';h.style.cssText='position:fixed;left:50%;top:22%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;font:600 15px sans-serif;padding:6px 14px;border-radius:12px;z-index:40;pointer-events:none';document.body.appendChild(h);}h.textContent=t;h.style.display='block';clearTimeout(h._t);h._t=setTimeout(()=>h.style.display='none',1600);}
 PLY.toggle=toggle;PLY._cb=(a,b,c,d)=>camBlock(a,b,c,d);
 function exitCar(){cutDoor();if(st.sel!=='P')G.setGear('P');prevChase=G.chase;G.setChase(true);PLY.foot=true;PLY.seq={k:'exit',t:0};const tc=document.getElementById('tc');if(tc)tc.style.visibility='hidden';ui.style.display=mobile?'block':'none';
@@ -264,7 +264,7 @@ function standAt(lx,lz,hh){const [x,z]=c2w(lx,lz);P.x=x;P.z=z;P.h=hh;}
 // ---------- per frame
 let wasFoot=false;
 PLY.tick=dt=>{if(!PLY.ready)return;dt=PLY.dtMul?Math.min(dt*PLY.dtMul,.25):Math.min(dt,.05);if(DOOR.piv){DOOR.a+=Math.sign(DOOR.tg-DOOR.a)*Math.min(Math.abs(DOOR.tg-DOOR.a),dt*3.2);DOOR.piv.rotation.y=-DOOR.a;}
- doorB.style.display=(PLY.foot||Math.abs(st.v)*3.6<4)&&!document.getElementById('fmap')?.style.display.includes('block')?(mobile?'block':'none'):'none';
+ doorB.style.display=(PLY.foot||Handling.groundSpeed(st)*3.6<4)&&!document.getElementById('fmap')?.style.display.includes('block')?(mobile?'block':'none'):'none';
  const sq=PLY.seq;
  if(!PLY.foot){seatPose(dt,G.chase);return;}
  if(sq&&sq.k==='exit'){sq.t+=dt;DOOR.tg=1.05;const t=sq.t;
