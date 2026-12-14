@@ -71,16 +71,16 @@ const Handling=(()=>{
     st.slide=slide;st.driftSide=side;
     const catchAngle=clamp((st.beta||0)*.62,-.29,.29);
     const caster=slick*ramp(Math.abs(st.beta||0),.04,.21)*ramp(u,3,11);
-    const delta=clamp(rackInput*lockAngle+(st.pull||0)*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-.51,.51);
+    const delta=clamp(rackInput*lockAngle+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-.51,.51);
     const rearDelta=delta*(speed<16.7?-.09*(1-speed/16.7):.04*ramp(speed,16.7,26.7));
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
     st.rearAngle=rearDelta;
     const cos=Math.cos(delta),sin=Math.sin(delta),cr=Math.cos(rearDelta),sr=Math.sin(rearDelta);
-    const mode=modes[st.mode],split=blend(st.mode===2&&st.thr>.75?.75:.6,.9,slide);
+    const mode=modes[st.mode],split=st.rwd?1:blend(st.mode===2&&st.thr>.75?.75:.6,.9,slide);
     // Axles can straddle a patch of polished ice. Grip falls quickly and
     // builds back gradually, keeping ABS and traction control independent.
-    const targetF=(st.gripFront??st.grip)*.98,targetR=(st.gripRear??st.grip)*.98;
+    const targetF=(st.gripFront??st.grip)*.98*(st.tyreF||1),targetR=(st.gripRear??st.grip)*.98*(st.tyreR||1);
     const oldF=st.muF??targetF,oldR=st.muR??targetR;
     const down=1-Math.exp(-dt*(14+water*14)),up=1-Math.exp(-dt*(6-2.6*slick));
     const muF=st.muF=blend(oldF,targetF,targetF<oldF?down:up);
@@ -130,7 +130,7 @@ const Handling=(()=>{
       if(st.tcOn&&!handbrake&&slide<.08){
         // Use available traction on the other axle before reducing torque.
         fxR=clamp(fxR,-capR,capR);
-        fxF=clamp(demand-fxR,-capF,capF);
+        fxF=st.rwd?0:clamp(demand-fxR,-capF,capF);
         fxR=clamp(demand-fxF,-capR,capR);
         if(Math.abs(demand-fxF-fxR)>1)st.tc=1;
       }
@@ -204,7 +204,7 @@ const Handling=(()=>{
         const ideal=clamp(u*(Math.tan(delta)-Math.tan(rearDelta))/wheelbase,-mu*g/den,mu*g/den);
         if(ideal*r>=0&&Math.abs(r)<Math.abs(ideal))moment+=inertia*3.4*(1-ramp(u,12,22))*(ideal-r);
       }
-      const resist=.55*u*Math.abs(u)+dir*(260+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
+      const resist=.55*u*Math.abs(u)+dir*(260+(st.extraDrag||0)+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
       const dscBrake=assist?Math.abs(moment)*.24*(1-st.brk):0;
       ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-dscBrake)/mass;
       ay=(frontSide+rearSide)/mass;

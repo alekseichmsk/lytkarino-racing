@@ -23,6 +23,7 @@ const MotorAudio=(()=>{
     return ac.createPeriodicWave(re,im);
   }
   function create(ac,options={}){
+    if(typeof window!=="undefined")window.__tourAudio=ac;
     let seed=24142;
     const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
     const gain=(to,level=0)=>{
@@ -137,7 +138,7 @@ const MotorAudio=(()=>{
       const valve=.29+.27*sport+.46*load;
       const crank=st.crank>.68?.46:1;
       set(pulses.gain,on?crank*(.119+.166*load+.052*rev+.033*sport)*(cut>0?.58:1):0,.026);
-      set(exhaust.frequency,235+2450*rev+valve*(270+620*load),.049);
+      set(exhaust.frequency,235+(st.pipe||0)*390+2450*rev+valve*(270+620*load),.049);
       set(texture.frequency,510+1130*rev+1920*load,.061);
       set(bus.gain,on?crank*(.45+.69*load+.12*rev)*(cut>0?.38:1):0,.029);
       let k=0;

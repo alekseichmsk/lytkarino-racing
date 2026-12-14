@@ -114,7 +114,8 @@ const RoadSpace=(()=>{
           const u=((a[0]-ax)*dz-(a[1]-az)*dx)/den;
           if(t<=0||t>1||u<0||u>1)continue;
           if(road.covers(ax,az)&&road.covers(x,z))continue;
-          impact=Math.max(impact,Math.abs(den)/(Math.hypot(ex,ez)*Math.max(.001,dt)));
+          const speed=Math.abs(den)/(Math.hypot(ex,ez)*Math.max(.001,dt));
+          if(speed>impact){impact=speed;st.kerb={impact,i:wheels.indexOf(w)};}
         }
       }
       if(impact>.1){

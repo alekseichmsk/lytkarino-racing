@@ -1,0 +1,20 @@
+#tour,#tour *{box-sizing:border-box;touch-action:manipulation}
+#tour{margin:auto;width:min(580px,94vw);max-height:87dvh;overflow:auto;overscroll-behavior:contain;color:#edf4fb;background:#101921fa;border:1px solid #ffffff28;border-radius:20px;padding:0 16px 16px;font:15px system-ui;box-shadow:0 20px 80px #0009}
+#tour::backdrop{background:#04091099}
+#tour header,#tour nav,#tour label{display:flex;align-items:center;justify-content:space-between;gap:5px}
+#tour header{position:sticky;top:0;background:#101921;padding:12px 0;font-size:20px;z-index:1}
+#tour nav{margin:0 0 12px;position:sticky;top:66px;background:#101921;padding:4px 0}
+#tour button,#tour select,#tour input,#tour textarea,#watch,#tourAngle{background:#21303c;border:1px solid #ffffff16;border-radius:11px;color:white;padding:10px;font:600 14px system-ui;min-height:42px;cursor:pointer}
+#tour button.selected,#tourClose{color:#ffbf58!important;border-color:#fda93688!important}
+#tour nav button{padding:6px 3px;flex:1;font-size:clamp(11px,3.5vw,14px)}
+#tour section:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#tour label,#tour p,#tour textarea{grid-column:1/-1;margin:3px 0}
+#tour p{color:#a9bfce;font-size:13px;line-height:1.55}
+#tour input,#tour select{width:48%;user-select:text;-webkit-user-select:text}
+#tour textarea{user-select:text;-webkit-user-select:text}
+#tourHud,#watch,#tourAngle{position:fixed;z-index:38;font:600 12px system-ui;background:#101922ed;color:#ffca79;border-radius:10px;padding:8px 11px}
+#tourHud{top:calc(59px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:52vw;text-align:center;pointer-events:none}
+#watch,#tourAngle{right:calc(66px + env(safe-area-inset-right));top:calc(59px + env(safe-area-inset-top));pointer-events:auto}
+#tourAngle{top:calc(105px + env(safe-area-inset-top))}
+#srs{position:fixed;bottom:-18vh;left:50%;width:66vh;height:65vh;transform:translateX(-50%);border-radius:49%;background:repeating-radial-gradient(ellipse,#0000 0 23%,#8b888620 24%,#fff2 25%),radial-gradient(ellipse at 47% 26%,#fffef7,#d3cec5 45%,#878381 67%);box-shadow:0 0 40px #0006;pointer-events:none;animation:inflate 1.45s both}
+@keyframes inflate{0%,100%{scale:.05;opacity:0}8%,72%{scale:1;opacity:1}}

@@ -223,7 +223,7 @@ const DriveEffects=(()=>{
       }
       const start=cursor;
       for(const w of tyres.wheels){
-        const {slip,kind,x,z}=w;
+        const {kind,x,z}=w,slip=kind===8?Math.max(.24,w.slip):w.slip;
         if(slip<.17){w.last=null;continue;}
         if(!w.last||w.last.kind!==kind){w.last={x,z,kind};continue;}
         const dx=x-w.last.x,dz=z-w.last.z,d=Math.hypot(dx,dz);
