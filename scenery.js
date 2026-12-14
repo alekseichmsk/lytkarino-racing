@@ -108,5 +108,39 @@ const RacingScenery = (() => {
     }
     return positions;
   }
-  return {vegetation,addRoads,radii,width,shapeTree};
+  // Scroll the lattice in place. Walking down the rows (or up, for reverse)
+  // keeps every source row intact, including on diagonal camera moves.
+  function grassMask(data,size,cell,sample) {
+    let lastX,lastZ;
+    return function refresh(x,z) {
+      if(x===lastX && z===lastZ)return 0;
+      const dx=lastX===undefined?size:Math.round((x-lastX)/cell);
+      const dz=lastZ===undefined?size:Math.round((z-lastZ)/cell);
+      lastX=x;lastZ=z;
+      const retained=Math.max(0,size-Math.abs(dx));
+      const start=Math.max(0,-dx),stride=size*4;
+      function paint(j,a,b) {
+        const wz=z+(j+.5)*cell;
+        for(let i=a;i<b;i++){
+          const wx=x+(i+.5)*cell,k=j*stride+i*4;
+          const v=sample(wx,wz);
+          data[k]=v?255:0;
+          data[k+1]=v===2?255:0;
+          // Low frequency colour patches shared by adjacent blades.
+          data[k+2]=v?128+63*Math.sin(wx*.57+wz*.23)+52*Math.sin(wz*.81-wx*.18):0;
+          data[k+3]=255;
+        }
+      }
+      for(let r=0;r<size;r++){
+        const j=dz<0?size-1-r:r,src=j+dz;
+        if(!retained||src<0||src>=size){paint(j,0,size);continue;}
+        const from=src*stride+(start+dx)*4;
+        data.copyWithin(j*stride+start*4,from,from+retained*4);
+        paint(j,0,start);
+        paint(j,start+retained,size);
+      }
+      return size*size-retained*Math.max(0,size-Math.abs(dz));
+    };
+  }
+  return {vegetation,addRoads,radii,width,shapeTree,grassMask};
 })();

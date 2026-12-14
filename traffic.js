@@ -1,0 +1,278 @@
+// Sparse, directed street graph. Positions in metres, +Z forwards.
+// A car's right is (-cos(heading), sin(heading)) in the game's coordinates.
+const CityTraffic=(()=>{
+  'use strict';
+  const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+  const cell=(x,z)=>Math.floor(x/96)*65536+Math.floor(z/96);
+  const key=p=>Math.round(p[0]*10)+','+Math.round(p[1]*10);
+  const id=(a,b)=>key(a)+'/'+key(b);
+  function network(roads,oneWay=[]){
+    const forbidden=new Set(),nodes=new Map(),edges=[],slots=new Map(),seen=new Set();
+    for(const p of oneWay)for(let i=1;i<p.length;i++)forbidden.add(id(p[i],p[i-1]));
+    function edge(a,b,r){
+      const k=id(a,b);
+      if(seen.has(k)||forbidden.has(k))return;
+      seen.add(k);
+      const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      if(len<.01)return;
+      const ux=dx/len,uz=dz/len,off=Math.min(2.15,r.w*.25);
+      const e={a,b,ux,uz,len,off,name:r.n,width:r.w};
+      edges.push(e);
+      if(!nodes.has(key(a)))nodes.set(key(a),[]);
+      nodes.get(key(a)).push(e);
+      // Fixed spawn points, so filling the pool never scans all streets.
+      if(len<13)return;
+      const n=Math.ceil(len/32);
+      for(let i=0;i<n;i++){
+        const s=(i+.5)*len/n,x=a[0]+ux*s-uz*off,z=a[1]+uz*s+ux*off;
+        const k=cell(x,z);
+        if(!slots.has(k))slots.set(k,[]);
+        slots.get(k).push({x,z,e,s});
+      }
+    }
+    for(const r of roads)if(r.w>=6)for(let j=1;j<r.p.length;j++){
+      edge(r.p[j-1],r.p[j],r);edge(r.p[j],r.p[j-1],r);
+    }
+    for(const e of edges){
+      e.next=(nodes.get(key(e.b))||[]).filter(n=>e.ux*n.ux+e.uz*n.uz>-.42);
+      e.next.sort((a,b)=>score(b)-score(a));
+      function score(n){return e.ux*n.ux+e.uz*n.uz+(n.name&&n.name===e.name?.48:0);}
+    }
+    return {edges,slots};
+  }
+
+  function pose(a){
+    const {e,s,next,prev}=a;
+    const blend=Math.min(5,e.len*.49);
+    let dx=-e.uz*e.off,dz=e.ux*e.off,hx=e.ux,hz=e.uz;
+    const other=s<blend?prev:s>e.len-blend?next:null;
+    if(other){
+      const t=.5*(1-Math.min(s,e.len-s)/blend);
+      dx+=(-other.uz*other.off-dx)*t;dz+=(other.ux*other.off-dz)*t;
+      hx+=(other.ux-hx)*t;hz+=(other.uz-hz)*t;
+    }
+    a.x=e.a[0]+e.ux*s+dx;a.z=e.a[1]+e.uz*s+dz;
+    a.h=Math.atan2(hx,hz);
+    a.sin=Math.sin(a.h);a.cos=Math.cos(a.h);
+  }
+
+  // Separating axes for the two actual vehicle rectangles. Adjacent lanes
+  // are closer than the old 3.4 m circle, particularly on six-metre roads.
+  function contact(x,z,h,a){
+    const dx=x-a.x,dz=z-a.z;
+    if(dx*dx+dz*dz>26)return null;
+    const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
+    const cos=Math.abs(c*C+s*S),sin=Math.abs(c*S-s*C);
+    let depth=Infinity,nx=0,nz=0;
+    function axis(ax,az,span){
+      const d=dx*ax+dz*az,k=span-Math.abs(d);
+      if(k<=0)return false;
+      if(k<depth){depth=k;const sign=d<0?-1:1;nx=ax*sign;nz=az*sign;}
+      return true;
+    }
+    if(!axis(c,-s,.97+.9*cos+2.1*sin)||!axis(s,c,2.44+2.1*cos+.9*sin)||
+       !axis(C,-S,.9+.97*cos+2.44*sin)||!axis(S,C,2.1+2.44*cos+.97*sin))return null;
+    return {nx,nz,depth};
+  }
+
+  function create(graph,mobile,signalSpeed=()=>Infinity,occupied=()=>false){
+    const cars=[],stats={active:0,limit:0,visible:0};
+    let seed=7501,serial=0,refresh=0,decision=0,lastX=Infinity,lastZ=Infinity;
+    const rng=()=>((seed=seed*16807%2147483647)/2147483647);
+    function choose(e){
+      if(e.next.length>1&&rng()<.22)return e.next[1];
+      return e.next[0];
+    }
+    function fill(st,limit,radius,fresh){
+      const area=cell(st.x,st.z),k=Math.ceil(radius/96),list=[];
+      const s=Math.sin(st.h),c=Math.cos(st.h);
+      for(let i=-k;i<=k;i++)for(let j=-k;j<=k;j++){
+        const slots=graph.slots.get(area+i*65536+j);
+        if(!slots)continue;
+        for(const p of slots){
+          const dx=p.x-st.x,dz=p.z-st.z,d=Math.hypot(dx,dz);
+          if(d>radius||d<(fresh?32:radius*.72)||!p.e.next.length)continue;
+          const ahead=(dx*s+dz*c)/d;
+          const weight=d*(1.12-.43*ahead)+rng()*28;
+          list.push({p,weight});
+        }
+      }
+      list.sort((a,b)=>a.weight-b.weight);
+      for(const {p} of list){
+        if(cars.length>=limit)break;
+        if(cars.some(a=>(p.x-a.x)**2+(p.z-a.z)**2<24**2)||occupied(p.x,p.z))continue;
+        const cruise=9.7+rng()*4.6;
+        const a={e:p.e,s:p.s,next:choose(p.e),id:serial++,cruise,v:cruise*.82,
+          target:cruise,braking:false,wait:0};
+        pose(a);
+        cars.push(a);
+      }
+    }
+    function plan(a,st,t){
+      const {x,z,sin,cos,e,next}=a;
+      const remaining=e.len-a.s;
+      let target=a.cruise;
+      if(!next)target=Math.min(target,Math.sqrt(Math.max(0,7*(remaining-3))));
+      else if(remaining<15&&e.ux*next.ux+e.uz*next.uz<.84)target=Math.min(target,5+remaining*.32);
+      target=Math.min(target,signalSpeed(x,z,a.h,t));
+      function follow(b,player){
+        const dx=b.x-x,dz=b.z-z,dist=dx*sin+dz*cos;
+        if(dist<=0||dist>27)return;
+        const side=Math.abs(dx*cos-dz*sin);
+        const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
+        const dot=sin*bs+cos*bc;
+        if(side<2){
+          const speed=Math.max(0,b.v*dot);
+          const safe=(dist-(player?6.6:6))*.82;
+          target=Math.min(target,Math.max(0,Math.min(safe+speed,(dist-5)*1.6)));
+        }else if(Math.abs(dot)<.62&&side<16&&dist<17){
+          // Give priority to the closer crossing vehicle and break ties by ID.
+          const other=-dx*bs-dz*bc;
+          if(other>0&&(player||other<dist-1||Math.abs(other-dist)<=1&&b.id<a.id))
+            target=Math.min(target,Math.max(0,(dist-6)*.8));
+        }
+      }
+      follow(st,true);
+      for(const b of cars)if(b!==a)follow(b,false);
+      a.target=target;
+    }
+    // Curved approaches may merge while two cars are between AI decisions.
+    // Test the new pose before accepting it. Drivers can still steer out of
+    // an existing overlap caused by a player collision.
+    function blocked(a,st,x,z,h){
+      const carAngle=a.h,dx=a.x-st.x,dz=a.z-st.z;
+      if(dx*dx+dz*dz<26&&contact(st.x,st.z,st.h,a)&&
+         dx*dx+dz*dz<(x-st.x)**2+(z-st.z)**2)return true;
+      for(const b of cars){
+        if(b===a)continue;
+        const d=(a.x-b.x)**2+(a.z-b.z)**2;
+        if(d>26)continue;
+        const hit=contact(a.x,a.z,carAngle,b);
+        if(hit&&hit.depth>(contact(x,z,h,b)?.depth||0))return true;
+      }
+      return false;
+    }
+    function tick(st,dt,t,level,far,density=1){
+      const limit=density?Math.max(3,Math.round((mobile?9:16)*density*(1-.09*level))):0;
+      const radius=clamp(far*.9,94,mobile?210:305);
+      const fresh=Math.hypot(st.x-lastX,st.z-lastZ)>80||!stats.limit;
+      lastX=st.x;lastZ=st.z;stats.limit=limit;
+      if(fresh||!limit){cars.length=0;refresh=decision=0;}
+      if(!limit){stats.active=stats.visible=0;return;}
+      // When the user lowers the density, retire the most distant cars
+      // first. Never remove the obstacle a player is about to reach.
+      while(cars.length>limit){
+        let remove=-1,best=24*24;
+        for(let i=0;i<cars.length;i++){
+          const d=(cars[i].x-st.x)**2+(cars[i].z-st.z)**2;
+          if(d>best){remove=i;best=d;}
+        }
+        if(remove<0)break;
+        cars.splice(remove,1);
+      }
+      refresh-=dt;decision-=dt;
+      if(refresh<=0){
+        refresh=.48;
+        for(let i=cars.length-1;i>=0;i--){
+          const a=cars[i],dx=a.x-st.x,dz=a.z-st.z,d=Math.hypot(dx,dz);
+          if(d>radius+28||
+             (!a.next&&a.wait>1&&d>40&&dx*Math.sin(st.h)+dz*Math.cos(st.h)<0))
+            cars.splice(i,1);
+        }
+        if(cars.length<limit){fill(st,limit,radius,fresh);decision=0;}
+      }
+      if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
+      for(const a of cars){
+        a.braking=a.target<a.v-.45||a.v<.35;
+        a.v+=clamp(a.target-a.v,-7.2*dt,2.7*dt);
+        const {x,z,h,s,e,prev,next}=a;
+        a.s+=a.v*dt;
+        while(a.s>=a.e.len&&a.next){
+          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=choose(a.e);
+        }
+        if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
+        pose(a);
+        if(a.v&&blocked(a,st,x,z,h)){
+          a.s=s;a.e=e;a.prev=prev;a.next=next;
+          a.target=a.v=0;a.braking=true;
+          pose(a);
+        }
+        a.wait=a.v<.2?a.wait+dt:0;
+      }
+      stats.active=cars.length;
+    }
+    function resolve(st){
+      for(const a of cars){
+        const hit=contact(st.x,st.z,st.h,a);
+        if(!hit)continue;
+        const {nx,nz,depth}=hit;
+        st.x+=nx*depth;st.z+=nz*depth;
+        const vn=(st.vx-a.sin*a.v)*nx+(st.vz-a.cos*a.v)*nz;
+        if(vn<0){
+          st.vx-=nx*vn*.72;st.vz-=nz*vn*.72;
+          a.v=Math.max(0,a.v+vn*(a.sin*nx+a.cos*nz)*.48);
+          a.target=0;a.braking=true;
+        }
+      }
+    }
+    return {tick,cars,resolve,stats};
+  }
+
+  // Reuse the four 1k-triangle meshes already decoded for the car parks.
+  // Render the visible subset in at most six draws, including lights and shadows.
+  function display(scene,sim,variants,lighting){
+    const T=THREE;
+    function pool(g,m,n){
+      const o=new T.InstancedMesh(g,m,n);
+      o.count=0;o.visible=false;o.frustumCulled=false;o.userData.__noc=true;
+      o.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      scene.add(o);return o;
+    }
+    const bodies=variants.map(v=>pool(v[1],v[2],32));
+    const bulbs=pool(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({side:T.DoubleSide,
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending}),128);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+    const ctx=canvas.getContext('2d'),g=ctx.createRadialGradient(32,32,8,32,32,32);
+    g.addColorStop(0,'rgba(0,0,0,.91)');g.addColorStop(.72,'rgba(0,0,0,.66)');
+    g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+    const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
+      new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32);
+    const all=[...bodies,bulbs,shadow],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
+    const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
+    const previous=scene.onBeforeRender;
+    scene.onBeforeRender=function(renderer,world,camera,...args){
+      previous.call(this,renderer,world,camera,...args);
+      for(const o of all)o.count=0;
+      const night=lighting();
+      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const a of sim.cars){
+        sphere.center.set(a.x,.8,a.z);
+        if(!frustum.intersectsSphere(sphere))continue;
+        const idx=a.id%variants.length,body=bodies[idx];
+        m.makeRotationY(a.h).setPosition(a.x,.073,a.z);
+        body.setMatrixAt(body.count++,m);
+        m.setPosition(a.x,.082,a.z);
+        shadow.setMatrixAt(shadow.count++,m);
+        for(let front=0;front<2;front++){
+          if(!night&&!a.braking&&!front)continue;
+          const len=front?2.08:-2.09;
+          const z=idx===0?len*1.025:len;
+          m.makeRotationY(a.h).scale(scale.set(front?.27:.3,front?.12:.14,1));
+          col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));
+          for(const x of [-.61,.61]){
+            m.setPosition(a.x+x*a.cos+z*a.sin,front?.67:.7,a.z-x*a.sin+z*a.cos);
+            bulbs.setColorAt(bulbs.count,col);bulbs.setMatrixAt(bulbs.count++,m);
+          }
+        }
+      }
+      for(const o of all){
+        o.visible=!!o.count;
+        if(!o.count)continue;
+        o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
+      }
+      if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
+      sim.stats.visible=shadow.count;
+    };
+  }
+  return {network,create,display,contact};
+})();

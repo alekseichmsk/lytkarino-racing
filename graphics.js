@@ -233,16 +233,19 @@ const RacingGraphics = (() => {
       } else if (kind === 'canopy') {
         // The close meshes and the distant atlas use the same colour curve.
         // Height and per-instance variation are computed once per vertex.
-        sh.vertexShader = 'varying vec2 leafLight;\n' + sh.vertexShader.replace(
+        sh.vertexShader = 'varying vec3 leafLight;\n' + sh.vertexShader.replace(
           '#include <fog_vertex>', `
             #include <fog_vertex>
-            leafLight = vec2(-1.,0.);
+            leafLight = vec3(-1.,0.,.5);
             #ifdef USE_INSTANCING
               vec2 foot = instanceMatrix[3].xz;
               float h = ${mat.userData.atlas ? 'uv.y' : 'position.y*.085'};
-              leafLight = vec2(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))));
+              float side = ${mat.userData.atlas ?
+                '(uv.x-.5)*dot(normalize(cameraPosition.xz-foot+vec2(.0001)),vec2(-.6,.8))' :
+                'dot(mat3(instanceMatrix)*position.xyz,vec3(.8,0.,.6))*.095'};
+              leafLight = vec3(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))),clamp(.5+side,0.,1.));
             #endif`);
-        sh.fragmentShader = 'varying vec2 leafLight;\n' + sh.fragmentShader;
+        sh.fragmentShader = 'varying vec3 leafLight;\n' + sh.fragmentShader;
         code = mat.userData.prebaked ? `
           // The Cycles atlas already contains self-shadowing and translucency.
           // Relight that detail using the street palette, not a flat quad normal.
@@ -250,15 +253,18 @@ const RacingGraphics = (() => {
           vec3 canopy=sqrt(max(diffuseColor.rgb,vec3(0.)));
           vec3 variation=mix(vec3(.81,.98,1.14),vec3(1.18,1.05,.85),leafLight.y);
           vec3 key=(vec3(.79,.81,.79)+.21*citySky)*cityFill+vec3(.01,.026,.056);
-          outgoingLight=canopy*variation*key*(.84+.36*h)
-            +h*cityFill*vec3(.016,.026,.021);
+          float sunlit=h*smoothstep(.15,.95,leafLight.z);
+          outgoingLight=canopy*variation*key*(vec3(.69,.78,.9)+h*vec3(.48,.41,.26)
+            +sunlit*vec3(.4,.25,.07))+h*cityFill*vec3(.016,.026,.021);
         ` : `
           if(leafLight.x>=0.){
             float topLight = smoothstep(.08,.88,leafLight.x);
             vec3 tint = mix(vec3(.79,.98,1.0),vec3(1.11,1.02,.85),leafLight.y);
             vec3 fill = sqrt(max(vec3(0.),diffuseColor.rgb));
-            outgoingLight = outgoingLight*tint*(.75+.31*topLight)
-              + fill*(vec3(.043,.083,.125)+cityFill*(.14+.35*topLight)*tint);
+            float sunlit=topLight*smoothstep(.15,.95,leafLight.z);
+            outgoingLight = outgoingLight*tint*(.75+.35*topLight)
+              + fill*(vec3(.043,.083,.125)+cityFill*((.16+.42*topLight)*tint
+                +sunlit*vec3(.38,.25,.058)));
           }
         `;
       } else {

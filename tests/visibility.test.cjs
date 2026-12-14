@@ -72,3 +72,22 @@ test('removing and restoring a near tree updates all views even with unchanged v
   assert.equal(mesh.count,1);
   assert.equal(tiles.getX(0),0);
 });
+
+test('detailed crowns retain colours after alternating between mirrors and the windshield',()=>{
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),3);
+  for(const [i,z] of [[0,12],[1,-10],[2,14]]){
+    mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,0,z));
+    mesh.setColorAt(i,new THREE.Color(i/3,0,0));
+  }
+  const detail=view.details(mesh);
+  detail.capture(3);
+  for(const sign of [-1,1,-1]){
+    detail.compact({intersectsSphere:s=>s.center.z*sign>0});
+    assert.equal(mesh.count,sign<0?1:2);
+    assert.equal(mesh.instanceMatrix.array[14],sign<0?-10:12);
+    assert.ok(Math.abs(mesh.instanceColor.array[0]-(sign<0?1/3:0))<1e-6);
+  }
+  detail.capture(0);
+  detail.compact({intersectsSphere:()=>true});
+  assert.equal(mesh.count,0);
+});

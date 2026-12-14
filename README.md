@@ -17,6 +17,18 @@
 
 В тестах машине задают начальную скорость 100, 115 или 130 км/ч, поворачивают руль до упора на 1,5 секунды и отпускают. Проверяется снос, вращение кузова через полсекунды и повторяемость манёвра при 30, 60 и 120 обновлениях в секунду.
 
+## Городской трафик
+
+Кнопка с ползунками открывает меню. Нажмите «Трафик», чтобы переключить плотность. На телефоне при обычной нагрузке рядом с игроком ездит до 5 машин в режиме «Мало», до 9 в режиме «Обычно» и до 13 в режиме «Много». «Выкл» убирает движущиеся машины. Выбор сохраняется на устройстве.
+
+Водители держатся правой полосы, учитывают односторонние улицы, светофоры и дистанцию. При падении частоты кадров игра в первую очередь убирает дальние машины. Транспорт использует четыре модели с парковок. Каждая камера отбирает для отрисовки только попадающие в кадр машины, сохраняя физику за пределами обзора.
+
+## Дороги и дворы
+
+Асфальт, бордюры, тротуары и ограждения учитывают ширину всех примыкающих проездов. Подвеска реагирует на пересечение бордюра колесом. При движении по асфальту касание краем шины не отнимает скорость. Для проверки пустой дороги можно добавить к адресу `?notraffic`.
+
+В [footprints.js](footprints.js) хранятся поправки к контурам домов для проезда через дворы. Они применяются и к видимым стенам, и к границам столкновений. При замене карты пересоберите их из корня проекта командой `python3 tools/clear_footprints.py` с GEOS 3.10 или новее. Для игры GEOS не требуется.
+
 ## Запуск и мобильная графика
 
 Для локального запуска из корня проекта выполните `python3 -m http.server 8000` и откройте [игру](http://localhost:8000/). Сборка не нужна. Three.js r149 загружается из [lib](lib/three.r149.min.js) под [лицензией MIT](lib/three.LICENSE).
@@ -37,9 +49,11 @@
 
 Деревья и кусты учитывают ширину дороги, запас для корней и размах веток. Для травы вдоль асфальта и тротуаров зарезервировано место на изгиб от ветра. Окна на жилых фасадах размечены по фотографиям. Ночные виды можно посмотреть на скриншотах [Пионерской](shots/pionerskaya-night.jpg) и [Коммунистической](shots/kommunisticheskaya-night.jpg).
 
-Тесты управляемости, видимости, авторегулировки, освещения, дорожных знаков, растительности, фасадов, камеры, подвески, светотехники и анимации рук запускаются командой `node --test tests/*.test.cjs` без установки пакетов.
+Тесты трафика, пересечений дорог и зданий, управляемости, видимости, авторегулировки, освещения, дорожных знаков, растительности, фасадов, камеры, подвески, светотехники и анимации рук запускаются командой `node --test tests/*.test.cjs` без установки пакетов.
 
 ## Credits (assets)
+
+- [Zhiguli Soviet Cars](https://sketchfab.com/3d-models/zhiguli-soviet-cars-7c3f4bee5d37401d853d2206dc7859fc) by [spacelynxcanfly](https://sketchfab.com/spacelynxcanfly), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shared by moving traffic and parked cars. [Conversion notes and attribution](models/zhiguli_LICENSE.txt).
 
 - BMW X5 — [2024 Bmw X5 xDrive40i](https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Model adaptations include panel normals, paint, cabin finishes, lights, fictional plates and wheel animation. The adapted model and its depictions above share that licence. [Original attribution](models/x5_LICENSE.txt).
 - Combat/footstep/whoosh/impact sounds: synthesized in-browser (WebAudio), no samples. Punch_Jab/Punch_Cross/Hit_Head: Quaternius Universal Animation Library (CC0).

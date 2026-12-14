@@ -78,7 +78,53 @@ const RacingView=(()=>{
     return {src,tiles,compact,change(){dirty=true;}};
   }
 
-  function install(scene,cells){
+  // Near trees have separate trunk and crown batches. Keep a pristine copy
+  // for the next mirror pass, sharing a single scratch sphere across views.
+  function details(mesh){
+    const matrices=mesh.instanceMatrix,colors=mesh.instanceColor;
+    const source=new Float32Array(matrices.array.length);
+    const rgb=colors&&new Float32Array(colors.array.length);
+    const list=new Int32Array(source.length/16),bounds=new Float32Array(list.length*4);
+    const m=new THREE.Matrix4(),sphere=new THREE.Sphere();
+    if(!mesh.geometry.boundingSphere)mesh.geometry.computeBoundingSphere();
+    let total=0,dirty=false;
+    function capture(n){
+      total=n;dirty=true;
+      if(!n){mesh.count=0;return;}
+      source.set(matrices.array.subarray(0,n*16));
+      if(rgb)rgb.set(colors.array.subarray(0,n*3));
+      for(let i=0;i<n;i++){
+        sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(m.fromArray(source,i*16));
+        sphere.center.toArray(bounds,i*4);
+        bounds[i*4+3]=sphere.radius+.6;
+      }
+    }
+    function compact(frustum){
+      let used=0;
+      for(let i=0;i<total;i++){
+        sphere.center.fromArray(bounds,i*4);
+        sphere.radius=bounds[i*4+3];
+        if(!frustum.intersectsSphere(sphere))continue;
+        if(list[used]!==i)dirty=true;
+        list[used++]=i;
+      }
+      if(!dirty&&mesh.count===used)return;
+      mesh.count=used;
+      for(let j=0;j<used;j++){
+        const i=list[j];
+        for(let k=0;k<16;k++)matrices.array[j*16+k]=source[i*16+k];
+        if(rgb)for(let k=0;k<3;k++)colors.array[j*3+k]=rgb[i*3+k];
+      }
+      if(used){
+        matrices.updateRange.count=used*16;matrices.needsUpdate=true;
+        if(rgb){colors.updateRange.count=used*3;colors.needsUpdate=true;}
+      }
+      dirty=false;
+    }
+    return {capture,compact};
+  }
+
+  function install(scene,cells,near={}){
     const frustum=new THREE.Frustum(), vp=new THREE.Matrix4();
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...rest){
@@ -86,11 +132,15 @@ const RacingView=(()=>{
       // Called separately for the driver's eye, chase camera, each mirror,
       // the rear-view display and the optional wet-street cube camera.
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      for(const key in near){
+        const m=near[key];
+        if(m.visible&&m.userData.detail)m.userData.detail.compact(frustum);
+      }
       for(const key in cells){
         const c=cells[key];
         if(c.m?.visible)c.batch.compact(frustum,c.used);
       }
     };
   }
-  return {range,distance,batch,install};
+  return {range,distance,batch,details,install};
 })();

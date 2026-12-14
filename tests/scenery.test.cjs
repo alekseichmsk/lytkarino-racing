@@ -89,3 +89,21 @@ test('facade layouts stay inside the source frame and cover every residential ph
   assert.ok(Number.isInteger(seed));
   assert.notEqual(seed,windows.offset([81.7,-33.2],3));
 });
+
+test('grass lattice scrolls in every direction without stale strips or repeated full scans',()=>{
+  const n=128,cell=.5,data=new Uint8Array(n*n*4);
+  let queries=0;
+  const sample=(x,z)=>{queries++;return Math.abs(Math.floor(x*23+z*13))%3;};
+  const move=scenery.grassMask(data,n,cell,sample);
+  assert.equal(move(-32,-32),n*n);
+  assert.equal(move(-32,-32),0);
+  queries=0;
+  assert.equal(move(-31,-32),256);
+  assert.equal(queries,256);
+  for(const [x,z] of [[-31,-32],[-35,-27],[-33,-35],[-26,-24],[-40,-45],[112,122],[-400,1]]){
+    move(x,z);
+    const fresh=new Uint8Array(data.length);
+    scenery.grassMask(fresh,n,cell,sample)(x,z);
+    assert.deepEqual(data,fresh);
+  }
+});
