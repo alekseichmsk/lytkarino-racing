@@ -82,6 +82,7 @@ const Impacts=(()=>{
     st.r=clamp(r+impulse*arm*.36,-1.95,1.95);
     const j=((1+bounce)*speed-(st.r-r)*arm)/(1+invMass);
     const drag=clamp((dx*nz-dz*nx)*.42,-.22*j,.22*j);
+    const beforeX=st.vx,beforeZ=st.vz;
     st.vx+=nx*j-nz*drag;st.vz+=nz*j+nx*drag;
     sync(st);
     if(speed>1.5){
@@ -90,7 +91,7 @@ const Impacts=(()=>{
         st.slide=st.catchTime=st.driftSide=st.afR=st.arR=st.spin=st.slip=0;
         st.impactCut=clamp(j*.018,.08,.37);st.thr=0;st.launch=0;
       }
-      if(notify)notify({kind,speed,cx,cz,nx,nz});
+      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ});
     }
     return j*invMass;
   }

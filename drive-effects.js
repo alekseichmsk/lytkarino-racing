@@ -4,13 +4,23 @@ const DriveEffects=(()=>{
   function panels(T){
     const changes=new Map();
     const p=new T.Vector3(),original=new T.Vector3(),matrix=new T.Matrix4(),inverse=new T.Matrix4();
+    function privateGeometry(mesh){
+      if(changes.has(mesh))return mesh.geometry;
+      const stock=mesh.geometry,source=stock.attributes.position;
+      const copy=stock.clone(),pos=new T.BufferAttribute(new Float32Array(source.count*3),3);
+      for(let i=0;i<source.count;i++)pos.setXYZ(i,source.getX(i),source.getY(i),source.getZ(i));
+      copy.setAttribute('position',pos);changes.set(mesh,stock);mesh.geometry=copy;
+      return copy;
+    }
     function dent(root,body,x,z,nx,nz,force){
       if(!root||force<.04)return;
       root.updateWorldMatrix(true,true);
       const base=new T.Matrix4().copy(body.matrixWorld).invert();
-      const end=Math.abs(nz)>.65,width=(end?.76:.59)+force*.52,depth=end?.43:.23;
+      const end=Math.abs(nz)>.65,width=(end?.76:.59)+force*.52,depth=end?(nz>0?.255:.43):.23;
       root.traverse(mesh=>{
-        if(!mesh.isMesh||!(/^(Body|X5Registration)/.test(mesh.name)))return;
+        if(!mesh.isMesh)return;
+        const trim=/^Interior/.test(mesh.name);
+        if(!/^(Body|X5Registration)/.test(mesh.name)&&!(trim&&(nz>0||!end)))return;
         const geo=mesh.geometry,positions=geo.attributes.position;
         const source=(changes.get(mesh)||geo).attributes.position;
         matrix.multiplyMatrices(base,mesh.matrixWorld);inverse.copy(matrix).invert();
@@ -21,13 +31,7 @@ const DriveEffects=(()=>{
           const along=dx*nx+dz*nz,across=dx*nz-dz*nx;
           const d2=(across/width)**2+(along/.85)**2+(dy/.83)**2;
           if(d2>=1)continue;
-          if(!dst){
-            const copy=geo.clone();
-            dst=new T.BufferAttribute(new Float32Array(positions.count*3),3);
-            for(let j=0;j<positions.count;j++)dst.setXYZ(j,source.getX(j),source.getY(j),source.getZ(j));
-            copy.setAttribute('position',dst);
-            changes.set(mesh,geo);mesh.geometry=copy;
-          }
+          if(!dst)dst=privateGeometry(mesh).attributes.position;
           p.fromBufferAttribute(positions,i).applyMatrix4(matrix);
           const prior=p.distanceTo(original);
           const push=Math.min(Math.max(0,depth-prior),force*depth*(1-d2)**1.4);
@@ -50,7 +54,7 @@ const DriveEffects=(()=>{
       for(const [mesh,stock] of changes){mesh.geometry.dispose();mesh.geometry=stock;}
       changes.clear();
     }
-    return {dent,repair,get damaged(){return changes.size>0;}};
+    return {dent,repair,privateGeometry,original:m=>changes.get(m)||m.geometry,get damaged(){return changes.size>0;}};
   }
 
   // One short-lived dynamic draw for all fragments. No per-impact meshes.
@@ -86,8 +90,16 @@ const DriveEffects=(()=>{
     }
     return {burst,tick,clear(){lines.visible=false;}};
   }
-  function create(T,scene,model,body,st){
+  function create(T,scene,model,body,st,mirrors,sound,restore){
     const shell=panels(T),flash=sparks(T,scene);
+    const damage=CarDamage.create(T,scene,model,body,st,shell,mirrors,sound);
+    const button=document.createElement('button');
+    button.id='restoreCar';button.hidden=true;button.type='button';
+    button.setAttribute('aria-label','Восстановить машину');
+    button.innerHTML='<svg viewBox="0 0 32 32" width="29" height="29" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 13a11.8 11.8 0 1 1 1 9M5 6v7h7"/><path d="M23 11a5 5 0 0 1-6.1 6.7l-5.4 5.4a1.9 1.9 0 0 1-2.7-2.7l5.4-5.4A5 5 0 0 1 21 9l-3.4 3.4 2 2Z" fill="currentColor" stroke-width="1"/></svg>';
+    button.addEventListener('click',e=>{e.stopPropagation();restore();});
+    button.addEventListener('keydown',e=>e.stopPropagation());
+    document.body.appendChild(button);
     const label=document.createElement('div');
     label.id='driveEvent';document.body.appendChild(label);
     let time=0,cooldown=0,previous=0,duration=0,peak=0,fade=0,dirty=false,action='';
@@ -102,8 +114,10 @@ const DriveEffects=(()=>{
       const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
+        window.__PLY?.clearDoor?.();
         shell.dent(model.root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
-        dirty=true;
+        damage.hit(e,x,z,nx,nz);
+        dirty=true;button.hidden=false;
         if(e.kind!=='tree')flash.burst(st.x+e.cx,st.z+e.cz,e.nx,e.nz,strength);
       }
       const side=Math.abs(nz)>.65?(nz<0?'спереди':'сзади'):(nx<0?'слева':'справа');
@@ -112,7 +126,7 @@ const DriveEffects=(()=>{
       return true;
     }
     function tick(dt){
-      flash.tick(dt);
+      flash.tick(dt);damage.tick(dt);
       cooldown-=dt;
       if(time>0&&(time-=dt)>0)return;
       const angle=Math.round(Math.abs(st.beta||0)*180/Math.PI);
@@ -127,10 +141,11 @@ const DriveEffects=(()=>{
       }
     }
     function repair(){
-      shell.repair();flash.clear();dirty=false;
+      if(dirty)window.__PLY?.clearDoor?.();
+      damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
       time=cooldown=duration=peak=fade=0;message('','');
     }
-    return {tick,hit,repair,get damaged(){return dirty;}};
+    return {tick,hit,repair,damage,get damaged(){return dirty;}};
   }
   // Billboard all dry tyre puffs in one instanced draw. No texture fetch
   // and no separate sprite materials, sorting or draw calls per wheel.
@@ -189,5 +204,53 @@ const DriveEffects=(()=>{
     }
     return {tick,emit};
   }
-  return {create,panels,smoke};
+  function trails(T,scene,mobile){
+    const capacity=mobile?1050:2400,geo=new T.BufferGeometry();
+    const pos=new T.BufferAttribute(new Float32Array(capacity*18),3);
+    const tint=new T.BufferAttribute(new Float32Array(capacity*24),4);
+    geo.setAttribute('position',pos);geo.setAttribute('color',tint);
+    pos.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
+    geo.setDrawRange(0,0);
+    const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,
+      side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetUnits:-3,polygonOffsetFactor:-.5}));
+    mesh.frustumCulled=false;mesh.renderOrder=4;scene.add(mesh);
+    const palette=[0x15171a,0x302f2a,0x645847,0x483020,0x434127,0x273748,0x687988,0x29190e,0x436487,0xafd2e6].map(n=>new T.Color(n));
+    let cursor=0,total=0,season=null;
+    function tick(tyres,weather){
+      if(season!==weather){
+        season=weather;cursor=total=0;geo.setDrawRange(0,0);
+        for(const wheel of tyres.wheels)wheel.last=null;
+      }
+      const start=cursor;
+      for(const w of tyres.wheels){
+        const {slip,kind,x,z}=w;
+        if(slip<.17){w.last=null;continue;}
+        if(!w.last||w.last.kind!==kind){w.last={x,z,kind};continue;}
+        const dx=x-w.last.x,dz=z-w.last.z,d=Math.hypot(dx,dz);
+        if(d<.12)continue;
+        if(d<5){
+          const nx=-dz/d*(.102+slip*.048),nz=dx/d*(.102+slip*.048);
+          const y=w.sf===0?.082:.018,b=cursor*6,c=palette[kind];
+          const a=Math.min(.65,(.14+slip*.54)*(kind===6||kind===9?.42:1));
+          for(let j=0;j<6;j++){
+            const p=j===0||j===3||j===5?w.last:w,sign=j===2||j>3?-1:1;
+            pos.setXYZ(b+j,p.x+nx*sign,y,p.z+nz*sign);tint.setXYZW(b+j,c.r,c.g,c.b,a);
+          }
+          cursor=(cursor+1)%capacity;total=Math.min(capacity,total+1);
+        }
+        w.last.x=x;w.last.z=z;
+      }
+      if(start!==cursor){
+        for(const attr of [pos,tint]){
+          const stride=6*attr.itemSize;
+          attr.updateRange.offset=cursor>start?start*stride:0;
+          attr.updateRange.count=cursor>start?(cursor-start)*stride:-1;
+          attr.needsUpdate=true;
+        }
+        geo.setDrawRange(0,total*6);
+      }
+    }
+    return {tick,mesh};
+  }
+  return {create,panels,smoke,trails};
 })();

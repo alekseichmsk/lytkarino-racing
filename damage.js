@@ -1,0 +1,275 @@
+// Detachable parts use triangle ranges from the supplied X5 (Ddiaz
+// Design, CC BY-NC-SA 4.0, see models/x5_LICENSE.txt). Each primitive
+// has a count guard. Indices always refer to the unmodified GLB.
+const CarDamage=(()=>{
+  'use strict';
+  const pieces={
+    hood:{Body_2:[12566,[8071,8292,9075,9804,9991,9994,9997,10021,10090,10368,10412,10416,10467,10471]],Body_4:[203,[0,17]]},
+    left:{Body_2:[12566,[7152,7207]],Body_4:[203,[192,198]],Body_7:[2318,[2286,2302]],Body_9:[17880,[8672,8706,8709,8711,8713,8930,11647,11650]]},
+    right:{Body_2:[12566,[7207,7262]],Body_4:[203,[198,203]],Body_7:[2318,[2302,2318]],Body_9:[17880,[8930,8944,8947,8949,8951,9188,12300,12303]]},
+    leftGlass:{Body_8:[626,[502,564]]},leftBack:{Body_8:[626,[190,220,250,270,342,422]]},
+    rightGlass:{Body_8:[626,[564,626]]},rightBack:{Body_8:[626,[220,250,326,342,422,502]]},
+    front:{Body_8:[626,[107,190,270,326]]},back:{Body_8:[626,[0,106]]}
+  };
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  function outcome(x,z,nx,nz,speed){
+    const front=nz<-.65,rear=nz>.65,side=x>=0?'left':'right';
+    const window=front?'front':rear?'back':side+(z<-.32?'Back':'Glass');
+    const corner=Math.abs(x)>.54;
+    const wheel=(front||(!rear&&z>0)?0:2)+(x>=0?0:1);
+    const severity=clamp((speed-6)/18,0,1);
+    return {window,side,wheel,bend:corner?severity:0,
+      crack:speed>(front?10:7),shatter:!front&&speed>(rear?15:11),
+      mirror:!front&&!rear&&z>-.7&&speed>7||front&&corner&&speed>23,
+      hood:front&&speed>19};
+  }
+  // Reproject cracks onto the curved stock glazing rather than drawing a
+  // screen overlay. The same pane stays in place in both camera views.
+  function fracture(T,level,impact){
+    const canvas=document.createElement('canvas');canvas.width=768;canvas.height=384;
+    const g=canvas.getContext('2d');
+    let seed=4922;
+    const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    function web(x,y,size,arms){
+      const glow=g.createRadialGradient(x,y,0,x,y,size*.34);
+      glow.addColorStop(0,'#eefaffcc');glow.addColorStop(.2,'#bbe2ff42');glow.addColorStop(1,'#e0f3ff00');
+      g.fillStyle=glow;g.fillRect(0,0,768,384);
+      const lines=[];
+      for(let i=0;i<arms;i++){
+        const a=(i+random()*.54)*Math.PI*2/arms,ray=[[x,y]];
+        let px=x,py=y;
+        for(let k=1;k<=15;k++){
+          const dist=(.44+random())*size*k/119,angle=a+(random()-.5)*.52;
+          px+=Math.cos(angle)*dist;py+=Math.sin(angle)*dist;
+          ray.push([px,py]);
+          if(k>5&&random()<.32){
+            const b=a+(random()<.5?-.6:.6);
+            g.strokeStyle='#eaf7ff9f';g.lineWidth=.65;g.beginPath();
+            g.moveTo(px,py);g.lineTo(px+Math.cos(b)*dist,py+Math.sin(b)*dist);
+            g.lineTo(px+Math.cos(b)*dist*1.75+4,py+Math.sin(b)*dist*1.75);g.stroke();
+          }
+        }
+        lines.push(ray);
+        g.beginPath();g.moveTo(x,y);for(const q of ray)g.lineTo(...q);
+        g.strokeStyle='#12283688';g.lineWidth=2.5;g.stroke();
+        g.strokeStyle='#e8f8ffda';g.lineWidth=.75+random()*.8;g.stroke();
+      }
+      for(let i=0;i<arms;i++)for(let k=2;k<10;k++){
+        if(random()>.84-k*.06)continue;
+        const p=lines[i][k],q=lines[(i+1)%arms][k];
+        g.beginPath();g.moveTo(...p);g.lineTo((p[0]+q[0])*.5+3,(p[1]+q[1])*.5-3);g.lineTo(...q);
+        g.lineWidth=.85;g.strokeStyle='#d2efffd9';g.stroke();
+      }
+    }
+    const u=clamp(impact,.15,.85);
+    web(u*768,270,level===2?330:205,level===2?19:13);
+    if(level===2)web((1-u*.6)*768,92,157,11);
+    const texture=new T.CanvasTexture(canvas);
+    return new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3,toneMapped:false});
+  }
+
+  function create(T,scene,model,body,st,shell,mirrors,sound){
+    const car=body.parent,removed=new Set(),cracked=new Map(),flying=[],bends=[0,0,0,0];
+    const pending=[],p=new T.Vector3();
+    let bay=null,glass=null;
+    const local=new T.Matrix4();
+    const inCar=mesh=>local.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
+    function dispose(group){
+      group.removeFromParent();
+      group.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.map?.dispose();m.material.dispose();}
+        if(m.isInstancedMesh)m.dispose();});
+    }
+    function refresh(){
+      for(const root of [model.root,model.cab]){
+        if(!root)continue;
+        root.traverse(mesh=>{
+          if(!mesh.isMesh||!mesh.geometry.index)return;
+          const src=shell.original(mesh),count=src.index.count/3;
+          let hidden=null;
+          for(const id of removed){
+            const part=pieces[id][mesh.name];
+            if(!part||part[0]!==count)continue;
+            if(!hidden)hidden=new Uint8Array(count);
+            const ranges=part[1];
+            for(let k=0;k<ranges.length;k+=2)hidden.fill(1,ranges[k],ranges[k+1]);
+          }
+          if(!hidden)return;
+          const geo=shell.privateGeometry(mesh),index=geo.index;
+          let j=0;
+          for(let i=0;i<count;i++)if(!hidden[i]){
+            for(let k=0;k<3;k++)index.array[j++]=src.index.array[i*3+k];
+          }
+          index.array.fill(0,j);geo.setDrawRange(0,j);index.needsUpdate=true;
+        });
+      }
+    }
+    // Compact only the contacted part. Detached pieces never share
+    // mutable buffers or materials with the vehicle or the cockpit copy.
+    function extract(id){
+      const group=new T.Group();group.name='Detached_'+id;
+      for(const [name,[count,ranges]] of Object.entries(pieces[id])){
+        const m=model.root.getObjectByName(name);
+        if(!m)continue;
+        const src=shell.original(m),idx=src.index;
+        if(!idx||idx.count!==count*3)continue;
+        const a=m.geometry.attributes.position,xyz=[],M=inCar(m);
+        for(let k=0;k<ranges.length;k+=2){
+          for(let i=3*ranges[k];i<3*ranges[k+1];i++){
+            p.fromBufferAttribute(a,idx.getX(i)).applyMatrix4(M);xyz.push(p.x,p.y,p.z);
+          }
+        }
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.computeVertexNormals();
+        const mat=new T.MeshStandardMaterial({color:m.material.color||0x1c242a,side:T.DoubleSide,
+          roughness:.37,metalness:.46});
+        group.add(new T.Mesh(g,mat));
+      }
+      return group;
+    }
+    function engineBay(){
+      const block=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.56,metalness:.32}),36);
+      const box=new T.Object3D();let n=0;
+      function add(x,y,z,w,h,d,color,turn=0){
+        box.position.set(x,y,z);box.scale.set(w,h,d);box.rotation.y=turn;box.updateMatrix();
+        block.setMatrixAt(n,box.matrix);block.setColorAt(n++,new T.Color(color));
+      }
+      add(0,.745,1.52,1.29,.26,.86,0x10171b);
+      add(0,.745,1.983,.96,.27,.048,0x20232a);
+      for(let i=0;i<6;i++)add(0,.662+i*.036,2.01,.92,.012,.032,0x575961);
+      add(0,.923,1.577,.72,.14,.695,0x22272f);
+      for(const side of [-1,1]){
+        add(side*.53,.91,1.61,.25,.12,.6,0x34383c);
+        add(side*.36,1.016,1.56,.042,.034,.83,0xaaaaaf,-side*.62);
+        for(let i=0;i<7;i++)add(side*.22,1.001,1.43+i*.071,.15,.019,.03,0x545966);
+        add(side*.11,1.004,1.65,.014,.015,.57,0xbfc4cb);
+        add(side*.52,.98,1.7,.084,.025,.092,side===1?0x18629a:0xe1ab31);
+      }
+      add(0,.90,1.942,1.05,.05,.082,0x343a41);
+      block.count=n;block.name='EngineBay';car.add(block);return block;
+    }
+    function detach(id,e){
+      if(removed.has(id))return;
+      const group=extract(id);
+      if(!group.children.length)return;
+      const hood=id==='hood',side=id==='left'?1:id==='right'?-1:0;
+      const center=new T.Box3().setFromObject(group).getCenter(new T.Vector3());
+      group.children.forEach(m=>m.geometry.translate(-center.x,-center.y,-center.z));
+      const c=Math.cos(st.h),s=Math.sin(st.h);
+      group.position.set(st.x+c*center.x+s*center.z,center.y+.09,st.z-s*center.x+c*center.z);
+      group.rotation.y=st.h;scene.add(group);
+      const lift=hood?4.8+Math.min(2,e.speed*.05):2.4;
+      const sideways=side?side*4.4:(e.cx>0?-1:1)*2.2;
+      const vx=e.beforeX??st.vx,vz=e.beforeZ??st.vz;
+      const tangent=vx*e.nz-vz*e.nx;
+      flying.push({group,hood,t:0,rest:false,
+        v:new T.Vector3(e.nz*tangent*.64+sideways*c+e.nx*2.1,lift,-e.nx*tangent*.64-sideways*s+e.nz*2.1),
+        axis:new T.Vector3(hood?-1:1,side*.6,hood?.29:side).normalize(),omega:hood?5.3:12});
+      removed.add(id);
+      if(hood)bay=engineBay();
+      else{
+        const mirror=mirrors()[side>0?1:2];
+        if(mirror)mirror.mesh.visible=false;
+      }
+      sound('metal',.83);
+    }
+    function chip(center,side){
+      if(!glass){
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute([-.6,-.45,0,.5,-.27,0,.04,.62,0],3));
+        glass=new T.InstancedMesh(g,new T.MeshBasicMaterial({color:0xd8f3ff,side:T.DoubleSide,
+          transparent:true,opacity:.8,depthWrite:false,toneMapped:false}),52);
+        glass.userData.__noc=true;glass.frustumCulled=false;glass.count=0;scene.add(glass);
+        glass.userData.particles=Array.from({length:52},()=>({pose:new T.Object3D(),v:new T.Vector3()}));
+      }
+      const c=Math.cos(st.h),s=Math.sin(st.h);
+      for(const {pose,v} of glass.userData.particles){
+        const x=(Math.random()-.5)*.48+center.x,z=center.z+(Math.random()-.5)*.44;
+        pose.position.set(st.x+x*c+z*s,center.y+.08+Math.random()*.2,st.z-x*s+z*c);
+        pose.scale.setScalar(.018+Math.random()*.068);pose.rotation.set(x*4,z*7,z);
+        v.set(st.vx*.3+(Math.random()-.5)*6+side*c*2.5,Math.random()*4-1,
+          st.vz*.3+(Math.random()-.5)*6-side*s*2.5);
+      }
+      glass.visible=true;glass.userData.age=0;
+    }
+    function pane(id,level,impact,shatter){
+      if(removed.has(id))return;
+      const old=cracked.get(id);
+      if(old&&!shatter&&old.level>=level)return;
+      if(old){dispose(old.group);cracked.delete(id);}
+      const group=extract(id);
+      if(!group.children.length)return;
+      const bounds=new T.Box3().setFromObject(group);
+      if(shatter){
+        removed.add(id);chip(bounds.getCenter(p),id.startsWith('left')?1:id.startsWith('right')?-1:0);
+        dispose(group);sound('glass',1);return;
+      }
+      const m=group.children[0],g=m.geometry,a=g.attributes.position;
+      const uv=new T.BufferAttribute(new Float32Array(a.count*2),2);
+      const dim=bounds.getSize(new T.Vector3()),axis=dim.x>dim.z?'x':'z';
+      for(let i=0;i<a.count;i++){
+        p.fromBufferAttribute(a,i);
+        uv.setXY(i,(p[axis]-bounds.min[axis])/dim[axis],(p.y-bounds.min.y)/dim.y);
+      }
+      g.setAttribute('uv',uv);m.material.dispose();m.material=fracture(T,level,impact);
+      m.renderOrder=9;car.add(group);cracked.set(id,{group,level});sound('glass',.52);
+    }
+    function hit(e,x,z,nx,nz){
+      if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
+      body.updateWorldMatrix(true,true);
+      const d=outcome(x,z,nx,nz,e.speed);
+      const oldSize=removed.size;
+      if(d.bend)bends[d.wheel]=Math.min(1,bends[d.wheel]+d.bend);
+      if(d.hood)detach('hood',e);
+      if(d.mirror)detach(d.side,e);
+      if(d.crack)pane(d.window,e.speed>18?2:1,.5+x*.45,d.shatter);
+      if(removed.size!==oldSize)refresh();
+      st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
+      st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
+    }
+    function tick(dt){
+      if(model.ready&&model.root)while(pending.length)hit(...pending.shift());
+      for(let i=flying.length-1;i>=0;i--){
+        const a=flying[i],o=a.group;a.t+=dt;
+        if(a.t>9){dispose(o);flying.splice(i,1);continue;}
+        if(a.rest)continue;
+        a.v.y-=9.81*dt;o.position.addScaledVector(a.v,dt);
+        o.rotateOnAxis(a.axis,a.omega*dt);a.v.multiplyScalar(Math.exp(-.31*dt));
+        const q=o.quaternion;
+        const bottom=a.hood?.18+.79*Math.abs(2*(q.x*q.y+q.z*q.w))+.71*Math.abs(2*(q.y*q.z-q.x*q.w)):.17;
+        if(o.position.y<bottom&&a.v.y<0){
+          o.position.y=bottom;a.v.y*=-.26;a.v.x*=.74;a.v.z*=.74;a.omega*=.55;
+          if(a.v.y<.52){a.rest=true;if(a.hood){
+            const up=new T.Vector3(0,1,0).applyQuaternion(o.quaternion);
+            o.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(up,new T.Vector3(0,up.y<0?-1:1,0)));
+            o.position.y=.24;
+          }}
+        }
+      }
+      if(glass?.visible){
+        glass.userData.age+=dt;
+        let n=0;
+        for(const {pose,v} of glass.userData.particles){
+          v.y-=dt*9.81;pose.position.addScaledVector(v,dt);
+          if(pose.position.y<.08)continue;
+          pose.rotation.x+=dt*11;pose.rotation.y+=dt*6;pose.updateMatrix();
+          glass.setMatrixAt(n++,pose.matrix);
+        }
+        glass.count=n;glass.instanceMatrix.needsUpdate=true;glass.visible=n>0&&glass.userData.age<1.45;
+      }
+    }
+    function repair(){
+      pending.length=0;
+      for(const {group} of flying)dispose(group);
+      for(const {group} of cracked.values())dispose(group);
+      if(glass)dispose(glass);if(bay)dispose(bay);
+      glass=bay=null;cracked.clear();flying.length=0;
+      for(const [id,k] of [['left',1],['right',2]])if(removed.has(id)){
+        const o=mirrors()[k];if(o)o.mesh.visible=true;
+      }
+      removed.clear();bends.fill(0);st.pull=st.bendDrag=0;
+    }
+    return {hit,tick,repair,bends,removed,cracked,flying};
+  }
+  return {create,pieces,outcome};
+})();

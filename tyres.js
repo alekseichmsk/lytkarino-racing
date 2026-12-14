@@ -1,0 +1,100 @@
+// Tyre velocities are linear speeds at the tread (m/s). A stationary
+// contact patch can be spinning, and a lateral slide need not spin at all.
+const Tyres=(()=>{
+  'use strict';
+  const clamp=x=>Math.min(1,Math.max(0,x));
+  const ramp=(x,a,b)=>clamp((x-a)/(b-a));
+  const codes=['asphalt','paving','gravel','dirt','grass','wet','pool','mud','snow','ice'];
+  function surface(sf,weather,depth){
+    if(weather===3)return 8;
+    if(weather===4)return 9;
+    if(weather===1||weather===2){
+      if(sf===3)return 7;
+      if(sf<=1)return depth>.27?6:5;
+    }
+    return sf;
+  }
+  function create(){
+    const wheels=[];
+    for(const front of [true,false])for(const side of [1,-1]){
+      wheels.push({front,side,x:0,z:0,offset:side*(front?.838:.851),axle:front?1.5925:-1.3825});
+    }
+    const contacts=new Float32Array(codes.length),scrub=new Float32Array(codes.length);
+    const set={wheels,contacts,scrub,reset,update};
+    function reset(){
+      set.spin=set.extra=set.scrape=set.wet=set.speed=0;
+      contacts.fill(0);scrub.fill(0);
+      for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
+        kind:0,depth:0,sf:0,last:null});
+    }
+    function update(st,weather,dt,materialAt,puddle){
+      const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
+      const driving=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
+        !st.hb&&!st.impactCut&&st.brk<.25&&st.thr>.05;
+      const tc=st.tcOn&&!(st.slide>.08);
+      contacts.fill(0);scrub.fill(0);
+      set.spin=set.extra=set.scrape=set.wet=0;set.speed=speed;
+      for(const w of wheels){
+        const front=w.front,axle=w.axle,offset=w.offset;
+        w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
+        const sf=w.sf=materialAt(w.x,w.z);
+        const wet=weather===1||weather===2;
+        w.depth=wet&&sf<=1?puddle(w.x,w.z)*(weather===2?1:.57):0;
+        w.kind=surface(sf,weather,w.depth);
+        const delta=(front?st.frontAngle:st.rearAngle)||0,cs=Math.cos(delta),sn=Math.sin(delta);
+        const u=st.v-st.r*offset,v=st.vl+st.r*axle;
+        const ground=u*cs+v*sn;
+        w.roll=ground;w.sideSpeed=v*cs-u*sn;
+        const locked=front?!!st.lock:!!st.hb;
+        // Load ratio comes from the same axle force budget as the handling
+        // model, before the traction controller caps torque. Resolve the
+        // two sides separately on split-grip surfaces and under body roll.
+        const budget=(front?st.demandF:st.demandR)||0;
+        const split=(front?st.splitF:st.splitR)||0;
+        const grip=Math.max(.14,(front?st.muF:st.muR)??st.grip??1);
+        const bias=Math.max(.52,1+w.side*(split*.5/grip-(st.alat||0)*.023));
+        const use=budget/bias;
+        const slide=front?0:(st.slide||0)*st.thr;
+        const requested=driving&&!locked?Math.max(ramp(use,.87,1.65),slide*.9):0;
+        const target=requested*(tc?.36:1);
+        const rate=target>w.spin?20:tc?15:9;
+        w.spin+=(target-w.spin)*(1-Math.exp(-dt*rate));
+        if(w.spin<.001||locked||st.held||st.launch===1||st.impactCut)w.spin=0;
+        // Limit wheel overspeed in higher gears. Torque intervention
+        // permits a short chirp without the sustained Sport+ wheel flare.
+        const excess=w.spin*Math.max(4,14-speed*.23);
+        w.spinSpeed=excess;
+        w.rim=locked?0:ground+(st.rev?-excess:excess);
+        const sideways=ramp(Math.abs(w.sideSpeed),1,7.8);
+        const skid=locked?ramp(Math.abs(ground),.5,8):0;
+        w.slip=Math.max(w.spin,sideways,skid);
+        set.spin=Math.max(set.spin,w.spin);
+        set.scrape=Math.max(set.scrape,w.slip);
+        set.extra+=excess*(front?.18:.32);
+        contacts[w.kind]+=.25;
+        scrub[w.kind]+=.25*w.slip;
+        set.wet+=w.depth*.25;
+      }
+      st.spin=set.spin;
+      return set;
+    }
+    reset();return set;
+  }
+
+  // A torque converter flares smoothly at launch. Wheel overspeed changes
+  // engine speed without changing the speedometer or causing a false upshift.
+  function rpm(st,roadSpeed,gearFactor,extra){
+    if(!st.on)return 0;
+    if(st.crank>0){
+      const t=1-st.crank/.9;
+      return 280+1100*ramp(t,.04,.33)-580*ramp(t,.33,1);
+    }
+    if(st.sel!=='D'&&st.sel!=='R')return 800+st.thr*5200;
+    if(st.launch===1)return 3500;
+    const floor=800+st.thr*(st.hb?1250:1920)*(1-ramp(roadSpeed,4,12));
+    const shaft=roadSpeed*gearFactor;
+    const flare=extra*gearFactor;
+    return Math.min(6650,Math.max(floor+flare*.47,shaft,Math.min(6350,shaft+flare),800));
+  }
+  return {codes,create,surface,rpm};
+})();

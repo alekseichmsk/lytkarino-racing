@@ -67,14 +67,23 @@ function splitDoors(geo,DS){const P=geo.attributes.position,N=geo.attributes.nor
  return {body:mkG(rest),doors:dv.map(mkG)};}
 // (splitDoors copied from vehicles_npc.js) — X5 front-left door outline in (z,y), counter-clockwise
 const capM=new T.MeshBasicMaterial({color:0x0e1012,side:T.DoubleSide});
-function cutDoor(){if(DOOR.piv||!XM.root)return;body.updateMatrixWorld(true);const inv=new T.Matrix4().copy(body.matrixWorld).invert();
+// The split door is a temporary copy. Retire it before the original
+// panels are deformed/restored so an old mesh cannot cover the damage.
+PLY.clearDoor=()=>{
+ if(!DOOR.piv)return;
+ for(const [m,visible] of DOOR.sources)m.visible=visible;
+ const geometry=new Set();
+ for(const o of DOOR.parts){o.removeFromParent();o.traverse(m=>{if(m.isMesh)geometry.add(m.geometry);});}
+ geometry.forEach(g=>g.dispose());DOOR.parts=[];DOOR.sources=[];DOOR.piv=null;DOOR.a=DOOR.tg=0;
+};
+function cutDoor(){if(DOOR.piv||!XM.root)return;DOOR.sources=[];DOOR.parts=[];body.updateMatrixWorld(true);const inv=new T.Matrix4().copy(body.matrixWorld).invert();
  const HZ=.98,RZ=-.40,Y0=.36,Y1=1.47,HX=1.0;const D={sd:1,nx:-2,xmin:.62,poly:[[RZ,Y0],[HZ,Y0],[HZ,1.02],[HZ-.58,Y1],[RZ,Y1]]};
  const piv=new T.Group();piv.position.set(HX,0,HZ);body.add(piv);const ms=[];XM.root.traverse(m=>{if(m.isMesh&&/^Body/.test(m.name))ms.push(m);});
  ms.forEach(m=>{const src=m.geometry,g=new T.BufferGeometry();['position','normal','uv'].forEach(k=>{const a=src.attributes[k];if(!a)return;const n=a.itemSize,arr=new Float32Array(a.count*n);for(let q=0;q<a.count;q++){arr[q*n]=a.getX(q);if(n>1)arr[q*n+1]=a.getY(q);if(n>2)arr[q*n+2]=a.getZ(q);}g.setAttribute(k,new T.BufferAttribute(arr,n));});
   if(src.index)g.setIndex(src.index.clone());const M=new T.Matrix4().multiplyMatrices(inv,m.matrixWorld);g.applyMatrix4(M);const gn=g.index?g.toNonIndexed():g;
-  const r=splitDoors(gn,[D]);const dg=r.doors[0];if(!dg)return;m.visible=false;if(r.body){const bm=new T.Mesh(r.body,m.material);bm.castShadow=m.castShadow;bm.receiveShadow=m.receiveShadow;bm.name='Cut_'+m.name;body.add(bm);}
-  dg.translate(-HX,0,-HZ);const dm=new T.Mesh(dg,m.material);dm.castShadow=true;dm.name='Door_'+m.name;piv.add(dm);const cap=new T.Mesh(dg,capM);cap.position.set(HX-.06,0,HZ);body.add(cap);});
- DOOR.piv=piv;console.log('PLY door cut',piv.children.length,'parts');}
+  const r=splitDoors(gn,[D]);const dg=r.doors[0];if(!dg)return;DOOR.sources.push([m,m.visible]);m.visible=false;if(r.body){const bm=new T.Mesh(r.body,m.material);bm.castShadow=m.castShadow;bm.receiveShadow=m.receiveShadow;bm.name='Cut_'+m.name;body.add(bm);DOOR.parts.push(bm);}
+  dg.translate(-HX,0,-HZ);const dm=new T.Mesh(dg,m.material);dm.castShadow=true;dm.name='Door_'+m.name;piv.add(dm);const cap=new T.Mesh(dg,capM);cap.position.set(HX-.06,0,HZ);body.add(cap);DOOR.parts.push(cap);});
+ DOOR.parts.push(piv);DOOR.piv=piv;console.log('PLY door cut',piv.children.length,'parts');}
 // ---------- load
 (async()=>{try{const ga=await ldp(ld,'models/peds/anims_player.glb');ga.animations.forEach(a=>{a.tracks=a.tracks.filter(t=>t.name.endsWith('.quaternion')||/Hips\.position/.test(t.name));CLIPS[a.name]=a;});
  ga.scene.traverse(n=>{if(n.isBone||/mixamorig/.test(n.name))SRCB[n.name]={q:n.quaternion.clone(),p:n.position.clone(),par:n.parent&&/mixamorig/.test(n.parent.name)?n.parent.name:null};});
@@ -263,7 +272,7 @@ const c2w=(lx,lz)=>{const s=Math.sin(st.h),c=Math.cos(st.h);return [st.x+lx*c+lz
 function standAt(lx,lz,hh){const [x,z]=c2w(lx,lz);P.x=x;P.z=z;P.h=hh;}
 // ---------- per frame
 let wasFoot=false;
-PLY.tick=dt=>{if(!PLY.ready)return;dt=PLY.dtMul?Math.min(dt*PLY.dtMul,.25):Math.min(dt,.05);if(DOOR.piv){DOOR.a+=Math.sign(DOOR.tg-DOOR.a)*Math.min(Math.abs(DOOR.tg-DOOR.a),dt*3.2);DOOR.piv.rotation.y=-DOOR.a;}
+PLY.tick=dt=>{if(!PLY.ready)return;dt=PLY.dtMul?Math.min(dt*PLY.dtMul,.25):Math.min(dt,.05);if(DOOR.piv){DOOR.a+=Math.sign(DOOR.tg-DOOR.a)*Math.min(Math.abs(DOOR.tg-DOOR.a),dt*3.2);DOOR.piv.rotation.y=-DOOR.a;if(!PLY.seq&&!DOOR.a&&!DOOR.tg)PLY.clearDoor();}
  doorB.style.display=(PLY.foot||Handling.groundSpeed(st)*3.6<4)&&!document.getElementById('fmap')?.style.display.includes('block')?(mobile?'block':'none'):'none';
  const sq=PLY.seq;
  if(!PLY.foot){seatPose(dt,G.chase);return;}

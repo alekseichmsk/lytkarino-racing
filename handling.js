@@ -71,7 +71,7 @@ const Handling=(()=>{
     st.slide=slide;st.driftSide=side;
     const catchAngle=clamp((st.beta||0)*.62,-.29,.29);
     const caster=slick*ramp(Math.abs(st.beta||0),.04,.21)*ramp(u,3,11);
-    const delta=clamp(rackInput*lockAngle+Math.max(slide,.53*caster)*catchAngle,-.51,.51);
+    const delta=clamp(rackInput*lockAngle+(st.pull||0)*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-.51,.51);
     const rearDelta=delta*(speed<16.7?-.09*(1-speed/16.7):.04*ramp(speed,16.7,26.7));
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
@@ -95,8 +95,9 @@ const Handling=(()=>{
     const targetSlip=-side*slide*angleLimit*clamp(request,.05,1.12)*ramp(u,5-1.6*slick,12-4*slick);
     const n=Math.max(2,Math.ceil(dt*240)),h=dt/n;
     let r=st.r,ax=st.along||0,ay=st.alat||0;
-    let slip=0,spin=0,yawStep=0;
+    let slip=0,yawStep=0;
     st.lock=st.dsc=st.abs=st.tc=0;
+    st.demandF=st.demandR=0;
     let af=st.afR||0,ar=st.arR||0;
     for(let i=0;i<n;i++){
       const den=Math.max(3,Math.abs(u)),sign=clamp(u/3,-1,1);
@@ -121,9 +122,13 @@ const Handling=(()=>{
       const cut=assist?mode.stability*Math.max(saturation*.78,skid):0;
       const demand=drive*(1-cut);
       let fxF=demand*(1-split),fxR=demand*split;
+      // Record the requested drive force before TC and the brake forces.
+      // A locked tyre is skidding, not spinning under power.
+      const capF=limF*reserve(latF*.97,1),capR=limR*reserve(latR*.97,1);
+      st.demandF=Math.abs(fxF)/Math.max(1,capF);
+      st.demandR=Math.abs(fxR)/Math.max(1,capR);
       if(st.tcOn&&!handbrake&&slide<.08){
         // Use available traction on the other axle before reducing torque.
-        const capF=limF*reserve(latF*.97,1),capR=limR*reserve(latR*.97,1);
         fxR=clamp(fxR,-capR,capR);
         fxF=clamp(demand-fxR,-capF,capF);
         fxR=clamp(demand-fxF,-capR,capR);
@@ -162,8 +167,7 @@ const Handling=(()=>{
       const dir=Math.abs(u)>.12?Math.sign(u):0;
       fxF-=brakeF*dir;
       fxR-=brakeR*dir;
-      const over=ramp(Math.abs(fxR)/limR,1,1.65);
-      spin=Math.max(spin,over);
+
       fxF=clamp(fxF,-limF,limF);
       fxR=clamp(fxR,-limR,limR);
       if(!handbrake&&fxR>0&&!st.tcOn&&u>4){
@@ -200,7 +204,7 @@ const Handling=(()=>{
         const ideal=clamp(u*(Math.tan(delta)-Math.tan(rearDelta))/wheelbase,-mu*g/den,mu*g/den);
         if(ideal*r>=0&&Math.abs(r)<Math.abs(ideal))moment+=inertia*3.4*(1-ramp(u,12,22))*(ideal-r);
       }
-      const resist=.55*u*Math.abs(u)+dir*(260+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
+      const resist=.55*u*Math.abs(u)+dir*(260+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
       const dscBrake=assist?Math.abs(moment)*.24*(1-st.brk):0;
       ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-dscBrake)/mass;
       ay=(frontSide+rearSide)/mass;
@@ -223,7 +227,7 @@ const Handling=(()=>{
         const capacity=24500*Math.max(.19,mu);
         const balance=clamp(inertia*(10-3*slick)*(wanted-r)-tyreMoment,-capacity,capacity);
         moment=blend(moment,balance,ramp(slide,0,.26));
-        spin=Math.max(spin,slide*throttle*.75);
+
       }
       // Split friction during braking, acceleration and one-sided water
       // drag. No random yaw kicks when crossing a material boundary.
@@ -251,7 +255,7 @@ const Handling=(()=>{
       const angle=(priorR+r)*.5*h,ca=Math.cos(angle),sa=Math.sin(angle),forward=u;
       yawStep+=angle;
       u=forward*ca+v*sa;v=v*ca-forward*sa;
-      slip=Math.max(slip,ramp(Math.abs(af),.074,.19),ramp(Math.abs(ar),.062,.17),spin,
+      slip=Math.max(slip,ramp(Math.abs(af),.074,.19),ramp(Math.abs(ar),.062,.17),
         (handbrake||locked)&&rollingSpeed>2?.8:0);
     }
     st.afR=af;st.arR=ar;
@@ -262,7 +266,7 @@ const Handling=(()=>{
     st.beta=groundSpeed(st)>4?Math.atan2(v,Math.abs(u)):0;
     st.along=blend(st.along||0,ax,1-Math.exp(-dt*6));
     st.alat=groundSpeed(st)>1?ay:0;
-    st.slip=slip*(st.road?1:.5);st.spin=spin;
+    st.slip=slip*(st.road?1:.5);
   }
   return {groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
 })();
