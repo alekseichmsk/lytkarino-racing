@@ -5,7 +5,7 @@ const RacingView=(()=>{
   function range(mobile,quality,level,weather){
     const budget=mobile?[1,.95,.88,.8,.73,.66][level]:1;
     const radius=(mobile?235:340)*Math.max(.6,quality)*budget;
-    return Math.round(Math.max(108,radius*[1,.79,.60][weather]));
+    return Math.round(Math.max(108,radius*[1,.79,.60,.59,.83][weather]));
   }
 
   function distance(fog,cameras,goal,dt){

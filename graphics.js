@@ -124,6 +124,7 @@ const RacingGraphics = (() => {
     patch(mat, kind, sh => {
       sh.uniforms.citySky = uniforms.citySky;
       sh.uniforms.cityFill = uniforms.cityFill;
+      sh.uniforms.winter=uniforms.winter;
       let code = '';
       if (['paint','glass','brightwork','alloy','lens'].includes(kind)) {
         // The detail probe is a single daylight capture of Pionerskaya. Its
@@ -147,12 +148,15 @@ const RacingGraphics = (() => {
           paint:`
             // Pigment in the base coat, broad metallic highlights and a
             // separate grazing reflection from the clear varnish.
-            vec3 coat = outgoingLight * .88;
+            vec3 coat = outgoingLight * vec3(.65,.77,.83);
             coat /= (1. + coat*.92);
             float sill = smoothstep(.22,1.04,panelPosition.y);
             vec3 pigment = vec3(.011,.034,.081)*(.38+.62*cityFill);
             coat += pigment*(.44+.72*sill+.63*rim);
-            coat += reflection*(vec3(.153,.198,.256)+.49*fresnel);
+            coat += reflection*(vec3(.17,.205,.242)+.61*fresnel)*mix(.69,1.,sill);
+            vec3 solarRay=normalize(vec3(-.8,mix(.67,.36,step(.1,streetLamps)),-.6));
+            float glint=max(0.,dot(ray,solarRay));
+            coat+=vec3(1.,.84,.64)*cityFill*sky*(.35*pow(glint,46.)+1.85*pow(glint,480.));
             outgoingLight = coat*(.77+.23*sill);`,
           glass:`
             float rear = 1.-step(-.37,dot(offset.xz,beamPose.zw));
@@ -183,7 +187,7 @@ const RacingGraphics = (() => {
           vec3 lookup = normalize(ray + offset*.078);
           float u = atan(lookup.z,lookup.x)*.15915494+.5;
           // Small movement of the reflected skyline as the car passes a block.
-          u += dot(beamPose.xy,vec2(.003,-.004));
+          u += .024*sin(dot(beamPose.xy,vec2(.046,-.071)));
           vec3 probe = texture2D(cityProbe,vec2(u,.5+.5*lookup.y),.35).rgb;
           vec2 base = (panelPosition.xz - streetOrigin)/160.;
           vec3 nearBlock = texture2D(cityBlock,base+ray.xz*(12./160.)).rgb;
@@ -241,8 +245,8 @@ const RacingGraphics = (() => {
               vec2 foot = instanceMatrix[3].xz;
               float h = ${mat.userData.atlas ? 'uv.y' : 'position.y*.085'};
               float side = ${mat.userData.atlas ?
-                '(uv.x-.5)*dot(normalize(cameraPosition.xz-foot+vec2(.0001)),vec2(-.6,.8))' :
-                'dot(mat3(instanceMatrix)*position.xyz,vec3(.8,0.,.6))*.095'};
+                '(uv.x-.5)*dot(normalize(cameraPosition.xz-foot+vec2(.0001)),vec2(.6,-.8))' :
+                'dot(mat3(instanceMatrix)*position.xyz,vec3(-.8,0.,-.6))*.095'};
               leafLight = vec3(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))),clamp(.5+side,0.,1.));
             #endif`);
         sh.fragmentShader = 'varying vec3 leafLight;\n' + sh.fragmentShader;
@@ -267,6 +271,14 @@ const RacingGraphics = (() => {
                 +sunlit*vec3(.38,.25,.058)));
           }
         `;
+        code+=`
+          if(winter>.5 && leafLight.x>=0.){
+            float dust=dot(diffuseColor.rgb,vec3(.25,.6,.15));
+            float frost=smoothstep(.025,.29,dust+leafLight.x*.16-.025);
+            vec3 bark=vec3(dot(outgoingLight,vec3(.28,.62,.1)))*vec3(.72,.79,.92);
+            vec3 snow=(.05+.93*cityFill)*mix(vec3(.36,.45,.57),vec3(.99,1.,1.),leafLight.z);
+            outgoingLight=mix(bark,snow,frost*(winter>1.5?.59:.94));
+          }`;
       } else {
         sh.uniforms.streetMap=uniforms.streetMap;
         sh.uniforms.streetOrigin=uniforms.streetOrigin;
@@ -285,7 +297,7 @@ const RacingGraphics = (() => {
           vec2 cellUV=(wallPoint.xz+N.xz*1.1-streetOrigin)/160.;
           float localMask=1.-smoothstep(.38,.49,max(abs(cellUV.x-.5),abs(cellUV.y-.5)));
           vec2 area=texture2D(streetMap,cellUV).rg*localMask;
-          float key=max(0.,dot(N.xz,vec2(.8,.6)));
+          float key=max(0.,dot(N.xz,vec2(-.8,-.6)));
           float shadow=area.r*streetSun*(1.-smoothstep(1.,11.,wallPoint.y));
           vec3 sunTone=mix(vec3(.84,.94,1.08),vec3(1.13,1.04,.88),key);
           vec3 masonry=max(outgoingLight-totalEmissiveRadiance,vec3(.0));
@@ -298,7 +310,7 @@ const RacingGraphics = (() => {
           outgoingLight=colour+totalEmissiveRadiance*.81+vec3(.014,.024,.046)*(1.-cityFill);
         `;
       }
-      sh.fragmentShader = 'uniform vec3 citySky; uniform float cityFill;\n' +
+      sh.fragmentShader = 'uniform vec3 citySky; uniform float cityFill,winter;\n' +
         sh.fragmentShader.replace('#include <output_fragment>', code + '\n#include <output_fragment>');
     });
   }
@@ -418,6 +430,7 @@ const RacingGraphics = (() => {
     map.minFilter = THREE.LinearFilter;
     map.flipY = false;
     const U = {
+      winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
       beamStrength:{value:0},
@@ -435,6 +448,11 @@ const RacingGraphics = (() => {
         g.arc(48+Math.cos(a)*r,48+Math.sin(a)*r,1.4+rand()*6,0,Math.PI*2);
         g.fill();
       }
+    });
+    const ambient=stamp(64,g=>{
+      const radial=g.createRadialGradient(32,32,0,32,32,32);
+      radial.addColorStop(0,'#00e');radial.addColorStop(.28,'#008');radial.addColorStop(1,'#000');
+      g.fillStyle=radial;g.fillRect(0,0,64,64);
     });
     const pool = stamp(96, g => {
       const grad = g.createRadialGradient(48,48,0,48,48,48);
@@ -498,11 +516,11 @@ const RacingGraphics = (() => {
     function tick(px,pz,time,weather,broken,revision=groups.length) {
       // A 25 m step is an integer pixel offset for both the light and block masks.
       const x = Math.round(px/25)*25, z = Math.round(pz/25)*25;
-      const solar = time === 0 ? .53 : time === 1 ? .66 : 0;
-      U.streetSun.value = shadowMaps ? 0 : solar * [1,.24,.08][weather];
+      const solar = time === 0 ? .66 : time === 1 ? .73 : 0;
+      U.streetSun.value = shadowMaps ? 0 : solar * [1,.24,.08,.22,.55][weather];
       U.streetLamps.value = [0,.54,1][time];
-      U.cityFill.value = [1,.68,.18][time] * [1,.8,.6][weather];
-      U.citySky.value.setHex([0x9dceff,0xffaa74,0x425586][time]).multiplyScalar([1,.73,.61][weather]);
+      U.cityFill.value = [1,.68,.18][time] * [1,.8,.6,.84,.95][weather];
+      U.citySky.value.setHex([0x9dceff,0xffaa74,0x425586][time]).multiplyScalar([1,.73,.61,.86,.91][weather]);
       if (x===lastX && z===lastZ && time===lastTime && lastBroken===broken) {
         // Streaming arrives in batches. Coalesce arrivals into one texture upload.
         if (lastTrees===revision || ++pending<18) return;
@@ -516,13 +534,13 @@ const RacingGraphics = (() => {
       ctx.setTransform(sc,0,0,sc,-lowX*sc,-lowZ*sc);
       ctx.fillStyle='#000';
       ctx.fillRect(lowX,lowZ,span,span);
-      const slope = time === 1 ? 1.8 : .78;
-      const sx=-slope, sz=-slope*.75;
+      const slope = time === 1 ? 2.24 : 1.19;
+      const sx=slope, sz=slope*.75;
       if (!shadowMaps && solar) {
         ctx.fillStyle='#f00';
         for (const b of bounds) {
           const dx=b.h*sx, dz=b.h*sz;
-          if (b.x1<lowX || b.x0+dx>lowX+span || b.z1<lowZ || b.z0+dz>lowZ+span) continue;
+          if (b.x1+dx<lowX || b.x0>lowX+span || b.z1+dz<lowZ || b.z0>lowZ+span) continue;
           const p=b.p;
           ctx.beginPath();
           for (const q of p) ctx.lineTo(q[0]+dx,q[1]+dz);
@@ -562,6 +580,18 @@ const RacingGraphics = (() => {
         const a=l[0]+Math.sin(l[2])*2, b=l[1]+Math.cos(l[2])*2;
         ctx.drawImage(pool,a-10,b-10,20,20);
       }
+      // Broad ambient contact under trunks and parked vehicles, including
+      // overcast and winter conditions where the sun mask is almost absent.
+      for(const group of groups){
+        const u=group.userData;
+        if(!heights[u.k]||!u.L||Math.abs(u.c[0]-x)>90+u.rad||Math.abs(u.c[1]-z)>90+u.rad)continue;
+        for(let i=0;i<u.L.length;i++){
+          const p=u.L[i];
+          if(Math.abs(p[0]-x)>83||Math.abs(p[1]-z)>83||u.brk?.has(i))continue;
+          const r=Math.min(3,heights[u.k]*u.MS[i*16+5]*.24);
+          ctx.drawImage(ambient,p[0]-r,p[1]-r,2*r,2*r);
+        }
+      }
       tracks(lowX,lowZ);
       // Contact at the foot of walls also remains in overcast weather.
       ctx.lineWidth=1.65;
@@ -578,7 +608,7 @@ const RacingGraphics = (() => {
       for (const car of parked) {
         if (car.gone || Math.abs(car[0]-x)>84 || Math.abs(car[1]-z)>84) continue;
         ctx.save();ctx.translate(car[0],car[1]);ctx.rotate(-car[2]);
-        ctx.fillRect(-1,-2.18,2,4.36);ctx.restore();
+        ctx.drawImage(ambient,-1.64,-3.15,3.28,6.3);ctx.fillRect(-1,-2.18,2,4.36);ctx.restore();
       }
       ctx.globalCompositeOperation='source-over';
       map.needsUpdate=true;
@@ -592,11 +622,14 @@ const RacingGraphics = (() => {
         sh.fragmentShader=`varying vec2 streetCoord;
           uniform vec2 streetOrigin;
           uniform sampler2D streetMap;
-          uniform float streetSun,streetLamps;
+          uniform float streetSun,streetLamps,winter;
+          uniform vec3 citySky;uniform float cityFill;
           ${paint?'uniform sampler2D paintGrain;':''}
           ${road ? `
             uniform sampler2D cityBlock;
-            uniform vec3 citySky;uniform float cityFill;
+            uniform sampler2D waterImage;
+            uniform mat4 waterVP;
+            uniform float waterMix;
             uniform vec4 beamPose;
             uniform float beamStrength;
           ` : ''}
@@ -605,13 +638,35 @@ const RacingGraphics = (() => {
           vec2 border=abs(tileUV-.5);
           float fade=1.-smoothstep(.35,.495,max(border.x,border.y));
           vec3 mask=texture2D(streetMap,tileUV).rgb*fade;
-          ${road ? 'outgoingLight=.78*outgoingLight+.31*sqrt(max(vec3(0.),outgoingLight));' : ''}
+          ${road ? 'outgoingLight=.72*outgoingLight+.36*sqrt(max(vec3(0.),outgoingLight));' : ''}
+          if(winter>.5){
+            vec3 frost=mix(vec3(.041,.077,.135),vec3(.77,.858,.96),cityFill);
+            frost+=citySky*.105;
+            ${road?`
+              float polish=.52+.32*sin(.23*streetCoord.x+.089*streetCoord.y)
+                +.24*sin(.28*streetCoord.y-.13*streetCoord.x);
+              float iceBand=smoothstep(.21,.81,polish);
+              float field=clamp(.46*an+.34*rh.b+.2*aPud,0.,1.);
+              float slush=smoothstep(.03,.19,mask.b);
+              if(winter<1.5){
+                float dust=clamp(.94+(field-.46)*.46-slush*(.36+.29*iceBand),.18,1.);
+                outgoingLight=mix(outgoingLight,frost*(.86+.25*field),dust);
+              }else{
+                outgoingLight=mix(outgoingLight*vec3(.88,1.,1.18),frost,.1+.29*iceBand+.14*field);
+                outgoingLight+=citySky*iceBand*.072;
+              }
+            `: `
+              float fleck=dot(diffuseColor.rgb,vec3(.22,.68,.10));
+              outgoingLight=mix(outgoingLight,frost*(.74+.32*fleck),winter>1.5?.63:.9);
+            `}
+          }
           ${paint?`
             float chips=texture2D(paintGrain,streetCoord*.83).b;
             outgoingLight=mix(vec3(.15,.16,.17),outgoingLight*.86,smoothstep(.18,.55,chips));
+            if(winter>.5)diffuseColor.a*=smoothstep(.18,.69,chips);
           `:''}
-          outgoingLight*=1.-mask.r*streetSun*vec3(1.,.91,.75);
-          outgoingLight+=vec3(.40,.244,.123)*mask.g*streetLamps*(diffuseColor.rgb+.34);
+          outgoingLight*=1.-mask.r*streetSun*vec3(1.,.89,.68);
+          outgoingLight+=vec3(.67,.415,.195)*mask.g*streetLamps*(diffuseColor.rgb+.34);
           ${road ? `
             // Aggregate and sheen at grazing angles reuse existing height and noise samples.
             float angle=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);
@@ -641,7 +696,19 @@ const RacingGraphics = (() => {
               float windows = low.g*.67+high.g*.52*reach;
               float glint = high.b*2.35*reach+low.b*.93;
               vec3 shine = vec3(1.,.55,.215)*streetLamps*(windows+glint);
-              outgoingLight = mix(outgoingLight,wash,min(.77,film*.78)*fade)+shine*uWetA*fade*(.48+.52*grazing);
+              float detail=0.;
+              if(waterMix>.0){
+                vec4 clip=waterVP*vec4(streetCoord.x,.07,streetCoord.y,1.);
+                vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
+                vec2 border=abs(uv-.5);
+                detail=(1.-smoothstep(.42,.5,max(border.x,border.y)))*step(.0,clip.w);
+                float blur=clamp(.67-aPud*.63+grit*.6,.08,.92);
+                vec2 warp=ripple*vec2(.012,.054)*blur;
+                vec3 reflected=texture2D(waterImage,uv+warp,blur*1.45).rgb;
+                wash=mix(wash,reflected*1.14,detail);
+              }
+              float gloss=min(.83,film*(.67+.33*detail));
+              outgoingLight = mix(outgoingLight,wash,gloss*fade)+shine*uWetA*fade*(.51+.58*grazing)*(1.-.42*detail);
             }
             if(beamStrength>.0) {
               vec2 toRoad=streetCoord-beamPose.xy;
@@ -650,10 +717,10 @@ const RacingGraphics = (() => {
               float spread=abs(across)/max(1.,1.+.23*along);
               float beam=(1.-smoothstep(.37,1.38,spread))*smoothstep(2.,5.,along)
                 *(1.-smoothstep(6.,31.*beamStrength,along));
-              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*(.23+diffuseColor.rgb*.85);
+              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*(.29+diffuseColor.rgb*.94);
             }
           ` : ''}
-          outgoingLight*=1.-mask.b*.58;
+          outgoingLight*=1.-mask.b*.57;
           #include <output_fragment>`);
       });
       return mat;
@@ -681,7 +748,7 @@ const RacingGraphics = (() => {
           vec4 view=modelViewMatrix*vec4(position,1.);
           gl_Position=projectionMatrix*view;
           strength=1.-smoothstep(55.,155.,-view.z);
-          gl_PointSize=clamp(viewportHeight*projectionMatrix[1][1]*2.9/max(1.,-view.z),1.,128.);
+          gl_PointSize=clamp(viewportHeight*projectionMatrix[1][1]*4.8/max(1.,-view.z),1.,128.);
           if(strength<=0.)gl_Position=vec4(2.,2.,2.,1.);
         }`,
       fragmentShader:`
@@ -690,7 +757,7 @@ const RacingGraphics = (() => {
         void main(){
           vec2 p=gl_PointCoord-.5;
           float d=dot(p,p);
-          float glow=.25*exp(-18.*d)+.89*exp(-240.*d);
+          float glow=.105*exp(-12.*d)+.34*exp(-38.*d)+1.35*exp(-320.*d);
           glow+=.18*exp(-abs(p.x)*6.-abs(p.y)*104.);
           gl_FragColor=vec4(1.,.705,.35,glow*strength*streetLamps);
         }`
@@ -753,9 +820,9 @@ const RacingGraphics = (() => {
         uniform float streetSun,streetLamps;
         varying vec2 ground,shadowOffset;
         void main(){
-          vec3 sunward=vec3(-1.,0.,-.75);
+          vec3 sunward=vec3(1.,0.,.75);
           vec2 dir=vec2(dot(modelMatrix[0].xyz,sunward),dot(modelMatrix[2].xyz,sunward));
-          shadowOffset=streetSun>0.?dir*mix(1.22,2.92,step(.1,streetLamps)):vec2(0.);
+          shadowOffset=streetSun>0.?dir*mix(1.8,3.37,step(.1,streetLamps)):vec2(0.);
           ground=position.xz*(vec2(3.6,6.6)+abs(shadowOffset))+shadowOffset*.5;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(ground.x,.0,ground.y,1.);
         }`,

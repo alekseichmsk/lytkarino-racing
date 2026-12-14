@@ -125,3 +125,12 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
 @media (min-width:541px) and (max-width:650px) {
   #fpsC { top:calc(var(--top) + 48px)!important; right:var(--right)!important }
 }
+
+/* Winter warning stays within the speed display on narrow phones. */
+#speed[data-cold]::after {
+  content:attr(data-cold); position:absolute; left:8px; top:3px;
+  font:800 9px/10px -apple-system,BlinkMacSystemFont,Arial,sans-serif;
+  letter-spacing:.06em; color:#a6deff;
+}
+#speed[data-cold] { padding-top:6px; font-size:25px; line-height:24px }
+#speed:is([data-cold="ABS"],[data-cold="TC"],[data-cold="DSC"])::after { color:var(--amber) }

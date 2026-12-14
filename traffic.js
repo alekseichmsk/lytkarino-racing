@@ -77,6 +77,7 @@ const CityTraffic=(()=>{
 
   function create(graph,mobile,signalSpeed=()=>Infinity,occupied=()=>false){
     const cars=[],stats={active:0,limit:0,visible:0};
+    let roadSpeed=1;
     let seed=7501,serial=0,refresh=0,decision=0,lastX=Infinity,lastZ=Infinity;
     const rng=()=>((seed=seed*16807%2147483647)/2147483647);
     function choose(e){
@@ -102,7 +103,7 @@ const CityTraffic=(()=>{
         if(cars.length>=limit)break;
         if(cars.some(a=>(p.x-a.x)**2+(p.z-a.z)**2<24**2)||occupied(p.x,p.z))continue;
         const cruise=9.7+rng()*4.6;
-        const a={e:p.e,s:p.s,next:choose(p.e),id:serial++,cruise,v:cruise*.82,
+        const a={e:p.e,s:p.s,next:choose(p.e),id:serial++,cruise,v:cruise*.82*roadSpeed,
           target:cruise,braking:false,wait:0};
         pose(a);
         cars.push(a);
@@ -111,7 +112,7 @@ const CityTraffic=(()=>{
     function plan(a,st,t){
       const {x,z,sin,cos,e,next}=a;
       const remaining=e.len-a.s;
-      let target=a.cruise;
+      let target=a.cruise*roadSpeed;
       if(!next)target=Math.min(target,Math.sqrt(Math.max(0,7*(remaining-3))));
       else if(remaining<15&&e.ux*next.ux+e.uz*next.uz<.84)target=Math.min(target,5+remaining*.32);
       target=Math.min(target,signalSpeed(x,z,a.h,t));
@@ -123,7 +124,7 @@ const CityTraffic=(()=>{
         const dot=sin*bs+cos*bc;
         if(side<2){
           const speed=Math.max(0,b.v*dot);
-          const safe=(dist-(player?6.6:6))*.82;
+          const safe=(dist-(player?6.6:6)-(1-roadSpeed)*9)*.82;
           target=Math.min(target,Math.max(0,Math.min(safe+speed,(dist-5)*1.6)));
         }else if(Math.abs(dot)<.62&&side<16&&dist<17){
           // Give priority to the closer crossing vehicle and break ties by ID.
@@ -152,7 +153,8 @@ const CityTraffic=(()=>{
       }
       return false;
     }
-    function tick(st,dt,t,level,far,density=1){
+    function tick(st,dt,t,level,far,density=1,speed=1){
+      roadSpeed=speed;
       const limit=density?Math.max(3,Math.round((mobile?9:16)*density*(1-.09*level))):0;
       const radius=clamp(far*.9,94,mobile?210:305);
       const fresh=Math.hypot(st.x-lastX,st.z-lastZ)>80||!stats.limit;
@@ -219,12 +221,12 @@ const CityTraffic=(()=>{
   }
 
   // Reuse the four 1k-triangle meshes already decoded for the car parks.
-  // Render the visible subset in at most six draws, including lights and shadows.
-  function display(scene,sim,variants,lighting){
+  // Render the visible subset in at most seven draws, including lights and shadows.
+  function display(scene,sim,variants,lighting,lightPower=()=>1){
     const T=THREE;
     function pool(g,m,n){
       const o=new T.InstancedMesh(g,m,n);
-      o.count=0;o.visible=false;o.frustumCulled=false;o.userData.__noc=true;
+      o.layers.enable(4);o.count=0;o.visible=false;o.frustumCulled=false;o.userData.__noc=true;
       o.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(o);return o;
     }
@@ -237,13 +239,41 @@ const CityTraffic=(()=>{
     g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
     const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32);
-    const all=[...bodies,bulbs,shadow],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
+    // Project headlight pools and brake light spill in one extra draw at
+    // night. These ground decals stay out of the planar reflection view.
+    const spill=pool(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+      new T.ShaderMaterial({
+        transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+        vertexShader:`
+          varying vec2 lightUV;
+          varying vec3 tint;
+          void main(){
+            lightUV=uv;
+            tint=instanceColor;
+            gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+          }`,
+        fragmentShader:`
+          varying vec2 lightUV;
+          varying vec3 tint;
+          void main(){
+            float y=1.-lightUV.y;
+            float x=abs(2.*lightUV.x-1.);
+            float d=(x-.24)/(y*.72+.16);
+            float pool=exp(-d*d*1.85)*smoothstep(.0,.15,y)*(1.-smoothstep(.21,1.,y));
+            gl_FragColor=vec4(tint,pool);
+          }`
+      }),64);
+    // The renderer precompiles even invisible meshes before the first night.
+    spill.instanceColor=new T.InstancedBufferAttribute(new Float32Array(spill.instanceMatrix.count*3),3).setUsage(T.DynamicDrawUsage);
+    spill.layers.set(0);shadow.layers.set(0);
+    spill.renderOrder=3;
+    const all=[...bodies,bulbs,shadow,spill],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...args){
       previous.call(this,renderer,world,camera,...args);
       for(const o of all)o.count=0;
-      const night=lighting();
+      const night=lighting(),power=lightPower();
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       for(const a of sim.cars){
         sphere.center.set(a.x,.8,a.z);
@@ -255,6 +285,16 @@ const CityTraffic=(()=>{
         shadow.setMatrixAt(shadow.count++,m);
         for(let front=0;front<2;front++){
           if(!night&&!a.braking&&!front)continue;
+          if(night&&camera.layers.isEnabled(0)){
+            const len=front?6.8:-3.5;
+            m.makeRotationY(a.h+(front?0:Math.PI))
+              .scale(scale.set(front?6:3.6,1,front?10:3.4))
+              .setPosition(a.x+len*a.sin,.085,a.z+len*a.cos);
+            col.setRGB(front?.16:.23,front?.18:.012,front?.19:.006);
+            col.multiplyScalar(power*(front||a.braking?1:.42));
+            spill.setColorAt(spill.count,col);
+            spill.setMatrixAt(spill.count++,m);
+          }
           const len=front?2.08:-2.09;
           const z=idx===0?len*1.025:len;
           m.makeRotationY(a.h).scale(scale.set(front?.27:.3,front?.12:.14,1));
@@ -271,6 +311,7 @@ const CityTraffic=(()=>{
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
       if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
+      if(spill.count)spill.instanceColor.needsUpdate=true;
       sim.stats.visible=shadow.count;
     };
   }

@@ -46,10 +46,14 @@ const Handling=(()=>{
     st.rearAngle=rearDelta;
     const cos=Math.cos(delta),sin=Math.sin(delta),cr=Math.cos(rearDelta),sr=Math.sin(rearDelta);
     const mode=modes[st.mode], split=st.mode===2&&st.thr>.75?.75:.6;
-    const targetMu=st.grip*.98;
-    // Loss of grip is rapid when crossing a verge. Reacquire it progressively.
-    const prev=st.muF??targetMu;
-    const mu=st.muF=blend(prev,targetMu,1-Math.exp(-dt*(targetMu<prev?14:6)));
+    // Axles can straddle a patch of polished ice. Grip falls quickly and
+    // builds back gradually, keeping ABS and traction control independent.
+    const targetF=(st.gripFront??st.grip)*.98,targetR=(st.gripRear??st.grip)*.98;
+    const oldF=st.muF??targetF,oldR=st.muR??targetR;
+    const down=1-Math.exp(-dt*14),up=1-Math.exp(-dt*6);
+    const muF=st.muF=blend(oldF,targetF,targetF<oldF?down:up);
+    const muR=st.muR=blend(oldR,targetR,targetR<oldR?down:up);
+    const mu=(muF+muR)*.5;
     const n=Math.max(2,Math.ceil(dt*240)),h=dt/n;
     let r=st.r,ax=st.along||0,ay=st.alat||0;
     let slip=0,spin=0;
@@ -68,8 +72,8 @@ const Handling=(()=>{
       const zF=clamp(mass*(g*rear-ax*height)/wheelbase,.18*mass*g,.82*mass*g);
       const zR=mass*g-zF;
       const transfer=mass*Math.abs(ay)*height/1.69;
-      const limF=mu*zF*(1-.22*Math.min(.5,transfer*.55/zF)**2);
-      const limR=1.055*mu*zR*(1-.22*Math.min(.5,transfer*.45/zR)**2);
+      const limF=muF*zF*(1-.22*Math.min(.5,transfer*.55/zF)**2);
+      const limR=1.055*muR*zR*(1-.22*Math.min(.5,transfer*.45/zR)**2);
       const latF=tyre(af,13.6),latR=tyre(ar,19.6,1.28);
       const beta=Math.atan2(v,den);
       const assist=st.dscOn&&!handbrake&&u>4;
@@ -131,7 +135,7 @@ const Handling=(()=>{
         const ideal=clamp(u*(Math.tan(delta)-Math.tan(rearDelta))/wheelbase,-mu*g/den,mu*g/den);
         if(ideal*r>=0&&Math.abs(r)<Math.abs(ideal))moment+=inertia*3.4*(1-ramp(u,12,22))*(ideal-r);
       }
-      const resist=.55*u*Math.abs(u)+dir*(260+1140*surface[2]+.6*u*u*surface[3]);
+      const resist=.55*u*Math.abs(u)+dir*(260+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
       const dscBrake=assist?Math.abs(moment)*.24*(1-st.brk):0;
       ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-dscBrake)/mass;
       ay=(frontSide+rearSide)/mass;
