@@ -1,0 +1,91 @@
+#ui #bTrial { color:var(--amber); order:4 }
+#ui #bTrial svg { width:61%; height:61% }
+.walking #ui #bTrial, .inTrial #ui b:not(#bTrial,#bCam,#bBack,#fs), .inTrial #plyDoor,
+.inTrial #adrHud,.inTrial #navMM,.inTrial #info { display:none!important }
+.inTrial #bTrial svg { display:none }
+.inTrial #bTrial::after { content:""; width:6px; height:16px; border-inline:4px solid currentColor }
+#trials { font-variant-numeric:tabular-nums; color:#f4f9ff }
+#trials [hidden] { display:none!important }
+#trials * { box-sizing:border-box }
+#trials button { background:none; color:inherit; border:0; font:inherit; padding:0; cursor:pointer; touch-action:manipulation }
+#trials button:focus-visible,#bTrial:focus-visible { outline:2px solid #8eecff; outline-offset:2px }
+#trialShade { position:fixed; inset:0; z-index:110; display:grid; place-items:center;
+  background:rgba(3,9,16,.62); padding:8px max(var(--left),var(--right)); touch-action:pan-y }
+#trialDialog { background:linear-gradient(120deg,#142535,#0a151f 78%); width:min(100%,650px);
+  border:1px solid #44586a; padding:20px; border-radius:20px; box-shadow:0 18px 54px #0006;
+  max-height:calc(100dvh - max(env(safe-area-inset-top),12px) - max(env(safe-area-inset-bottom),12px));
+  overflow-y:auto; overscroll-behavior:contain }
+#trialDialog header, #trialDialog footer { display:flex; align-items:center; justify-content:space-between; gap:12px }
+#trialTag { color:#79dce4; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1.2px; white-space:pre }
+#trialTitle { margin:4px 0 0; font-size:27px; font-weight:800; letter-spacing:-.7px; line-height:1.04 }
+#trialDialog #trialClose { background:#ffffff0b; border-radius:50%; width:38px; height:38px; font-size:24px; color:#ccdeed }
+#trialPick { display:grid; grid-template-columns:2fr 3fr; gap:13px; margin:19px 0 }
+#trialList { display:grid; gap:6px }
+#trialList button { min-height:58px; background:#ffffff06; display:flex; gap:15px;
+  align-items:center; text-align:left; border:1px solid #a4c8e01c; border-radius:11px; padding:8px 14px }
+#trialList button[aria-pressed=true] { border-color:#63e9f2; background:#56cbe619 }
+#trialList small { color:#859baf; font-size:14px; font-weight:800; font-style:italic }
+#trialList button[aria-pressed=true] small { color:#60eff5 }
+#trialList b { font-size:17px; letter-spacing:-.3px }
+#trialList span { color:#b2c6d7; display:block; font-size:12px; margin-top:3px }
+#trialMap { display:flex; align-items:center; position:relative; background:#0b1620; overflow:hidden;
+  border:1px solid #a4c8e02b; border-radius:12px }
+#trialMap canvas { display:block; width:100%; height:100%; position:absolute; inset:0; object-fit:contain }
+#trialMap span { position:absolute; font-size:12px; background:#0a1522ec; font-weight:600; padding:6px 10px; border-radius:6px; }
+#mapTitle { left:8px; top:8px; white-space:pre; color:#ffba66 }
+#mapGates { right:8px; bottom:8px; color:#c3d5e3 }
+#trialDialog footer button { font-size:15px; font-weight:700; min-height:45px; padding:0 20px; border-radius:10px }
+#trialDialog #trialPrimary { color:#171009; background:#ffae4e; min-width:38%; white-space:pre }
+#trialDialog #trialSecondary { background:#a6caea10; color:#d6e6f3 }
+#trialStats { display:grid; grid-template-columns:repeat(3,1fr); margin:18px 0; gap:16px 12px }
+#trialStats small { display:block; font-size:12px; color:#b4c7d8; margin-bottom:4px }
+#trialStats b { font-size:21px }
+#trialStats div:first-child b { color:#68edf7 }
+#trialStats .trialAlt { color:#8fe0ef; grid-column:1/-1; text-align:left; min-height:32px; font-weight:bold }
+#trialHud,#trialSign,#trialRadar,#trialSplit { pointer-events:none; position:fixed; z-index:24 }
+#trialHud,#trialSign,#trialSplit { left:50%; transform:translateX(-50%); text-shadow:0 1px 4px #0007 }
+#trialHud { top:var(--top); background:#08131eef; padding:6px 14px 9px; overflow:hidden;
+  border:var(--line); border-radius:12px; display:flex; align-items:center; gap:13px }
+#trialHud strong { font-size:23px; letter-spacing:-.5px; font-style:italic }
+#trialHud b { display:block; color:#75edf5; font-size:15px; white-space:pre; line-height:17px }
+#trialHud small { font-size:11px; color:#c4d8e4; white-space:pre; line-height:12px }
+#trialProgress { position:absolute; left:0; bottom:0; height:3px; width:100%; background:#68eaf1; transform-origin:left }
+#trialSign { top:26%; font-size:clamp(46px,12vh,83px); font-weight:900; font-style:italic;
+  color:#ffb253; text-shadow:0 2px 9px #0009,0 0 18px #0007 }
+#trialSign.go { color:#82fff0 }
+#trialSplit { top:calc(var(--top) + 59px); font-size:16px; font-weight:750;
+  color:#7effd8; background:#08131ee8; padding:4px 10px; border-radius:8px }
+#trialSplit.behind { color:#ffb67b }
+#trialRadar { width:min(102px,25vh); height:min(102px,25vh); top:calc(var(--top) + 59px);
+  left:var(--left); background:#06101edb; border:var(--line); border-radius:50% }
+.trialModal :is(#telemetry,#adrHud,#ui,#tc,#plyDoor,#hornB,#fpsC,#info) { visibility:hidden!important }
+@media(max-height:420px){
+ #trialDialog { padding:14px 16px }
+ #trialPick { margin:12px 0 }
+ #trialList button { min-height:50px; padding:5px 10px }
+ #trialTitle { font-size:24px }
+ #trialStats { gap:9px; margin:12px 0 }
+ #trialDialog footer button { min-height:41px }
+}
+@media(max-width:610px){
+ #trialPick { grid-template-columns:1fr; gap:10px; margin:14px 0 }
+ #trialList { grid-template-columns:repeat(3,1fr); gap:5px }
+ #trialList button { padding:8px 2px; min-height:56px; justify-content:center; text-align:center }
+ #trialList b { font-size:14px }
+ #trialList span { font-size:10px }
+ #trialList small { display:none }
+ #trialMap { aspect-ratio:1.87 }
+ #trialDialog { padding:14px }
+ #trialDialog footer button { padding:0 12px; font-size:13px }
+ #trialTag { letter-spacing:.6px; font-size:10px }
+ #trialTitle { font-size:22px }
+ #trialStats { grid-template-columns:repeat(2,1fr) }
+ #trialHud { left:auto; right:var(--right); transform:none; top:calc(var(--top) + 46px); gap:8px; padding-inline:9px }
+ #trialHud strong { font-size:19px }
+ #trialHud b { font-size:13px }
+ #trialRadar { top:calc(var(--top) + 106px); width:78px; height:78px }
+ #trialSplit { top:calc(var(--top) + 108px) }
+ .inTrial #fpsC { top:var(--top)!important; left:var(--left)!important; right:auto!important }
+}
+@media(min-width:541px) and (max-width:610px){.inTrial #telemetry{top:calc(var(--top) + 46px)}}
+@media(max-width:340px){:root{--button:33px}#trialTag{font-size:9px}}

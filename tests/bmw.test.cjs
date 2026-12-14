@@ -111,3 +111,17 @@ test('leather UVs follow the tilted rim without altering the grip geometry',()=>
   const a=g.attributes.uv.array,b=reference.attributes.uv.array;
   for(let i=0;i<a.length;i++)assert.ok(Math.abs(a[i]-b[i]-Math.round(a[i]-b[i]))<.00001);
 });
+
+test('inspection overrides the speed lens and recenters on the driving field of view',()=>{
+  const lens=BMW.inspection(),camera=new THREE.PerspectiveCamera(60,2,.1,150);
+  camera.position.set(0,2.4,6.2);
+  const pose={x:0,z:0,v:37};
+  lens.frame(camera,pose,1/60,66);
+  assert.equal(camera.fov,66);
+  pose.v=0;lens.drag(150,0,800,400);
+  for(let i=0;i<65;i++)lens.frame(camera,pose,1/60,60);
+  assert.ok(camera.fov<40);
+  pose.v=38;
+  for(let i=0;i<65;i++)lens.frame(camera,pose,1/60,67);
+  assert.ok(Math.abs(camera.fov-67)<.01);
+});

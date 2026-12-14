@@ -15,15 +15,15 @@ const BMW = (() => {
       if(active)angle=Math.atan2(Math.sin(angle),Math.cos(angle));
       active=false;
     }
-    function frame(camera,car,dt) {
+    function frame(camera,car,dt,drivingFov=60) {
       if(Math.abs(car.v)>.65)stop();
       mix+=((active?1:0)-mix)*(1-Math.exp(-dt*9));
       if(mix<.001&&!active){mix=angle=0;height=1.36;}
       const aspect=camera.aspect;
       // Fit the whole side of the X5 in portrait as well as landscape.
       const fov=2*Math.atan(Math.max(1.68,3.22/aspect)/6.96)*180/Math.PI;
-      const target=60+(fov-60)*mix;
-      if(Math.abs(camera.fov-target)>.01||(!mix&&camera.fov!==60)){
+      const target=drivingFov+(fov-drivingFov)*mix;
+      if(Math.abs(camera.fov-target)>.01||(!mix&&drivingFov===60&&camera.fov!==60)){
         camera.fov=target;
         camera.updateProjectionMatrix();
       }
