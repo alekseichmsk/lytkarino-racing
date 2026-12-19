@@ -280,25 +280,13 @@ const RacingGraphics = (() => {
             leafLight = vec4(-1.,0.,.5,0.);
             #ifdef USE_INSTANCING
               vec2 foot = instanceMatrix[3].xz;
-              float h = ${mat.userData.atlas ? 'uv.y' : 'position.y*.085'};
-              float side = ${mat.userData.atlas ?
-                '(uv.x-.5)*dot(normalize(cameraPosition.xz-foot+vec2(.0001)),vec2(.6,-.8))' :
-                'dot(mat3(instanceMatrix)*position.xyz,vec3(-.8,0.,-.6))*.095'};
+              float h = position.y*.085;
+              float side = dot(mat3(instanceMatrix)*position.xyz,vec3(-.8,0.,-.6))*.095;
               leafLight = vec4(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))),clamp(.5+side,0.,1.),
                 clamp(dot(normalize(-mvPosition.xyz),mat3(viewMatrix)*vec3(.69,-.48,.52)),0.,1.));
             #endif`);
         sh.fragmentShader = 'varying vec4 leafLight;\n' + sh.fragmentShader;
-        code = mat.userData.prebaked ? `
-          // The Cycles atlas already contains self-shadowing and translucency.
-          // Relight that detail using the street palette, not a flat quad normal.
-          float h=smoothstep(.04,.88,leafLight.x);
-          vec3 canopy=sqrt(max(diffuseColor.rgb,vec3(0.)));
-          vec3 variation=mix(vec3(.81,.98,1.14),vec3(1.18,1.05,.85),leafLight.y);
-          vec3 key=(vec3(.79,.81,.79)+.21*citySky)*cityFill+vec3(.01,.026,.056);
-          float sunlit=h*smoothstep(.15,.95,leafLight.z);
-          outgoingLight=canopy*variation*key*(vec3(.69,.78,.9)+h*vec3(.48,.41,.26)
-            +sunlit*vec3(.4,.25,.07))+h*cityFill*vec3(.016,.026,.021);
-        ` : `
+        code = `
           if(leafLight.x>=0.){
             float topLight = smoothstep(.08,.88,leafLight.x);
             vec3 tint = mix(vec3(.79,.98,1.0),vec3(1.11,1.02,.85),leafLight.y);
@@ -317,7 +305,9 @@ const RacingGraphics = (() => {
             float rim=smoothstep(.55,1.,leafLight.z)*smoothstep(.15,.83,crown);
             float back=smoothstep(.22,.96,leafLight.w);
             float leaf=clamp((diffuseColor.g-diffuseColor.r)*9.+.38,.0,1.);
-            vec3 moss=mix(vec3(.71,.81,.97),vec3(1.05,1.02,.91),smoothstep(.16,.71,crown));
+            vec3 moss=mix(vec3(.58,.78,.99),vec3(.97,1.02,1.01),smoothstep(.16,.71,crown));
+            float leafShade=dot(diffuseColor.rgb,vec3(.21,.62,.17));
+            outgoingLight=mix(outgoingLight,outgoingLight*vec3(.74,.97,1.11),leaf*(1.-smoothstep(.07,.24,leafShade)));
             outgoingLight*=mix(moss,vec3(1.17,1.07,.83),rim*.45);
             outgoingLight+=vec3(.33,.31,.095)*rim*leaf*cityFill*(.25+.75*back);
           }
@@ -352,6 +342,9 @@ const RacingGraphics = (() => {
           vec3 masonry=max(outgoingLight-totalEmissiveRadiance,vec3(.0));
           vec3 bounce=sqrt(masonry);
           vec3 colour=masonry*.66+bounce*.46;
+          float wallGrain=fract(sin(dot(floor(wallPoint*67.),vec3(.731,.929,.331)))*51.);
+          float proximity=1.-smoothstep(12.,38.,length(cameraPosition-wallPoint));
+          colour*=1.+(wallGrain-.5)*proximity*.115;
           colour*=mix(vec3(.61,.68,.79),vec3(1.,1.,1.),plinth);
           colour*=mix(vec3(1.),sunTone,cityFill)*(1.-shadow*.54);
           float sconce=area.g*streetLamps*(1.-smoothstep(1.,10.,abs(wallPoint.y-5.)));
@@ -788,7 +781,11 @@ const RacingGraphics = (() => {
             // Aggregate and sheen at grazing angles reuse existing height and noise samples.
             float angle=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);
             float grain=clamp((aRough-.71)*.39,-.065,.085);
-            outgoingLight*=vec3(.9,.94,1.02)*(.96+grain+.13*(an-.5));
+            float soilNoise=an*.67+rh.b*.33;
+            float bits=1.-smoothstep(5.,29.,length(streetCoord-cameraPosition.xz));
+            float gritFine=fract(sin(dot(floor(streetCoord*81.),vec2(.543,1.76)))*341.);
+            outgoingLight*=vec3(.94,.965,1.0)*(.97+grain+.19*(soilNoise-.5)+bits*(gritFine-.5)*.11);
+            outgoingLight+=bits*max(0.,gritFine-.93)*vec3(.15,.16,.17)*cityFill;
             outgoingLight+=citySky*cityFill*angle*angle*.082*(1.-mask.r*streetSun);
             // Project the view ray through the road onto two height slices.
             // World-space texture noise breaks highlights up across wet aggregate.

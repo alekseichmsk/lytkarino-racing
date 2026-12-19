@@ -130,7 +130,15 @@ const CityWindows = (() => {
           // Daylight on the actual panes, with variation along the facade.
           float pane=dot(rooms,vec3(1.));
           float daylight=1.-clamp(emissive.r,0.,1.);
-          vec3 glass=vec3(.105,.195,.29)*(.62+.38*fract(vUv.y));
+          vec3 glass=vec3(.083,.166,.25)*(.6+.4*fract(vUv.y));
+          // The glancing band moves with the eye across the same glazed
+          // panes used by the night mask, independent of the masonry.
+          vec3 eye=normalize(cameraPosition-wallPoint);
+          float angle=1.-abs(dot(normalize(cross(dFdx(wallPoint),dFdy(wallPoint))),eye));
+          float glint=smoothstep(.19,.91,angle);
+          float clouds=smoothstep(.06,.18,eye.y+.052*sin(eye.x*37.+eye.z*3.));
+          glass+=vec3(.072,.095,.135)*glint+vec3(.071,.077,.101)*clouds;
+          diffuseColor.rgb*=1.-min(1.,pane)*daylight*.32;
           float tile=dot(floor(vUv),vec2(1.,17.));
           float roomSeed=fract(tile*.618034);
           vec3 phase=fract(vec3(.12,.45,.79)+roomSeed*(roomSeed+7.1));
@@ -145,7 +153,7 @@ const CityWindows = (() => {
           totalEmissiveRadiance+=glass*pane*daylight;
         `);
       };
-      m.customProgramCacheKey=()=>'rooms-v3';
+      m.customProgramCacheKey=()=>'rooms-v4';
       lit.push(m);
     }
     for (const [name,m] of Object.entries(photo)) {

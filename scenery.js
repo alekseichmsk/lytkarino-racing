@@ -221,5 +221,97 @@ const RacingScenery = (() => {
       return dirty;
     };
   }
-  return {vegetation,addRoads,radii,width,shapeTree,grassMask,grassBatch,grassTracks};
+  // Packed Poly Haven clusters are pairs of triangles with four shared
+  // corners. Scale the cluster around its centre, keeping the plane intact.
+  // Capping individual corners here stretched the leaves across the trunk.
+  function crown(p,k){
+    if(p.length%12)return shapeTree(p);
+    const conifer=k==='spruce'||k==='pine';
+    const radius=radii[k]-.84;
+    for(let i=0;i<p.length;i+=12){
+      const x=(p[i]+p[i+3]+p[i+6]+p[i+9])*.25;
+      const y=(p[i+1]+p[i+4]+p[i+7]+p[i+10])*.25;
+      const z=(p[i+2]+p[i+5]+p[i+8]+p[i+11])*.25;
+      const r=Math.hypot(x,z);
+      const n=(Math.imul(i+115,2246822507)>>>0)/4294967296;
+      const scale=(conifer?.64:.52)+n*.24;
+      const lift=conifer?0:Math.min(.94,Math.max(0,4.7-y)*.34);
+      const spread=Math.min(1,(1.6+y*.71+y*y*.075)/Math.max(.001,r));
+      let max=0;
+      for(let j=i;j<i+12;j+=3){
+        p[j]=x*spread+(p[j]-x)*scale;
+        p[j+2]=z*spread+(p[j+2]-z)*scale;
+        p[j+1]=y+lift+(p[j+1]-y)*scale;
+        max=Math.max(max,Math.hypot(p[j],p[j+2]));
+      }
+      if(max>radius)for(let j=i;j<i+12;j+=3){
+        p[j]*=radius/max;p[j+2]*=radius/max;
+      }
+    }
+    return p;
+  }
+  // Facing the eye in world space avoids edge-on needles along the outer
+  // lanes. Use the same species tile for mirrors and the reflection camera.
+  function distantTrees(T,map,U,wind,gust){
+    const color=new T.Color(0xffffff);
+    const mat=new T.ShaderMaterial({
+      uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),citySky:U.citySky,cityFill:U.cityFill,
+        winter:U.winter,season:{value:color},canopy:{value:map},wind,gust},
+      fog:true,side:T.DoubleSide,
+      vertexShader:`
+        #include <fog_pars_vertex>
+        attribute vec4 aTile;
+        uniform float wind,gust;
+        varying vec2 coord;
+        varying vec3 light;
+        void main(){
+          vec3 foot=instanceMatrix[3].xyz;
+          vec2 offset=cameraPosition.xz-foot.xz;
+          vec2 facing=normalize(vec2(offset.y,-offset.x)+vec2(.0001));
+          float sx=length(instanceMatrix[0].xyz);
+          float sy=length(instanceMatrix[1].xyz);
+          float flip=step(0.,instanceMatrix[0].x);
+          float height=position.y;
+          float shift=(position.x*aTile.z+aTile.w*(1.-2.*flip))*sx;
+          vec3 point=foot;
+          point.xz+=facing*shift;
+          point.y+=height*aTile.z*sy;
+          point.x+=sin(wind*1.35+foot.x*.15+foot.z*.12)*min(.11,.007*aTile.z)*sx*height*height*gust;
+          vec4 mvPosition=viewMatrix*vec4(point,1.);
+          gl_Position=projectionMatrix*mvPosition;
+          coord=aTile.xy+mix(vec2(.003),vec2(.997),vec2(mix(uv.x,1.-uv.x,flip),uv.y))*vec2(.25,1./3.);
+          light=vec3(height,fract(dot(foot.xz,vec2(.315,.183))),.5+position.x*dot(facing,vec2(-.8,-.6)));
+          #include <fog_vertex>
+        }`,
+      fragmentShader:`
+        #include <fog_pars_fragment>
+        uniform sampler2D canopy;
+        uniform vec3 citySky,season;
+        uniform float winter,cityFill;
+        varying vec3 light;
+        varying vec2 coord;
+        void main(){
+          vec4 leaf=texture2D(canopy,coord);
+          if(leaf.a<.405)discard;
+          float top=smoothstep(.15,.83,light.x);
+          vec3 foliage=sqrt(leaf.rgb);
+          vec3 key=mix(vec3(.64,.84,.96),vec3(1.02,1.08,.87),top);
+          key*=mix(vec3(.68,.91,1.13),vec3(.99,1.,.94),light.y);
+          key+=vec3(.24,.18,.036)*light.z*top;
+          vec3 c=foliage*key*mix(vec3(1.),season,clamp(foliage.g*4.,0.,1.));
+          if(winter>.5){
+            float snow=smoothstep(.08,.38,foliage.g+.15*top-.07);
+            c=mix(c*vec3(.74,.82,.86),vec3(.57,.68,.77)+.25*light.z,snow*(winter>1.5?.6:.97));
+          }
+          c*=cityFill*(vec3(.73,.77,.81)+.23*citySky)+vec3(.014,.028,.05);
+          gl_FragColor=vec4(c,1.);
+          #include <tonemapping_fragment>
+          #include <encodings_fragment>
+          #include <fog_fragment>
+        }`
+    });
+    mat.color=color;
+    return mat;
+  }
+  return {crown,distantTrees,vegetation,addRoads,radii,width,shapeTree,grassMask,grassBatch,grassTracks};
 })();
