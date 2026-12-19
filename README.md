@@ -196,11 +196,19 @@
 
 ## Городской трафик
 
+| Такси и автобус в тестовой сцене | Городская парковка |
+| --- | --- |
+| ![Такси и автобус](shots/fleet-traffic.jpg) | ![Машины на стоянке](shots/fleet-parking.jpg) |
+
 Кнопка с ползунками открывает меню. Нажмите «Трафик», чтобы переключить плотность. На телефоне при обычной нагрузке рядом с игроком ездит до 5 машин в режиме «Мало», до 9 в режиме «Обычно» и до 13 в режиме «Много». «Выкл» убирает движущиеся машины. Выбор сохраняется на устройстве.
 
 Легковые машины и автобусы тормозят перед одной стоп-линией с учётом длины передней части машины. Если на жёлтый уже не хватает места для плавной остановки, водитель завершает проезд перекрёстка. Перед сменой направления движения ненадолго загорается красный для всех, затем красный с жёлтым для тех, кому скоро ехать.
 
-Водители держатся правой полосы, учитывают односторонние улицы и дистанцию. При падении частоты кадров игра в первую очередь убирает дальние машины. Транспорт использует четыре модели с парковок. Каждая камера отбирает для отрисовки только попадающие в кадр машины, сохраняя физику за пределами обзора.
+Водители держатся правой полосы, учитывают односторонние улицы и дистанцию. При падении частоты кадров игра в первую очередь убирает дальние машины. Каждая камера отбирает для отрисовки только попадающие в кадр машины, сохраняя физику за пределами обзора.
+
+В потоке встречаются седан, компактный хетчбэк, внедорожник, два спорткара, такси, микроавтобус, городской автобус и патруль ДПС. На стоянках шесть новых легковых моделей соседствуют с «Жигулями». Патруль появляется во время погонь. Машина игрока остаётся прежней.
+
+Игра загружает [общий файл моделей](models/fleet.glb) один раз. Припаркованные и движущиеся машины одной модели отрисовываются вместе. Колёса вращаются по пройденному пути, фары и стоп-сигналы загораются на самой модели. Если файл недоступен, игра использует прежний транспорт.
 
 ## Дороги и дворы
 
@@ -246,6 +254,7 @@
 
 ## Credits (assets)
 
+- [LowPoly Cars](https://quaternius.itch.io/lowpoly-cars) и Public Transport от Quaternius, [Car Kit](https://kenney-assets.itch.io/car-kit) от Kenney. Лицензия CC0 1.0. [Источники и сборка](models/fleet.txt).
 - [Zhiguli Soviet Cars](https://sketchfab.com/3d-models/zhiguli-soviet-cars-7c3f4bee5d37401d853d2206dc7859fc) by [spacelynxcanfly](https://sketchfab.com/spacelynxcanfly), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shared by moving traffic and parked cars. The patrol variant adds a light bar and a procedural livery. [Conversion notes and attribution](models/zhiguli_LICENSE.txt).
 
 - BMW X5 — [2024 Bmw X5 xDrive40i](https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f) by [Ddiaz Design](https://sketchfab.com/ddiaz-design), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Model adaptations include panel normals, paint, cabin finishes, lights, fictional plates and wheel animation. The adapted model and its depictions above share that licence. [Original attribution](models/x5_LICENSE.txt).

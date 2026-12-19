@@ -1108,6 +1108,7 @@ PT("pre-landmarks");{const LMs=window.LM||[];const white=new THREE.MeshLambertMa
 // ---------- credits screen ----------
 {const d=document.createElement('div');d.id='credits';d.style.cssText='display:none;position:fixed;inset:6% 8%;background:rgba(10,14,20,.88);color:#dde;font:13px/1.45 Arial,sans-serif;padding:14px 18px;border-radius:10px;overflow:auto;z-index:50;backdrop-filter:blur(4px)';
  d.innerHTML='<b style="font-size:16px">Лыткарино Racing — источники и авторы</b> <span id="crx" style="float:right;cursor:pointer;font-size:18px">✕</span><ul style="padding-left:18px">'+
+ '<li><b>Городской транспорт</b> — Quaternius (LowPoly Cars и Public Transport), Kenney (Car Kit), CC0. <a href="models/fleet.txt" target="_blank" rel="noopener">Источники</a></li>'+
  '<li><b>«Жигули» в потоке и на парковках</b>: модель «Zhiguli Soviet Cars» © spacelynxcanfly (sketchfab.com/3d-models/zhiguli-soviet-cars-7c3f4bee5d37401d853d2206dc7859fc), лицензия CC BY 4.0 (creativecommons.org/licenses/by/4.0); оптимизирована (сжатие геометрии, текстуры 1024 px WebP).</li>'+
  '<li><b>Деревья и кусты</b>: сгенерированы библиотекой ez-tree © 2024 Daniel Greenheck, лицензия MIT (github.com/dgreenheck/ez-tree), включая текстуры коры и листьев из пакета; трава — собственный шейдер.</li>'+
  '<li><b>Карта, здания, дороги, вода, магазины, достопримечательности</b>: © участники OpenStreetMap, лицензия ODbL (openstreetmap.org/copyright).</li>'+
@@ -1178,12 +1179,26 @@ lineMesh(barriers.wl,new THREE.MeshLambertMaterial({map:wallT}),2.1,.22,4);
  if(AP.length){const g=null;const mat=street.surface(new THREE.MeshLambertMaterial({color:0x44474c}));S.add(new THREE.Mesh(mergeG(AP),mat));}
  if(MK.length){const im=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,.06,0),new THREE.MeshBasicMaterial({color:0xe8e8e0}),MK.length);MK.forEach((m,i)=>{const L=5;Qt.setFromAxisAngle(Y,Math.atan2(-(m[3]-m[1]),m[2]-m[0]));M4.compose(V.set((m[0]+m[2])/2,0,(m[1]+m[3])/2),Qt,Sc.set(L,1,.12));im.setMatrixAt(i,M4);});S.add(im);}
  PT("parking "+F.pk.length+" lots, "+PCAR.L.length+" parked cars");}
-// Zhiguli model (CC BY 4.0 spacelynxcanfly) -> per-250 m chunk InstancedMeshes, 4 colour variants; culled with street furniture
-if(THREE.GLTFLoader){const ld=new THREE.GLTFLoader();if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);ld.load('models/zhiguli.glb',gl=>{const V=[];gl.scene.updateMatrixWorld(true);gl.scene.traverse(o=>{if(o.isMesh){const g=new THREE.BufferGeometry();Object.entries(o.geometry.attributes).forEach(([n,at])=>{const k=at.itemSize,f=new Float32Array(at.count*k),G=['getX','getY','getZ','getW'];for(let i=0;i<at.count;i++)for(let c=0;c<k;c++)f[i*k+c]=at[G[c]](i);g.setAttribute(n,new THREE.BufferAttribute(f,k));});g.setIndex(o.geometry.index);g.applyMatrix4(o.matrixWorld);g.computeBoundingBox();const bb=g.boundingBox,c=bb.getCenter(new THREE.Vector3());g.translate(-c.x,-bb.min.y,-c.z);g.computeBoundingBox();
+// Keep the original fleet as a fallback if the optional pack cannot decode.
+if(THREE.GLTFLoader){
+ const ld=new THREE.GLTFLoader();
+ if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);
+ const extra=ld.loadAsync('models/fleet.glb').then(gl=>CityFleet.unpack(THREE,gl.scene))
+  .catch(error=>{console.warn('Fleet unavailable',error);return null});
+ ld.load('models/zhiguli.glb',async gl=>{const V=[];gl.scene.updateMatrixWorld(true);gl.scene.traverse(o=>{if(o.isMesh){const g=new THREE.BufferGeometry();Object.entries(o.geometry.attributes).forEach(([n,at])=>{const k=at.itemSize,f=new Float32Array(at.count*k),G=['getX','getY','getZ','getW'];for(let i=0;i<at.count;i++)for(let c=0;c<k;c++)f[i*k+c]=at[G[c]](i);g.setAttribute(n,new THREE.BufferAttribute(f,k));});g.setIndex(o.geometry.index);g.applyMatrix4(o.matrixWorld);g.computeBoundingBox();const bb=g.boundingBox,c=bb.getCenter(new THREE.Vector3());g.translate(-c.x,-bb.min.y,-c.z);g.computeBoundingBox();
   const sz=bb.getSize(new THREE.Vector3());if(sz.x>sz.z)g.rotateY(Math.PI/2);const m=o.material;if(mobile||GSET.preset=='low'){m.normalMap=null;}m.envMapIntensity=.6;V.push([o.name,g,m]);}});
   const ord=['blue','gray','green','red'];V.sort((a,b)=>ord.findIndex(k=>a[0].includes(k))-ord.findIndex(k=>b[0].includes(k)));
-  if(V.length){CityTraffic.display(S,traffic,V,()=>tod!==0||WX.w!==0,()=>tod===2?1:tod===1?.6:.24,()=>CityWeather.rain(WX.w));trafficReady=true;}
-  const by={};PCAR.L.forEach((c,i)=>{const k=Math.floor(c[0]/250)+','+Math.floor(c[1]/250)+','+(c[3]%V.length);(by[k]=by[k]||[]).push(i);});const M=new THREE.Matrix4();
+  const geometry=await extra;
+  if(V.length){
+   const kit=geometry?{geometry,parking:PCAR.L,mobile,budget:()=>DRS.level}:null;
+   CityTraffic.display(S,traffic,V,()=>tod!==0||WX.w!==0,()=>tod===2?1:tod===1?.6:.24,()=>CityWeather.rain(WX.w),kit);
+   trafficReady=true;
+  }
+  const by={};PCAR.L.forEach((c,i)=>{
+   if(c.gone||geometry&&CityFleet.parked(c).kind>=0)return;
+   const k=Math.floor(c[0]/250)+','+Math.floor(c[1]/250)+','+(c[3]%V.length);
+   (by[k]||(by[k]=[])).push(i);
+  });const M=new THREE.Matrix4();
   Object.entries(by).forEach(([k,ix])=>{const v=V[+k.split(',')[2]];const im=new THREE.InstancedMesh(v[1],v[2],ix.length);let cx=0,cz=0;ix.forEach((i,j)=>{const c=PCAR.L[i];M.makeRotationY(c[2]);M.setPosition(c[0],.02,c[1]);im.setMatrixAt(j,M);cx+=c[0];cz+=c[1];c[7]=[im,j];});
    im.castShadow=!mobile&&GSET.shadow>0;im.receiveShadow=true;im.userData.c=[cx/ix.length,cz/ix.length];im.userData.noSplit=1;im.userData.cd=(mobile?120:180)*GSET.dist;im.userData.cd0=(mobile?120:180);im.visible=Math.hypot(im.userData.c[0]-st.x,im.userData.c[1]-st.z)<(mobile?170:240);S.add(im);FURNCH.push(im);PCAR.ch.push(im);});
   if(PCAR.cl)PCAR.clear(...PCAR.cl);console.log('ZHIGULI chunks',PCAR.ch.length);},undefined,e=>console.log('zhiguli load fail',e));}

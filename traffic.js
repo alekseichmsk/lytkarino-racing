@@ -294,6 +294,7 @@ const CityTraffic=(()=>{
           a.target=a.v=0;a.braking=true;
           pose(a);
         }
+        a.travel=(a.travel||0)+a.v*dt;
         a.wait=a.v<.2?a.wait+dt:0;
       }
       stats.active=cars.length;
@@ -325,7 +326,7 @@ const CityTraffic=(()=>{
 
   // Reuse the four 1k-triangle meshes already decoded for the car parks.
   // Patrols share the existing lamp, reflection, and shadow buffers.
-  function display(scene,sim,variants,lighting,lightPower=()=>1,rain=()=>0){
+  function display(scene,sim,variants,lighting,lightPower=()=>1,rain=()=>0,kit=null){
     const T=THREE;
     function pool(g,m,n){
       const o=new T.InstancedMesh(g,m,n);
@@ -388,7 +389,7 @@ const CityTraffic=(()=>{
       new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),4);
     flares.renderOrder=5;
     const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
-      new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32);
+      new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32+(kit?kit.parking.length:0));
     // Project headlight pools and brake light spill in one extra draw at
     // night. These ground decals stay out of the planar reflection view.
     const spill=pool(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
@@ -418,6 +419,8 @@ const CityTraffic=(()=>{
     spill.layers.set(0);shadow.layers.set(0);
     spill.renderOrder=3;
     const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
+    const fleet=kit&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile);
+    if(fleet)all.push(...fleet.meshes);
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...args){
@@ -425,24 +428,34 @@ const CityTraffic=(()=>{
       for(const o of all)o.count=0;
       const tickLight=((sim.filmTime??sim.clock??0)*1000)%740<370,night=lighting(),power=lightPower(),wet=rain()*.5;
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      sim.stats.parkedFleet=fleet?fleet.park(camera,frustum,kit.budget(),shadow):0;
       for(const a of sim.playback||sim.cars){
+        sphere.radius=a.bus===1?3.7:a.bus?3.1:2.6;
         sphere.center.set(a.x,.8,a.z);
         if(!frustum.intersectsSphere(sphere))continue;
         const idx=a.badge?1:a.id%variants.length,body=a.badge?patrol:a.bus?buses:bodies[idx];
         m.makeRotationY(a.h).setPosition(a.x,.073,a.z);
-        if(a.bus===2)m.scale(scale.set(.89,.89,.8));
-        body.setMatrixAt(body.count++,m);
-        if(a.badge)bars.setMatrixAt(bars.count++,m);
+        const kind=fleet?CityFleet.model(a):-1;
+        const flash=(sim.filmTime??sim.clock??0)*3.2;
+        const side=(Math.floor(flash)&1)?1:-1;
+        if(kind>=0){
+          const stop=a.braking?1:0;
+          fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop);
+        }else{
+          if(a.bus===2)m.scale(scale.set(.89,.89,.8));
+          body.setMatrixAt(body.count++,m);
+          if(a.badge)bars.setMatrixAt(bars.count++,m);
+        }
+        if(a.bus)m.scale(scale.set(1.11,1,a.bus===1?1.44:1.18));
         m.setPosition(a.x,.082,a.z);
         shadow.setMatrixAt(shadow.count++,m);
         if(a.police){
-          const flash=(sim.filmTime??sim.clock??0)*3.2;
-          const side=(Math.floor(flash)&1)?1:-1;
-          const x=a.x+side*.37*a.cos,z=a.z-side*.37*a.sin;
+          const shift=kind===6?-.46:0;
+          const x=a.x+side*.32*a.cos+shift*a.sin,z=a.z-side*.32*a.sin+shift*a.cos;
           const pulse=flash%1<.37||flash%1>.51&&flash%1<.81?1:.34;
           col.setHex(side>0?0x2a70ff:0xff2619).multiplyScalar(pulse);
           const face=camera.matrixWorld.elements;
-          m.copy(camera.matrixWorld).scale(scale.set(1.95,1.28,1)).setPosition(x+.2*face[8],roof+.24+.2*face[9],z+.2*face[10]);
+          m.copy(camera.matrixWorld).scale(scale.set(1.95,1.28,1)).setPosition(x+.2*face[8],(kind===6?1.47:roof+.24)+.2*face[9],z+.2*face[10]);
           flares.setColorAt(flares.count,col);
           flares.setMatrixAt(flares.count++,m);
           if(camera.layers.isEnabled(0)){
@@ -468,6 +481,8 @@ const CityTraffic=(()=>{
             spill.setMatrixAt(spill.count++,m);
           }
           const len=front?2.08:-2.09;
+          // The imported models illuminate their original lamp faces.
+          if(kind>=0)continue;
           const z=a.bus?(front?1:-1)*(a.bus===1?3.23:2.59):idx===0?len*1.025:len;
           m.makeRotationY(a.h).scale(scale.set(front?.27:.3,front?.12:.14,1));
           col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));
@@ -485,10 +500,11 @@ const CityTraffic=(()=>{
         if(!o.count)continue;
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
+      fleet?.upload();
       if(flares.count)flares.instanceColor.needsUpdate=true;
       if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
       if(spill.count)spill.instanceColor.needsUpdate=true;
-      sim.stats.visible=shadow.count;
+      sim.stats.visible=shadow.count-sim.stats.parkedFleet;
     };
   }
   return {network,create,display,contact,phase,approach};

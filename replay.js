@@ -87,7 +87,7 @@ const CrashReplay=(()=>{
         shadow:pose(shadow),shards,health:street.lampHealth.value.clone(),
         beamStrength:street.beamStrength.value,lamps:XM.L?.lamps.value.clone(),turn:XM.L?.turn.value.clone(),
         soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
-        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking})=>({x,z,h,id,bus,badge,police,indicator,braking})),
+        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking,travel})=>({x,z,h,id,bus,badge,police,indicator,braking,travel})),
         sparks:sparks.visible?sparks.geometry.attributes.position.array.slice(0,sparks.geometry.drawRange.count*3):null,
         cracks:Array.from(damage.cracked.keys()),bay:damage.removed.has('hood')};
       return frame;
@@ -217,7 +217,7 @@ const CrashReplay=(()=>{
       traffic.playback=a.cars.map(o=>{
         const next=b.cars.find(c=>c.id===o.id)||o;
         const h=o.h+k*Math.atan2(Math.sin(next.h-o.h),Math.cos(next.h-o.h));
-        return {...o,x:mix(o.x,next.x,k),z:mix(o.z,next.z,k),h,sin:Math.sin(h),cos:Math.cos(h)};
+        return {...o,travel:mix(o.travel||0,next.travel||0,k),x:mix(o.x,next.x,k),z:mix(o.z,next.z,k),h,sin:Math.sin(h),cos:Math.cos(h)};
       });
       traffic.filmTime=mix(a.signals,b.signals,k);lights(traffic.filmTime);
       const h=mix(a.heading,b.heading,k);

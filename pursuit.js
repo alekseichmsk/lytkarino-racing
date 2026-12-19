@@ -185,6 +185,7 @@ const Pursuit=(()=>{
     c.fillText('ПОЛИЦИЯ',256,68,470);
     const word=new T.CanvasTexture(sheet);
     const paint=new T.MeshLambertMaterial({map:base.map,side:base.side});
+    paint.userData.patrolWord=word;
     paint.onBeforeCompile=shader=>{
       shader.uniforms.patrolWord={value:word};
       shader.vertexShader='varying vec3 patrolLocal;\n'+shader.vertexShader.replace(

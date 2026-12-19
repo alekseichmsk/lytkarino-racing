@@ -1,0 +1,29 @@
+Lytkarino Racing — fleet.glb
+
+The following three asset packs were downloaded from itch.io. All source
+models are dedicated to the public domain under CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Quaternius — LowPoly Cars
+https://quaternius.itch.io/lowpoly-cars
+Realistic Car Pack - Nov 2018.zip, OBJ folder
+NormalCar1, NormalCar2, SUV, SportsCar, SportsCar2, Taxi and Cop
+
+Kenney — Car Kit 2.0
+https://kenney-assets.itch.io/car-kit
+kenney_car-kit.zip, Models/OBJ format/van.obj
+
+Quaternius — Public Transport Pack
+https://quaternius.com/packs/publictransport.html
+Distributed on itch.io by Eclair Assets
+https://eclair-assets.itch.io/public-transport-glb-pack-12-free-cc0-3d-models
+quaternius_public_transport_glb_cc0_v1.zip, source_reference/Bus.obj
+
+To rebuild from the repository root, copy the nine listed OBJ files
+to one directory, install meshoptimizer 0.18.1 for Node.js, then run
+node tools_fleet.mjs /path/to/that/directory
+
+Adaptations include alignment and scaling to the traffic simulation, wheel
+and material identifiers, indexed geometry and meshopt compression.
+The game assigns paint, glass, wheel animation, plates, patrol markings
+and lights in fleet.js. The GLB is a geometry resource for that renderer.
