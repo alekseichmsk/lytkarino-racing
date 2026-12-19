@@ -2598,7 +2598,7 @@ let rcHL=null,rcHN=-1;function rcHideList(){let n=0;cab.traverse(()=>n++);if(rcH
 setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0';},9000);
 {const ui=document.getElementById('ui');const b=document.createElement('b');b.id='bCam';b.innerHTML=ICO('cam');b.title='Вид (V) · На стоянке проведите по экрану для осмотра BMW';ui.insertBefore(b,document.getElementById('fs'));const f=e=>{e&&e.preventDefault();setChase(!chase);};b.onclick=f;b.addEventListener('touchstart',f,{passive:false});addEventListener('keydown',e=>{if(e.code=='KeyV'&&!e.repeat&&!(window.__PLY&&__PLY.foot))setChase(!chase);});if(Q.includes('chase'))setChase(true);}
 // ---------- weather: rain / heavy rain, wet road, windshield droplets, wipers (BMW stalk modes incl. auto rain sensor) ----------
-const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,ph:0,a:0,aPrev:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0,sndT:0};
+const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,a:0,from:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0};
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
 const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U);
@@ -2609,7 +2609,11 @@ window.__WX=WX;
  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uC:{value:new THREE.Vector3()},uT:{value:0},uB:{value:new THREE.Vector3(36,22,36)},uL:{value:.55},uA:{value:.32},uCar:{value:new THREE.Matrix4()},uW:{value:new THREE.Vector2(.6,.2)}},
   vertexShader:`attribute float e;uniform vec3 uC,uB;uniform float uT,uL;uniform mat4 uCar;uniform vec2 uW;varying float vA,vE;void main(){vec3 p=position*uB;float sp=8.5+position.x*2.5;p.y=mod(p.y-uT*sp,uB.y);
    vec3 w=vec3(uC.x+mod(p.x-uC.x+uB.x*.5,uB.x)-uB.x*.5,uC.y+p.y-uB.y*.45,uC.z+mod(p.z-uC.z+uB.z*.5,uB.z)-uB.z*.5);
-   float k=1.0-e;w.y+=uL*k;w.xz+=uW*k;vE=e;
+   // Vary exposure by streak and shorten near-camera streaks so they
+   // do not read as fixed vertical scratches across the windshield.
+   float span=mix(.26,.86,fract(position.y*73.1+position.z*19.7));
+   float k=(1.0-e)*span*mix(.5,1.,smoothstep(1.,8.,length(w-uC)));
+   w.y+=uL*k;w.xz+=uW*k;vE=e;
    vec3 l=(uCar*vec4(w,1.0)).xyz;vA=(abs(l.x)<1.15&&l.y<1.85&&abs(l.z)<2.55)?0.0:1.0;float d=length(w-uC);vA*=(1.-smoothstep(6.0,34.0,d))*smoothstep(.4,2.0,d);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0);}`,
   fragmentShader:`uniform float uA;varying float vA,vE;void main(){float a=uA*vA*vE*vE;if(a<.004)discard;gl_FragColor=vec4(.72,.77,.84,a);}`});
  const L=new THREE.LineSegments(g,m);L.frustumCulled=false;L.renderOrder=5;L.visible=false;S.add(L);WX.L=L;WX.N=N;}
@@ -2725,13 +2729,10 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  const Wm=u1-u0,Hm=v1-v0,pos=[],uv=[];tri.forEach(q=>{const r=q.clone().addScaledVector(Nn,-.006);pos.push(r.x,r.y,r.z);uv.push((q.dot(h)-u0)/Wm,(q.dot(v)-v0)/Hm);});
  WX.glass=Windshield.create(THREE,pos,uv,Wm,Hm,mobile);
  WX.ws=WX.glass.mesh;cab.add(WX.ws);
- // blades (on the outer glass surface, children of car so visible in chase view too); tandem, LHD: pivots at the bottom, rest pointing to the passenger side
- const bm=new THREE.MeshLambertMaterial({color:/wipdbg/.test(Q)?0xff0000:0x18181a}),base=new THREE.Matrix4().makeBasis(h,v,Nn);
- [[.2,.62],[.6,.56]].forEach(([pu,len])=>{const piv=new THREE.Group();const P=new THREE.Vector3().addScaledVector(h,u0+pu*Wm).addScaledVector(v,v0+.03*Hm);// point on plane; move onto glass along Nn
-  const ctr=tri.reduce((s,q)=>s.add(q),new THREE.Vector3()).divideScalar(tri.length);const d=ctr.clone().sub(P).dot(Nn);P.addScaledVector(Nn,d+.012);
-  piv.position.copy(P);piv.quaternion.setFromRotationMatrix(base);const arm=new THREE.Group();piv.add(arm);
-  const bl=new THREE.Mesh(new THREE.BoxGeometry(len,.024,.014),bm);bl.position.x=len/2;arm.add(bl);const ar=new THREE.Mesh(new THREE.BoxGeometry(len*.92,.008,.02),bm);ar.position.set(len*.46,0,.012);arm.add(ar);
-  (WX.bg||(WX.bg=(()=>{const q=new THREE.Group();q.position.copy(cab.position);q.quaternion.copy(cab.quaternion);cab.parent.add(q);return q;})())).add(piv);WX.blades.push({piv,arm,pu,len});});
+ WX.linkage=Windshield.linkage(THREE,pos,uv,Wm,Hm,Nn,/wipdbg/.test(Q));
+ WX.blades=WX.linkage.blades;
+ WX.bg=WX.linkage.mesh;WX.bg.position.copy(cab.position);WX.bg.quaternion.copy(cab.quaternion);
+ cab.parent.add(WX.bg);
  weatherApply();return true;}
 function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc=0;WX.t+=dt;const snowing=WX.w===3,w=CityWeather.rain(WX.w),L=WX.L;
  snowbanks.tick(WX.w,st);
@@ -2740,21 +2741,12 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  street.U.waterMix.value=0; // other cameras have their own viewing angles
  if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set(Math.sin(st.h)*st.v*.045+.08,Math.cos(st.h)*st.v*.045);}
  if(!WX.ws&&XM.cabOk&&!WX.tried){WX.tried=1;try{buildWS();}catch(e){console.warn('ws',e);}}
- // wiper motion: cycle 0..1 => angle 0..sweep..0
- const SW=1.95,kmh=Handling.groundSpeed(st)*3.6;let run=false,per=1.3;const m=WX.wm;
- if(m==2)run=true;else if(m==3){run=true;per=.85;}else if(m==1){WX.intT+=dt;if(WX.intT>4.5){WX.intT=0;WX.cyc=Math.max(WX.cyc,.001);}}
- else if(m==4&&(w>0||snowing)){const thr=w==2?18:40-Math.min(20,kmh*.2);if(WX.drops>thr&&WX.cyc==0)WX.cyc=.001;if(w==2&&kmh>60)run=true;per=w==2?.9:1.3;}
- if(!st.on&&!run)run=false;
- if(run&&WX.cyc==0)WX.cyc=.001;
- if(WX.cyc>0){WX.cyc+=Math.min(dt,.1)/per;if(WX.cyc>=1){WX.cyc=run?(WX.cyc%1)+.001:0;if(AU&&WX.cyc==0)AU.burst(160,2,.08,.12);}}
- const ph=WX.cyc;const a=ph<=0?0:SW*Math.sin(Math.PI*ph);const aPrev=WX.a;WX.a=a;WX.blades.forEach(b=>b.arm.rotation.z=a);
- if(AU&&Math.abs(a-aPrev)>1e-3&&WX.sndT<=0){AU.burst(420,1.2,per*.45,.05);WX.sndT=per*.5;}WX.sndT-=dt;
- // Rain sensor follows precipitation even when the player uses chase view
- // or has switched off the glass effect. A sweep clears the sensor.
- const moving=Math.abs(a-aPrev)>.0001;
- const rate=snowing?13:w===2?47:w===1?19:0;
- WX.drops=moving?0:Math.min(150,WX.drops+rate*(1+Math.min(kmh,120)/95)*dt);
- if(WX.glass)WX.glass.tick(dt,WX.w,kmh,!chase&&!!GSET.drop,R.domElement.height,WX.blades,aPrev,a);
+ const kmh=Handling.groundSpeed(st)*3.6;
+ Windshield.motor(WX,dt,w,snowing,kmh);
+ WX.linkage?.update(WX.a);
+ if(AU&&WX.from>0&&!WX.a)AU.burst(160,2,.08,.095);
+ if(AU&&((WX.a>0&&!WX.from)||WX.peak))AU.burst(WX.peak?350:420,1.2,WX.period*.43,.042);
+ WX.glass?.tick(dt,WX.w,kmh,!chase&&!!GSET.drop,R.domElement.height,WX.blades,WX.from,WX.a,WX.peak);
  // rain sound on roof/glass (synth noise; louder in cabin, heavy = denser)
  if(AU){if(!WX.snd){const ac=AU.ac,nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){const wv=Math.random()*2-1;l=l*.6+wv*.4;d[i]=l+(Math.random()<.0009?(Math.random()*2-1)*3:0);}
   const s=ac.createBufferSource();s.buffer=nb;s.loop=true;const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=400;const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=5000;const gg=ac.createGain();gg.gain.value=0;s.connect(hp);hp.connect(lp);lp.connect(gg);gg.connect(ac.destination);s.start();WX.snd={gg,lp};}

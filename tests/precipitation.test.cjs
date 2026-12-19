@@ -49,6 +49,94 @@ test('rain and wet snow have distinct bounded particles and reset on switching c
   tick(2);tick(0);assert.equal(g.drawRange.count,0);
 });
 
+test('wiper motor eases, reverses and parks after the switch is turned off',()=>{
+  const s={wm:2,intT:0,cyc:0,a:0,drops:0};
+  const tick=()=>glass.motor(s,1/60,0,false,0);
+  tick();const first=s.a;assert.ok(first>0&&first<.01);
+  for(let i=0;i<17;i++)tick();
+  s.wm=0;tick();
+  assert.ok(s.a-s.from>10*first);
+  let peaks=0;
+  for(let i=0;i<80;i++){tick();if(s.peak)peaks++}
+  assert.equal(peaks,1);assert.equal(s.a,0);assert.equal(s.cyc,0);
+  s.wm=1;
+  for(let i=0;i<269;i++)tick();
+  assert.equal(s.cyc,0);tick();tick();assert.ok(s.cyc>0);
+});
+
+test('auto mode stays parked when dry and responds to precipitation and speed',()=>{
+  const delay=(rain,snow,kmh)=>{
+    const s={wm:4,intT:0,cyc:0,a:0,drops:0};
+    for(let i=1;i<=240;i++){
+      glass.motor(s,1/60,rain,snow,kmh);
+      if(s.cyc)return i;
+    }
+    return Infinity;
+  };
+  assert.equal(delay(0,false,120),Infinity);
+  assert.ok(delay(0,true,0)<Infinity);
+  assert.ok(delay(2,false,0)<delay(1,false,0));
+  assert.ok(delay(1,false,100)<delay(1,false,0));
+  assert.equal(delay(2,false,80),1);
+});
+
+test('the two flex blades share one mesh and sweep just the working rubber',()=>{
+  const link=glass.linkage(THREE,pos,uv,2,1,new THREE.Vector3(0,0,1));
+  assert.equal(link.blades.length,2);
+  const p=link.mesh.geometry.attributes.position,rest=p.array.slice();
+  for(const a of [.4,1.3,1.95]){
+    link.update(a);
+    for(let j=0;j<p.count;j++){
+      assert.ok(p.getX(j)>0&&p.getX(j)<2);
+      assert.ok(p.getZ(j)>p.getY(j));
+    }
+    for(const b of link.blades){
+      const on=r=>({u:b.pu+r*b.c/2,v:b.pv+r*b.s});
+      assert.ok(glass.swept(on(b.len-.01),[b],2,1,a-.02,a));
+      assert.ok(!glass.swept(on(b.inner/2),[b],2,1,a-.02,a));
+    }
+  }
+  assert.notDeepEqual(p.array,rest);
+  link.update(0);assert.deepEqual(p.array,rest);
+});
+
+test('rivulets reverse their direction with airflow and snow never makes water trails',()=>{
+  const math=Object.create(Math);
+  let state=42;
+  math.random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+  const sim=load('windshield','Windshield',{Math:math});
+  for(const [w,speed,sign] of [[2,0,-1],[2,120,1],[3,80,0]]){
+    const sheet=sim.create(THREE,pos,uv,2,1,true);
+    for(let i=0;i<24;i++)sheet.tick(1/30,w,speed,true,720,[],0,0);
+    const g=sheet.mesh.geometry,{bead,origin,position}=g.attributes;
+    let trails=0;
+    for(let j=0;j<g.drawRange.count;j++){
+      if(bead.getY(j)<.02)continue;
+      trails++;
+      assert.equal(Math.sign(position.getY(j)-origin.getY(j)),sign);
+    }
+    assert.equal(trails>0,!!sign);
+  }
+});
+
+test('overlapping beads coalesce and the blade pushes the resulting bead to its outer edge',()=>{
+  const math=Object.create(Math);
+  math.random=()=>.75;
+  const sim=load('windshield','Windshield',{Math:math});
+  const sheet=sim.create(THREE,pos,uv,2,1,true);
+  const g=sheet.mesh.geometry,{bead,position}=g.attributes;
+  const b={pu:.6,pv:.4,len:.585,inner:.08,rest:0,limit:1.75};
+  sheet.tick(.08,1,0,true,720,[b],0,0);
+  assert.equal(g.drawRange.count,1);assert.ok(bead.getX(0)>.008);
+  const angle=()=>Math.atan2(position.getY(0)-b.pv,position.getX(0)-2*b.pu);
+  sheet.tick(.001,1,0,true,720,[b],0,1.3);
+  assert.ok(angle()>b.limit*1.3/1.95);
+  sheet.tick(.001,1,0,true,720,[b],1.3,1.92,true);
+  assert.ok(angle()>b.limit);
+  sheet.tick(.0005,1,0,true,720,[b],1.92,1.5);
+  assert.equal(g.drawRange.count,1);assert.ok(angle()>b.limit);
+});
+
 test('snowbanks update in place, leave cross streets clear and disappear on thaw',()=>{
   const city={r:[{w:8,p:[[-95,0],[95,0]]},{w:7,p:[[0,-70],[0,70]]}]};
   const index=road.index(city.r);
