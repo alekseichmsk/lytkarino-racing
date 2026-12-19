@@ -27,11 +27,11 @@ const CityOptics=(()=>{
     function update(source,weather,time,enabled,level,ultra){
       U.waterMix.value=0;
       if(!weather||!enabled||!source.isPerspectiveCamera||level>=3){
-        if(target&&(!weather||!enabled)){target.dispose();target=null;U.waterImage.value=null}
+        if(target&&(!weather||!enabled||level>=3)){target.dispose();target=null;U.waterImage.value=null}
         previous=null;return;
       }
       // Reduce fill and mip generation before falling back to the probe.
-      const limit=mobile?(level===0?416:level===1?336:256):ultra?1024:704;
+      const limit=mobile?(level===0?416:level===1?336:256):ultra?1024:[704,576,416][level];
       const w=Math.max(1,Math.round(limit*Math.min(1,source.aspect)));
       const h=Math.max(1,Math.round(limit/Math.max(1,source.aspect)));
       if(!target){
@@ -41,7 +41,7 @@ const CityOptics=(()=>{
       if(w!==target.width||h!==target.height){target.setSize(w,h);previous=null;}
       source.getWorldDirection(forward);
       const key=time*10+weather;
-      const cadence=mobile?4+level:ultra?1:2;
+      const cadence=mobile?4+level:ultra?1:2+level;
       if(source!==previous||key!==stamp||++frames>=cadence||
         direction.dot(forward)<.998||last.distanceToSquared(source.getWorldPosition(camera.position))>(mobile?2.25+level*2:2.25)){
         reflectCamera(source,camera);

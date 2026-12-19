@@ -3,7 +3,7 @@
 const RacingView=(()=>{
   'use strict';
   function range(mobile,quality,level,weather){
-    const budget=mobile?[1,.95,.88,.8,.73,.66][level]:1;
+    const budget=mobile?[1,.95,.88,.8,.73,.66][level]:[1,.98,.92,.82,.72,.60][level];
     const radius=(mobile?235:340)*Math.max(.6,quality)*budget;
     return Math.round(Math.max(108,radius*[1,.79,.60,.59,.83][weather]));
   }

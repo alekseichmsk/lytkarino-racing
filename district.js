@@ -465,9 +465,9 @@ const District=(()=>{
     const lookup=index(buildings,walks,lamps,world.banks),candidates=[];
     const U={...light,clock:wind,wind:gust,signs:{value:atlas(T,mobile)},
       autumn:{value:0},horizon:{value:0},fogTone:{value:scene.fog.color}};
-    const blocks=batch(T,scene,U,mobile?1780:3900,false);
-    const cards=batch(T,scene,U,mobile?580:1400,true);
-    const shadows=batch(T,scene,U,mobile?390:850,true,true);
+    const blocks=batch(T,scene,U,mobile?1780:world.max?5400:3900,false);
+    const cards=batch(T,scene,U,mobile?580:world.max?1900:1400,true);
+    const shadows=batch(T,scene,U,mobile?390:world.max?1150:850,true,true);
     const stats={solids:0,cards:0,shadows:0,locations:0,visible:0};
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere();
     let px=Infinity,pz=Infinity,last=-1,cache=new Map(),fraction=1,reach=1;
@@ -475,10 +475,10 @@ const District=(()=>{
     function tick(x,z,level,autumn){
       U.horizon.value=scene.fog.far;
       U.autumn.value=autumn?1:0;
-      const budget=mobile?level:0;
+      const budget=level;
       if(last===budget&&Math.abs(x-px)+Math.abs(z-pz)<9)return;
       dirty=true;last=budget;px=x;pz=z;
-      reach=(mobile?.96:1.24)*(1-budget*.071);
+      reach=(mobile?.96:world.max?1.55:1.24)*(1-budget*.071);
       fraction=1-budget*.10;
       const next=new Map();
       for(const o of lookup(x,z,116*reach,candidates)){

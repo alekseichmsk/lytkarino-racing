@@ -66,7 +66,7 @@ test('phone wet pass downsizes in two steps and releases its buffer in dry weath
   const U={waterMix:{},waterImage:{},waterVP:{value:new THREE.Matrix4()}};
   const pass=optics.puddles(THREE,renderer,{},U,true);
   for(let i=0;i<4;i++)pass.update(cam,2,1,true,i,false);
-  assert.deepEqual(sizes,[416,336,256]);assert.equal(U.waterMix.value,0);
+  assert.deepEqual(sizes,[416,336,256]);assert.equal(U.waterMix.value,0);assert.equal(U.waterImage.value,null);
   pass.update(cam,0,1,true,1,false);assert.equal(U.waterImage.value,null);
   pass.update(cam,2,1,true,0,false);assert.ok(U.waterImage.value);
 });

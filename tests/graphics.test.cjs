@@ -94,3 +94,30 @@ test('sign IDs and fallen poses persist when the local buffer is repacked', () =
   assert.equal(front.instanceMatrix.array[17], 1);
   assert.equal(sgn.L.length, 3);
 });
+
+test('60 FPS governor handles 57 FPS, heavy stalls and bad upgrade loops',()=>{
+  const g=graphics.governor();
+  frames(g,72,1000/57);
+  assert.equal(g.level,1);
+  frames(g,160,1000/60);
+  assert.equal(g.level,0);
+  frames(g,67,1000/54);
+  assert.equal(g.level,1);
+  frames(g,170,1000/60);
+  assert.equal(g.level,1);
+  frames(g,180,1000/60);
+  assert.equal(g.level,0);
+  frames(g,1,400);
+  assert.equal(g.level,0);
+  frames(g,48,310);
+  assert.equal(g.level,5);
+});
+
+test('manual iPhone supersampling is bounded in landscape and portrait',()=>{
+  const s={scale:1.25,cap:1.5,dres:0};
+  for(const [w,h] of [[1024,1366],[1366,1024],[926,428]]){
+    const ratio=graphics.pixelRatio(s,true,3,w,h,1,true);
+    assert.ok(w*h*ratio*ratio<=1150001);
+    assert.equal(graphics.pixelRatio(s,false,3,w,h,1,false),1.875);
+  }
+});

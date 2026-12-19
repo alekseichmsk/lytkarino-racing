@@ -8,9 +8,10 @@ const RacingGraphics = (() => {
   // require several good windows before paying for a larger framebuffer.
   function governor() {
     const state = { f: 1, level: 0, ms: 0, cap30: false };
-    let n, elapsed, missed, good, bad, locked, cool;
+    let n, elapsed, missed, good, bad, locked, cool, stalls, stable, penalty;
     function reset() {
       n = elapsed = missed = good = bad = locked = 0;
+      stalls = stable = penalty = 0;
       cool = 8;
       state.cap30 = false;
     }
@@ -22,16 +23,22 @@ const RacingGraphics = (() => {
         reset();
         return changed;
       }
-      if (!ready || !Number.isFinite(dt) || dt <= 0 || dt > 250) {
+      if (!ready || !Number.isFinite(dt) || dt <= 0 || dt > 1200) {
         reset();
         return false;
       }
+      // Ignore isolated OS stalls but still recover from genuinely overloaded
+      // GPUs. Repeated 300 ms frames previously reset the controller forever.
+      if (dt > 250) {
+        if (++stalls < 3) return false;
+        cool = 0;
+      } else stalls = 0;
       if (cool > 0) { cool--; return false; }
       elapsed += Math.min(dt, 50);
       missed += dt > 22 ? 1 : 0;
-      if (++n < 30) return false;
+      if (++n < 30 && elapsed < 600) return false;
       const avg = state.ms = elapsed / n;
-      const slow = avg > 17.9 || missed >= 3;
+      const slow = avg > 17.45 || (avg > 16.7 && missed >= 3);
       const fast = avg < 17.05 && missed === 0;
       n = elapsed = missed = 0;
       good = fast ? good + 1 : 0;
@@ -40,10 +47,17 @@ const RacingGraphics = (() => {
       locked = avg > 31.5 && avg < 35 && state.level >= 4 ? locked + 1 : 0;
       state.cap30 = locked >= 4;
       const prev = state.level;
+      // Back off repeated failed upgrades on devices right at the GPU limit.
+      if (stable > 0 && --stable === 0) penalty = 0;
       if (slow && (bad >= 2 || avg > 22)) {
+        if (stable > 0) {
+          penalty = Math.min(20, penalty + 5);
+          stable = 0;
+        }
         state.level = Math.min(5, prev + (avg > 26 ? 2 : 1));
         bad = 0;
-      } else if (good >= 5) {
+      } else if (prev && good >= 5 + penalty) {
+        stable = 5;
         state.level = Math.max(0, prev - 1);
         good = 0;
       }
@@ -58,10 +72,13 @@ const RacingGraphics = (() => {
 
   // Limit fill cost on tablets and tall high-DPI displays, with manual
   // resolution still available by disabling dynamic resolution.
-  function pixelRatio(settings, mobile, dpr, width, height, scale) {
+  function pixelRatio(settings, mobile, dpr, width, height, scale, apple=false) {
     let ratio = Math.min(dpr || 1, settings.cap);
     if (mobile && settings.dres) ratio = Math.min(ratio, Math.sqrt(930000 / (width * height)));
-    return ratio * settings.scale * (settings.dres ? scale : 1);
+    ratio *= settings.scale;
+    // Bound the *actual* surface after manual supersampling on iOS.
+    if (apple) ratio=Math.min(ratio, Math.sqrt(1150000 / (width * height)));
+    return ratio * (settings.dres ? scale : 1);
   }
 
   // Compact only the visible neighbourhood of signs into the existing three

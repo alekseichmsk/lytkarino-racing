@@ -91,3 +91,10 @@ test('detailed crowns retain colours after alternating between mirrors and the w
   detail.compact({intersectsSphere:()=>true});
   assert.equal(mesh.count,0);
 });
+
+test('desktop profiles adapt fog too and maximum keeps a longer horizon than ultra',()=>{
+  const far=view.range(false,4,0,0);
+  assert.ok(far>view.range(false,3,0,0));
+  for(let i=1;i<=5;i++)assert.ok(view.range(false,4,i,0)<view.range(false,4,i-1,0));
+  assert.ok(view.range(false,4,5,0)>view.range(true,1,0,0));
+});
