@@ -1851,7 +1851,7 @@ if(mobile||Q.includes('touch')){const tc=document.getElementById('tc');tc.classL
   lv.addEventListener('touchend',le);lv.addEventListener('touchcancel',le);onInputReset(release);}
 }
 updGsel();{const m=/swa=(-?\d+)/.exec(Q);if(m){swAng=+m[1];swHeld=true;}}
-function swTick(dt){if(!swHeld)swAng*=Math.exp(-dt*(10+Math.min(10,Handling.groundSpeed(st)*.35)));if(Math.abs(swAng)<.3&&!swHeld)swAng=0;T.steer=Handling.touchSteer(swAng);if(window.__swg&&swTick.angle!==swAng){window.__swg.setAttribute('transform','rotate('+swAng.toFixed(1)+')');swTick.angle=swAng;}}
+function swTick(dt){if(!swHeld)swAng*=Math.exp(-dt*(10+Math.min(10,Handling.groundSpeed(st)*.35)));if(Math.abs(swAng)<.3&&!swHeld)swAng=0;T.steer=Handling.touchSteer(swAng,Handling.groundSpeed(st));if(window.__swg&&swTick.angle!==swAng){window.__swg.setAttribute('transform','rotate('+swAng.toFixed(1)+')');swTick.angle=swAng;}}
 // ---------- wheel particles: dust puffs + dirt clods (sprite atlas), grass clippings, instanced low-poly gravel stones that bounce & settle, water spray in rain ----------
 // emission = speed x (1 + slip) x surface; pooled; counts scaled by preset; procedural textures
 const tyres=Tyres.create();
@@ -2020,6 +2020,8 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(!st.on||st.impactCut>0)thrIn=0;
  const wantT=thrIn,wantB=(st.launch==1)?1:brkIn;
  const MODE=Handling.modes[st.mode];st.thr+=(wantT-st.thr)*Math.min(1,dt*MODE.thr*(wantT>st.thr&&!(st.slide>.08)?1/(1+Math.abs(st.steer)*1.5+Math.abs(st.beta||0)*8):1));st.brk+=(wantB-st.brk)*Math.min(1,dt*(wantB>st.brk?16:10));
+ // A filtered pedal release must not restart a stopped car.
+ if(!wantT&&Math.hypot(vf,vl)<.13)st.thr=0;
  st.steer=Handling.rack(st.steer,stIn,Handling.groundSpeed(st),MODE,dt);
  st.road=DYNO?!/offrd/.test(Q)||(/mixrd/.test(Q)&&((st.x+st.z)/9|0)%2==0):onRoad(st.x,st.z);st.sf=st.road?0:(DYNO?4:GND.surf(st.x,st.z));const SF=SURF[st.sf];
  CityWeather.contact(st,WX.w,SF,s,c,WX.rainLevel,DYNO?null:pits.pool);
@@ -2223,12 +2225,9 @@ const HLX={};{const ck=(hi)=>{const N=256,c=document.createElement('canvas');c.w
    g.beginPath();g.moveTo(0,0);g.lineTo(N,0);g.lineTo(N,N*.52-N*.5*Math.tan(.26));g.lineTo(N*.5,N*.52);g.lineTo(0,N*.52);g.closePath();g.filter='blur(3px)';g.fill();g.filter='none';g.globalCompositeOperation='source-over';}
   const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;};HLX.lo=ck(0);HLX.hi=ck(1);try{hl.map=HLX.lo;}catch(e){}
  if(GSET.shadow>=2&&!mobile){hl.castShadow=true;hl.shadow.mapSize.set(512,512);hl.shadow.bias=-.0008;hl.shadow.camera.near=.5;hl.shadow.camera.far=120;}
- // light shafts visible in rain / mist: two additive cones from the lamps
- const cg=new THREE.CylinderGeometry(.08,3.2,22,20,1,true).translate(0,-11,0).rotateX(-Math.PI/2+.035);
- const cm=new THREE.ShaderMaterial({uniforms:{uI:{value:0}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
-  vertexShader:'varying float vL;varying vec3 vN,vV;void main(){vL=clamp(-position.z/22.,0.,1.);vec4 mv=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
-  fragmentShader:'uniform float uI;varying float vL;varying vec3 vN,vV;void main(){float e=pow(abs(dot(vN,vV)),1.5);float a=uI*e*(1.-vL)*(1.-vL)*smoothstep(0.,.08,vL);gl_FragColor=vec4(vec3(.85,.9,1.)*a,a);}'});
- HLX.cones=[-.75,.75].map(x=>{const m=new THREE.Mesh(cg,cm);m.position.set(x,.72,2.4);m.frustumCulled=false;m.renderOrder=4;car.add(m);return m;});HLX.cm=cm;}
+ // Keep the spotlight and road lighting. Transparent beam geometry
+ // becomes a solid silhouette in the SSAO and depth-of-field passes.
+}
 function skyTex(a,b,c){return tex(cv(2,256,(g)=>{const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,a);gr.addColorStop(.6,b);gr.addColorStop(1,c);g.fillStyle=gr;g.fillRect(0,0,2,256);}));}
 const TOD=[{n:'☀️',sky:S.background,fog:0xc2d9ea,sun:1.22,sc:0xffefda,hemi:.93,lamp:0xfff6d8},
  {n:'🌆',sky:skyTex('#2b2f5a','#d9875a','#f2c48a'),fog:0xffb474,sun:1.46,sc:0xff9b54,hemi:.72,lamp:0xffd890},
@@ -2244,7 +2243,7 @@ const HB={lm:+((/[?&]beam=(\d)/.exec(Q)||[0,1])[1]),hi:false,flash:false,latch:f
 function setLights(v){HB.lm=v?2:0;lightsUpd();}
 function setLM(m){HB.lm=m;HB.latch=m==3;lightsUpd();}
 function lightsUpd(){const kmh=Handling.groundSpeed(st)*3.6;lights=HB.flash||HB.lm>=2||(HB.lm==1&&(tod>0||window.__WX?.w>0));HB.hi=HB.flash||(lights&&(HB.lm==3||HB.latch||(HB.lm==1&&tod==2&&kmh>40)));
- if(st.dark){lights=false;HB.hi=false;}const working=street.U.lampHealth.value;hl.intensity=(HB.hi?4.6:lights?2.6:0)*.5*(working.x+working.y);if(typeof HLX!='undefined'){try{hl.map=HB.hi?HLX.hi:HLX.lo;}catch(e){}let wet=false;try{wet=WX.w>0||window.__tour?.c.mist;}catch(e){}HLX.cm.uniforms.uI.value=lights&&chase?(tod==2?(wet?.16:.05):tod==1?(wet?.08:.02):(wet?.03:0))*(HB.hi?1.4:1):0;HLX.cones.forEach((m,i)=>m.visible=HLX.cm.uniforms.uI.value>0&&(i?working.x:working.y)>0);}hl.distance=HB.hi?170:60;hl.angle=HB.hi?.42:.52;hl.penumbra=HB.hi?.35:.5;hlT.position.set((working.x-working.y)*(HB.hi?4:1.7),HB.hi?1.2:-1.5,HB.hi?45:16);
+ if(st.dark){lights=false;HB.hi=false;}const working=street.U.lampHealth.value;hl.intensity=(HB.hi?4.6:lights?2.6:0)*.5*(working.x+working.y);if(typeof HLX!='undefined'){try{hl.map=HB.hi?HLX.hi:HLX.lo;}catch(e){}}hl.distance=HB.hi?170:60;hl.angle=HB.hi?.42:.52;hl.penumbra=HB.hi?.35:.5;hlT.position.set((working.x-working.y)*(HB.hi?4:1.7),HB.hi?1.2:-1.5,HB.hi?45:16);
  const b=document.getElementById('bLt');if(b&&b.dataset.state!==HB.lm+'-'+HB.hi+'-'+lights){b.dataset.state=HB.lm+'-'+HB.hi+'-'+lights;b.classList.toggle('a',lights);b.innerHTML=ICO('light')+(HB.lm?'<i>'+['','A','≡D','≣D'][HB.lm]+'</i>':'');b.style.color=HB.hi?'#6af':'';}}
 
 window.__PHY={step,K,T,tyres,setMode:m=>setMode(m)};function setMode(m){st.mode=m;st.dscOn=st.tcOn=m<2;const b=document.getElementById('bMode');b.style.color=['#8cf','#fb6','#f66'][m];}document.getElementById('bMode').onclick=()=>setMode((st.mode+1)%3);addEventListener('keydown',e=>{if(e.code=='KeyM'&&e.shiftKey&&!e.repeat)setMode((st.mode+1)%3);});setMode(st.mode);{const m=/mode=(\d)/.exec(Q);if(m)setMode(+m[1]);}

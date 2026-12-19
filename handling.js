@@ -3,7 +3,7 @@
 const Handling=(()=>{
   'use strict';
   const g=9.81, front=1.45, rear=1.525, wheelbase=front+rear, height=.56, inertia=4300;
-  const lock=[[0,30],[20,25],[40,18],[60,12],[90,7.8],[130,5.2],[200,3.25],[285,2.3]];
+  const lock=[[0,36],[10,36],[20,31],[30,23],[40,18],[60,12],[90,7.8],[130,5.2],[200,3.25],[285,2.3]];
   const clamp=(v,min,max)=>Math.max(min,Math.min(v,max));
   const ramp=(v,lo,hi)=>clamp((v-lo)/(hi-lo),0,1);
   const blend=(x,y,k)=>x+(y-x)*k;
@@ -22,8 +22,11 @@ const Handling=(()=>{
   }
   // A thumb can reach full lock in one sweep. Preserve a quiet centre.
   const touchLock=142;
-  function touchSteer(angle){
-    const t=clamp(angle/touchLock,-1,1);
+  function touchSteer(angle,speed=12){
+    // Reach full lock in a short thumb arc while parking. Fade back to
+    // the original travel and sensitivity by 40 km/h.
+    const travel=blend(102,touchLock,ramp(Math.abs(speed)*3.6,10,40));
+    const t=clamp(angle/travel,-1,1);
     return t*(.82+.36*Math.abs(t)-.18*t*t);
   }
   function rack(current,input,speed,mode,dt){
@@ -82,7 +85,8 @@ const Handling=(()=>{
     st.slide=slide;st.driftSide=side;
     const catchAngle=clamp((st.beta||0)*.62,-.29,.29);
     const caster=slick*ramp(Math.abs(st.beta||0),.04,.21)*ramp(u,3,11);
-    const delta=clamp(rackInput*lockAngle+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-.51,.51);
+    const stop=Math.max(.51,lockAngle);
+    const delta=clamp(rackInput*lockAngle+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-stop,stop);
     const rearDelta=delta*(speed<16.7?-.09*(1-speed/16.7):.04*ramp(speed,16.7,26.7));
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
@@ -110,7 +114,15 @@ const Handling=(()=>{
     st.lock=st.dsc=st.abs=st.tc=0;
     st.demandF=st.demandR=0;
     let af=st.afR||0,ar=st.arR||0;
+    // Below walking pace the tyre model has too little travel to
+    // relax its stored slip. Settle the whole chassis, never one axis
+    // of a moving slide. Leave the steering rack and gear engaged.
+    const canSettle=handbrake||Math.abs(drive)<260||st.brk>.2&&Math.abs(drive*(1-st.brk))<300;
     for(let i=0;i<n;i++){
+      if(canSettle&&u*u+v*v+(rear*r)**2<.13**2){
+        u=v=r=ax=ay=af=ar=0;
+        break;
+      }
       const den=Math.max(3,Math.abs(u)),sign=clamp(u/3,-1,1);
       const alphaF=sign*delta-Math.atan2(v+front*r,den);
       const alphaR=sign*rearDelta-Math.atan2(v-rear*r,den);
@@ -129,7 +141,10 @@ const Handling=(()=>{
       const beta=Math.atan2(v,den);
       const assist=st.dscOn&&!handbrake&&u>4&&slide<.08;
       const saturation=ramp(Math.abs(af),.068,.145);
-      const skid=ramp(Math.abs(beta),.017,.055);
+      // The centre of mass moves sideways in a tight turn even with
+      // perfect rolling contact. Only excess slip needs DSC correction.
+      const rollingBeta=assist&&speed<11?Math.atan2(rear*r+u*Math.tan(rearDelta),den):0;
+      const skid=ramp(Math.abs(beta-rollingBeta*(1-ramp(speed,6,11))),.017,.055);
       const cut=assist?mode.stability*Math.max(saturation*.78,skid):0;
       const demand=drive*(1-cut);
       let fxF=demand*(1-split),fxR=demand*split;
@@ -215,7 +230,7 @@ const Handling=(()=>{
         const ideal=clamp(u*(Math.tan(delta)-Math.tan(rearDelta))/wheelbase,-mu*g/den,mu*g/den);
         if(ideal*r>=0&&Math.abs(r)<Math.abs(ideal))moment+=inertia*3.4*(1-ramp(u,12,22))*(ideal-r);
       }
-      const resist=.55*u*Math.abs(u)+dir*(260+(st.extraDrag||0)+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
+      const resist=.55*u*Math.abs(u)+Math.sign(u)*(260+(st.extraDrag||0)+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
       const dscBrake=assist?Math.abs(moment)*.24*(1-st.brk):0;
       ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-dscBrake)/mass;
       ay=(frontSide+rearSide)/mass;
@@ -262,9 +277,6 @@ const Handling=(()=>{
         const k=(1-rollingSpeed/3)*(1-Math.exp(-h*180));
         r=blend(r,u*(Math.tan(delta)-Math.tan(rearDelta))/wheelbase,k);
         af*=1-k;ar*=1-k;
-        if(rollingSpeed<.13&&(handbrake||st.brk>.2&&Math.abs(drive*(1-st.brk))<300)){
-          u=v=r=0;
-        }
       }
       const angle=(priorR+r)*.5*h,ca=Math.cos(angle),sa=Math.sin(angle),forward=u;
       yawStep+=angle;

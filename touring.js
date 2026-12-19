@@ -373,11 +373,10 @@ const Touring=(()=>{
   const leaves=new T.InstancedMesh(new T.PlaneGeometry(.11,.06),new T.MeshLambertMaterial({side:T.DoubleSide}),140);
   const vapor=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xf2f6ff,transparent:true,opacity:.105,depthWrite:false}),16);
   filmOptions.fx.transient.push(vapor);
-  const ripple=new T.InstancedMesh(new T.RingGeometry(.94,1,16).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xb7d7ee,transparent:true,opacity:.34}),16);
-  for(const o of [leaves,vapor,ripple]){o.frustumCulled=false;o.visible=false;S.add(o)}
-  const dummy=new T.Object3D(),rings=[];
+  for(const o of [leaves,vapor]){o.frustumCulled=false;o.visible=false;S.add(o)}
+  const dummy=new T.Object3D();
   for(let i=0;i<140;i++)leaves.setColorAt(i,new T.Color([0xdb7527,0xe7b536,0x9c4922][i%3]));
-  let flashAt=12,blackout=0,flash=0,lastRing=0;
+  let flashAt=12,blackout=0,flash=0;
   const bolt=new T.Group();S.add(bolt);bolt.visible=false;
   const white=new T.MeshBasicMaterial({color:0xeaf6ff});
   for(let i=0;i<11;i++)block(bolt,i%2*1.05,9+i*4,0,.18,4.35,.18,white).rotation.z=i%2?.26:-.26;
@@ -429,11 +428,6 @@ const Touring=(()=>{
      dummy.scale.setScalar((.12+.39*k)*Math.min(1,.46+s.steam));dummy.updateMatrix();vapor.setMatrixAt(i,dummy.matrix);
     }vapor.instanceMatrix.needsUpdate=true;dummy.scale.setScalar(1);
    }
-   if(clock>lastRing&&s.water>.03&&s.v>1){rings.push([s.x,s.z,clock]);lastRing=clock+.08}
-   while(rings.length&&clock-rings[0][2]>1)rings.shift();
-   ripple.visible=!!rings.length;ripple.count=rings.length;
-   rings.forEach(([x,z,t],i)=>{dummy.matrix.makeScale(.2+clock-t,1,.2+clock-t).setPosition(x,.091,z);ripple.setMatrixAt(i,dummy.matrix)});
-   if(rings.length)ripple.instanceMatrix.needsUpdate=true;
    if(c.storm&&WX.w===2&&clock>flashAt){
     flashAt=clock+9+Math.random()*14;blackout=clock+2.4;flash=clock+.21;
     bolt.position.set(s.x+Math.sin(s.h+.45)*59,0,s.z+Math.cos(s.h+.45)*59);
