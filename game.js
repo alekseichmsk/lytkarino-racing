@@ -844,16 +844,18 @@ const street=RacingGraphics.streetLight(buildingHeights,lamps,PCAR.L,TREECH,mobi
 const lanterns=RacingGraphics.lanterns(lamps,street.U);
 lanterns.layers.enable(4);S.add(lanterns);
 street.surface(roadM,true);
+const pits=Potholes.create(THREE,S,roads,roadM,street.U);
 District.water(waterM,RacingGraphics.patch,street.U,WIND,GUST);
 street.surface(ground.material);
 RacingGraphics.patch(roofM,'roofSnow',sh=>{
  sh.uniforms.winter=street.U.winter;
+ sh.uniforms.roofDepth=street.U.powderDepth;
  sh.uniforms.cityFill=street.U.cityFill;
- sh.fragmentShader='uniform float winter,cityFill;\n'+sh.fragmentShader.replace('#include <output_fragment>',`
+ sh.fragmentShader='uniform float winter,cityFill,roofDepth;\n'+sh.fragmentShader.replace('#include <output_fragment>',`
    if(winter>.5){
      float up=abs(inverseTransformDirection(normal,viewMatrix).y);
      vec3 white=vec3(.048,.074,.108)+vec3(.78,.84,.94)*cityFill;
-     outgoingLight=mix(outgoingLight,white,smoothstep(.48,.97,up)*(winter>1.5?.52:.89));
+     outgoingLight=mix(outgoingLight,white,smoothstep(.48,.97,up)*(winter>1.5?.52:mix(.42,.99,smoothstep(.025,.135,roofDepth))));
    }
    #include <output_fragment>`);
 });
@@ -1190,8 +1192,9 @@ if(THREE.GLTFLoader){
   const ord=['blue','gray','green','red'];V.sort((a,b)=>ord.findIndex(k=>a[0].includes(k))-ord.findIndex(k=>b[0].includes(k)));
   const geometry=await extra;
   if(V.length){
-   const kit=geometry?{geometry,parking:PCAR.L,mobile,budget:()=>DRS.level}:null;
+   const kit={geometry,parking:PCAR.L,mobile,budget:()=>DRS.level,snow:street.U.parkSnow,wet:street.U.soiling};
    CityTraffic.display(S,traffic,V,()=>tod!==0||WX.w!==0,()=>tod===2?1:tod===1?.6:.24,()=>CityWeather.rain(WX.w),kit);
+   for(const [,g,m] of V)Snowpack.parkMaterial(m,street.U.parkSnow,street.U.soiling);
    trafficReady=true;
   }
   const by={};PCAR.L.forEach((c,i)=>{
@@ -1869,14 +1872,40 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
  const mat=new THREE.ShaderMaterial({uniforms:{uT:{value:at},uS:{value:innerHeight*.9}},transparent:true,depthWrite:false,
   vertexShader:'attribute vec4 aCol;attribute float aSz,aTl;varying vec4 vC;varying float vT;uniform float uS;void main(){vC=aCol;vT=aTl;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=aSz*uS/max(.5,-mv.z);}',
   fragmentShader:'uniform sampler2D uT;varying vec4 vC;varying float vT;void main(){vec2 uv=vec2((vT+gl_PointCoord.x)*.25,1.-gl_PointCoord.y);vec4 t=texture2D(uT,uv);float a=t.a*vC.a;if(a<.02)discard;gl_FragColor=vec4(vC.rgb*t.rgb,a);}'});
- const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;pts.renderOrder=3;S.add(pts);
+ const pts=new THREE.Points(geo,mat);pts.name="Wheel spray";pts.frustumCulled=false;pts.renderOrder=3;S.add(pts);
  const emit=(x,y,z,vx,vy,vz,life,size,grow,t,c,a,grav)=>{const i=k++%N;pos[i*3]=x;pos[i*3+1]=y;pos[i*3+2]=z;V[i*3]=vx;V[i*3+1]=vy;V[i*3+2]=vz;Lf[i]=L0[i]=life;S0[i]=size;GR[i]=grow;tl[i]=t;col[i*4]=c[0];col[i*4+1]=c[1];col[i*4+2]=c[2];col[i*4+3]=a;G[i]=grav;};
  // gravel: instanced low-poly stones
  const NS=Math.round(160*K),sg=new THREE.IcosahedronGeometry(.028,0),sm=new THREE.InstancedMesh(sg,new THREE.MeshLambertMaterial({color:0x8d8a84}),Math.max(1,NS));sm.frustumCulled=false;const Z=new THREE.Matrix4().makeScale(0,0,0);for(let q=0;q<NS;q++)sm.setMatrixAt(q,Z);S.add(sm);
  const SP=new Float32Array(NS*3),SV=new Float32Array(NS*3),SL=new Float32Array(NS),SR=new Float32Array(NS*2);let sk=0;const M=new THREE.Matrix4(),Qq=new THREE.Quaternion(),E=new THREE.Euler(),Vs=new THREE.Vector3(),Vp=new THREE.Vector3();
  const C={dust3:[.62,.52,.4],clod3:[.33,.25,.17],mud:[.2,.15,.1],dust2:[.66,.64,.6],grass:[.32,.5,.18],cut:[.45,.58,.25],spray:[.85,.9,.95]};const jit=(c,j)=>c.map(v=>v*(1-j+Math.random()*j*2));
  let acc={};const rate=(key,r,dt)=>{acc[key]=(acc[key]||0)+r*dt;const n=acc[key]|0;acc[key]-=n;return Math.min(n,12);};
+ // Reuse the wheel particle atlas for both fine mist and the lateral fan
+ // when one tyre breaks the surface of a pool.
+ function fanSpray(x,z,s,c,side,sp,water,snow,impact,n){
+  const k=Math.min(1,sp/17),lift=(impact?1.8:1)*(1+water);
+  for(let i=0;i<n;i++){
+   const r=Math.random(),push=side*(.57+r*2.7)*k*lift,back=k*(1+Math.random()*4);
+   const mist=i%3===0;
+   const lateral=side*(impact?.32:.12);
+   emit(x+c*lateral,.145+Math.random()*.14,z-s*lateral,c*push-s*back,(.68+Math.random()*1.58)*k*lift,
+    -s*push-c*back,.28+r*.39,mist?(impact?.48:.29):.077+.086*r,mist?2.45:.3,mist?0:snow?1:3,
+    snow?[.88,.94,1]:C.spray,mist?(impact?.55:.39):.84,snow?7.2:9.8);
+  }
+ }
  WPT.tick=dt=>{const speed=tyres.speed,wet=CityWeather.rain(WX.w)>0,s2=Math.sin(st.h),c2=Math.cos(st.h);
+  if(wet||WX.w===3){
+   for(const a of traffic.cars){
+    if(a.v<2||(a.x-st.x)**2+(a.z-st.z)**2>900)continue;
+    const s=Math.sin(a.h),c=Math.cos(a.h),rear=a.bus?1.85:1.28;
+    for(const side of [-1,1]){
+     const x=a.x-s*rear+c*side*.78,z=a.z-c*rear-s*side*.78;
+     const pool=wet?pits.pool(x,z):0;
+     const n=a.v*dt*K*(1.9+pool*8);
+     fanSpray(x,z,s,c,side,a.v,pool,!wet,pool>.18,Math.min(8,Math.floor(n+Math.random())));
+    }
+   }
+  }
+  if(speed<=1.5||st.free)for(const t of tyres.wheels)t.snowKick=t.splash=0;
   if(!st.free&&(speed>1.5||tyres.spin>.06)&&!DYNO){
    tyres.wheels.forEach((wheel,wi)=>{
     if(wheel.missing)return;
@@ -1885,7 +1914,17 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     const dir=wheel.rim<0?-1:1,fan=side*(.06+sl*.18);
     const bx=-s2*dir+c2*fan,bz=-c2*dir-s2*fan;
     const R=a=>(Math.random()-.5)*a;
+    if(wheel.snowKick>.004&&kind===8)
+     fanSpray(x,z,s2,c2,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40));
+    wheel.snowKick=0;
+    if(wheel.splash>.004&&sp>1.5&&kind!==8){
+     const water=Math.min(1,wheel.splash/.036);
+     fanSpray(x,z,s2,c2,side,sp,water,false,true,Math.ceil(K*(44+water*78)));
+    }
+    wheel.splash=0;
     if(kind===8){
+     const loose=pack.field.sample(x,z);
+     fanSpray(x,z,s2,c2,side,sp,Math.min(1,loose*8),true,false,rate('powder'+wi,base*(rear?2:1.1),dt));
      for(let q=rate('snow'+wi,base*(rear?2:sl),dt);q--;)
       emit(x,.12,z,bx*sp*.16+R(2.9),.8+Math.random()*(1.4+sl*2),bz*sp*.16+R(2.9),.71,.14+sl*.12,1.34,0,[.77,.86,.96],.59,4.8);
      return;
@@ -1906,7 +1945,8 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
       if(!wet&&sl>.2)for(let q=rate('gd'+wi,base*.2,dt);q--;)emit(x,.15,z,R(1),.5,R(1),1.2,.4,1,0,C.dust3,.18,-.2);}
      if(sf==2){for(let q=rate('s'+wi,base*.5,dt);q--;){const i=sk++%NS;SP[i*3]=x;SP[i*3+1]=.06;SP[i*3+2]=z;SV[i*3]=bx*sp*.25+R(2);SV[i*3+1]=1+Math.random()*2.2;SV[i*3+2]=bz*sp*.25+R(2);SL[i]=1.2+Math.random()*.8;SR[i*2]=Math.random()*6;SR[i*2+1]=Math.random()*6;}
       if(!wet)for(let q=rate('sd'+wi,base*.35,dt);q--;)emit(x,.12,z,bx*sp*.1+R(1),.4,bz*sp*.1+R(1),1.3,.45,1.2,0,jit(C.dust2,.08),.25,-.2);}}
-    if(wet&&sp>1.5){
+    if((wet||wheel.pool>.002)&&sp>1.5){
+     fanSpray(x,z,s2,c2,side,sp,depth,false,false,rate('mist'+wi,base*(1.45+depth*4),dt));
      for(let q=rate('w'+wi,(sp+sl*28)*K*(sf<=1?1.1+depth*3.6:.65),dt);q--;)
       emit(x,.11,z,bx*sp*.21+R(2),.52+Math.random()*(1.35+depth*2+sl),bz*sp*.21+R(2),.54,.09+.05*sl,1.24,3,C.spray,.5,6);
     }
@@ -1982,7 +2022,9 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  const MODE=Handling.modes[st.mode];st.thr+=(wantT-st.thr)*Math.min(1,dt*MODE.thr*(wantT>st.thr&&!(st.slide>.08)?1/(1+Math.abs(st.steer)*1.5+Math.abs(st.beta||0)*8):1));st.brk+=(wantB-st.brk)*Math.min(1,dt*(wantB>st.brk?16:10));
  st.steer=Handling.rack(st.steer,stIn,Handling.groundSpeed(st),MODE,dt);
  st.road=DYNO?!/offrd/.test(Q)||(/mixrd/.test(Q)&&((st.x+st.z)/9|0)%2==0):onRoad(st.x,st.z);st.sf=st.road?0:(DYNO?4:GND.surf(st.x,st.z));const SF=SURF[st.sf];
- CityWeather.contact(st,WX.w,SF,s,c,WX.rainLevel);
+ CityWeather.contact(st,WX.w,SF,s,c,WX.rainLevel,DYNO?null:pits.pool);
+ st.snowPull=0;
+ if(WX.w===3&&!DYNO)pack.contact(st,s,c,dt);
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
@@ -2008,6 +2050,10 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  }
  Impacts.sync(st);
  tyres.update(st,WX.w,dt,tyreSurface,CityWeather.puddle,WX.rainLevel==null?undefined:CityWeather.depthScale(WX.rainLevel));
+ if(!DYNO)for(const t of tyres.wheels){
+  pits.wheel(t);
+  if(WX.w===3&&t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
+ }
 }
 let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
  const density=trafficReady&&!trial.active&&!DYNO&&!Q.includes('notraffic')?trafficOptions[trafficSetting()]:0;
@@ -2093,7 +2139,7 @@ function frame(t){
  PF.m(1);updAI(dt);PF.m(2);
  // Top of road ribbons is 7 cm above the terrain. Blend on the verge.
  rideHeight+=((st.road===false?0:.07)-rideHeight)*Math.min(1,dt*16);
- carShadow.position.y=.085-rideHeight;carShadow.visible=!st.free;
+ carShadow.position.y=.085+street.U.powderDepth.value*1.1-rideHeight;carShadow.visible=!st.free;
  car.position.set(st.x,rideHeight,st.z);car.rotation.y=st.h;gasP.rotation.x=-st.thr*.35;brkP.position.z=.03-st.brk*.05;
  const vib=st.rpm>4500?(Math.random()-.5)*.0006*(st.rpm-4500)/2000:0;if(lookBack){cam.position.set(0,1.32,-.15);}else {st.gs=(st.gs||0)+((st.along||0)-(st.gs||0))*Math.min(1,dt*5);const ga=Math.max(-10,Math.min(9,st.gs)),sh=st.thr>.8&&ga>2?(Math.random()-.5)*.0025*ga/8:0;cam.position.set((XM.cabOk?XM.eye[0]:-.37)+GFX.x+sh,(XM.cabOk?XM.eye[1]:1.34)+SEAT.h+vib+GFX.y+sh,(XM.cabOk?XM.eye[2]:.05)+SEAT.f+GFX.z);const fv=(innerWidth<innerHeight?95:68)+(GFX.on?Math.max(0,ga)*.35+speedLens*3.6:0);if(Math.abs(cam.fov-fv)>.05){cam.fov=fv;cam.updateProjectionMatrix();}}lookTick(dt);cam.rotation.set(lookBack?-.05:-.15+SEAT.t+GFX.p+lookP,lookBack?Math.PI:lookY+(st.beta||0)*.4,-st.alat*.004*GFX.k);
  if(COLX.shk>0){const k=COLX.shk**2,t=WIND.value*55;cam.position.z+=k*.048*Math.cos(t);cam.rotation.x+=k*.033*Math.sin(t*.8);cam.rotation.z+=k*.021*Math.cos(t*1.1);}
@@ -2621,6 +2667,7 @@ WX.road0={r:roadM.roughness,c:roadM.color.clone()};
 // The same fractional clock drives the sky, street, wet asphalt and tyres.
 // Reuse colours and uniforms, with no scene traversal or per-frame textures.
 const autoSky=CityWeather.cycle();
+const pack=Snowpack.create(THREE,S,mobile,roads,street.U,snowbanks);
 const palette=hex=>hex.map(v=>new THREE.Color(v));
 const skyTint=palette([0x3d7cc9,0x2b2f5a,0x02040c]),cloudTint=palette([0x7a838c,0x7a838c,0x0a0c10]);
 const cityTint=palette([0x9dceff,0xffaa74,0x425586]),solarTint=palette(TOD.map(t=>t.sc));
@@ -2736,6 +2783,8 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  weatherApply();return true;}
 function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc=0;WX.t+=dt;const snowing=WX.w===3,w=CityWeather.rain(WX.w),L=WX.L;
  snowbanks.tick(WX.w,st,dt);
+ pack.tick(WX.w,dt,st,traffic.cars);
+ pits.tick(st,WX.w,dt,WX.rainLevel??w,street.U.powderDepth.value);
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
  if(GRASS.m)GRASS.m.visible=WX.w<3&&GRASS.hasGrass;
  street.U.waterMix.value=0; // other cameras have their own viewing angles
@@ -3322,7 +3371,7 @@ const tour=window.__tour=Touring.create(THREE,{S,filmOptions:{fx:driveFx,lights:
  pausedAudio=v;
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
-}},finish:street.U.soiling,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
+}},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
 requestAnimationFrame(frame);
 })();

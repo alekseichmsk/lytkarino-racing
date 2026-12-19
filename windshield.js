@@ -345,11 +345,11 @@ const Windshield=(()=>{
     const mesh=new T.Points(g,mat);
     mesh.frustumCulled=false;mesh.renderOrder=9;mesh.visible=false;
     mesh.name='Windshield precipitation';
-    let cursor=0,acc=0,spawn=0,last=0,layer;
+    let cursor=0,acc=0,spawn=0,last=0,layer,dryTime=0;
     function clear(keepSnow=false){
       if(!keepSnow)layer?.clear();
       for(const d of pool)d.life=0;
-      cursor=acc=spawn=0;mesh.visible=false;g.setDrawRange(0,0);
+      cursor=acc=spawn=dryTime=0;mesh.visible=false;g.setDrawRange(0,0);
     }
     function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false){
       const active=visible&&w>=1&&w<=3;
@@ -358,6 +358,12 @@ const Windshield=(()=>{
         last=active?w:0;
         if(!active)return;
       }
+      // Drain the carried beads at park, including any new drops that
+      // landed behind the rubber on the return stroke.
+      if(w!==3&&from>0&&to===0&&blades.length){
+        clear();dryTime=w===2?.115:.21;return;
+      }
+      if(dryTime>0){dryTime-=dt;return;}
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;

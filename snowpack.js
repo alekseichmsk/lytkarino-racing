@@ -1,0 +1,380 @@
+// Local snow depth in metres. Shared by the tyre contacts, the winter road
+// mesh and the deformed kerb banks. Sparse tiles outlive the camera window.
+const Snowpack=(()=>{
+  'use strict';
+  const unit=.16,side=16,tileSize=side*unit,area=side*side;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const key=(x,z)=>x*65536+z;
+  function field(road,capacity=480){
+    const tiles=new Map(),tmp=new Float32Array(2);
+    let time=0,depth=0,serial=0;
+    function tile(x,z){
+      const k=key(x,z);
+      let t=tiles.get(k);
+      if(t){
+        if(t.used!==serial){tiles.delete(k);tiles.set(k,t);t.used=serial;}
+        return t;
+      }
+      if(tiles.size>=capacity){
+        const id=tiles.keys().next().value;
+        t=tiles.get(id);tiles.delete(id);
+        t.rut.fill(0);t.cut.fill(0);t.rim.fill(0);
+      }else t={rut:new Float32Array(area),cut:new Float32Array(area),rim:new Float32Array(area),road:new Uint8Array(area)};
+      t.used=serial;t.ready=false;
+      tiles.set(k,t);return t;
+    }
+    function advance(dt){
+      time+=dt;serial++;
+      depth=.033+.105*(1-Math.exp(-time/54));
+    }
+    function clear(){time=depth=0;tiles.clear();}
+    // Store expiry times. A tile refills under snowfall even when off screen.
+    function sample(x,z,bank=false){
+      const ix=Math.floor(x/unit),iz=Math.floor(z/unit);
+      const t=tiles.get(key(Math.floor(ix/side),Math.floor(iz/side)));
+      const i=(ix&15)+(iz&15)*side;
+      if(bank)return t?clamp((t.cut[i]-time)/66):0;
+      const rut=t?clamp((t.rut[i]-time)/38):0;
+      return depth*(1-.82*rut)+(t ? .024*clamp((t.rim[i]-time)/21) : 0);
+    }
+    function stamp(x,z,radius,bank=false){
+      const cx=x/unit-.5,cz=z/unit-.5,r=radius/unit;
+      for(let j=Math.ceil(cz-r);j<=cz+r;j++)for(let i=Math.ceil(cx-r);i<=cx+r;i++){
+        const d2=((i-cx)**2+(j-cz)**2)/(r*r);
+        if(d2>=1)continue;
+        const t=tile(Math.floor(i/side),Math.floor(j/side)),k=(i&15)+(j&15)*side;
+        if(bank)t.cut[k]=Math.max(t.cut[k],time+66*clamp((1-d2)*2.1));
+        else{
+          const weight=clamp((.36-d2)*3.95);
+          if(weight>0){
+            t.rut[k]=Math.max(t.rut[k],time+38*weight);t.rim[k]=0;
+          }else if(t.rut[k]<=time)t.rim[k]=Math.max(t.rim[k],time+21*(1-d2)*1.5);
+        }
+      }
+    }
+    // Sweep each wheel between poses. Never bridge a reset or traffic respawn.
+    function trace(a,b,width,front,rear){
+      const dx=b.x-a.x,dz=b.z-a.z,dist=Math.hypot(dx,dz);
+      if(dist>5)return;
+      const turn=Math.atan2(Math.sin(b.h-a.h),Math.cos(b.h-a.h));
+      if(Math.abs(turn)>1)return;
+      const n=Math.max(1,Math.ceil((dist+Math.abs(turn)*front)/.127));
+      for(let i=1;i<=n;i++){
+        const f=i/n,h=a.h+turn*f,s=Math.sin(h),c=Math.cos(h);
+        const x=a.x+dx*f,z=a.z+dz*f;
+        for(let j=0;j<4;j++){
+          const l=j<2?front:-rear,w=(j&1)?width:-width;
+          stamp(x+s*l+c*w,z+c*l-s*w,.31);
+        }
+      }
+    }
+    function contact(st,s,c){
+      // Deeper, unbroken powder resists motion. Packed snow can be polished
+      // and slick even though it takes less torque to push through it.
+      let sum=0,bias=0;
+      for(let j=0;j<2;j++){
+        const d=j?-1.525:1.45,w=j?.851:.838;
+        for(let k=0;k<2;k++){
+          const side=k?-w:w;
+          const h=sample(st.x+d*s+side*c,st.z+d*c-side*s);
+          sum+=h;bias+=k?-h:h;
+          const compact=clamp(1-h/Math.max(.001,depth));
+          tmp[k]=(j?st.gripRear:st.gripFront)+(k?-.5:.5)*(j?st.splitR:st.splitF)
+            -.048*compact-.035*clamp((h-.06)/.09);
+        }
+        if(j){st.gripRear=(tmp[0]+tmp[1])*.5;st.splitR=tmp[0]-tmp[1];}
+        else {st.gripFront=(tmp[0]+tmp[1])*.5;st.splitF=tmp[0]-tmp[1];}
+      }
+      st.grip=.5*(st.gripFront+st.gripRear);
+      const speed=Math.hypot(st.v,st.vl||0),h=sum*.25;
+      st.snowDepth=h;
+      st.snowDrag=(st.road?90:650)+h*(3800+Math.min(30,speed)*190);
+      st.snowPull=bias*3000*Math.min(1,speed/5);
+    }
+    function write(out,ox,oz,n){
+      for(let z=0;z<n;z+=side)for(let x=0;x<n;x+=side){
+        const t=tile((ox+x)/side,(oz+z)/side);
+        if(!t.ready){
+          for(let j=0;j<side;j++)for(let i=0;i<side;i++)
+            t.road[j*side+i]=road.covers((ox+x+i+.5)*unit,(oz+z+j+.5)*unit,-.035)?255:0;
+          t.ready=true;
+        }
+        for(let j=0;j<side;j++){
+          let dst=((z+j)*n+x)*4;
+          for(let i=j*side;i<(j+1)*side;i++){
+            out[dst++]=t.road[i];
+            out[dst++]=255*clamp((t.rut[i]-time)/38);
+            out[dst++]=255*clamp((t.cut[i]-time)/66);
+            out[dst++]=255*clamp((t.rim[i]-time)/21);
+          }
+        }
+      }
+    }
+    return {advance,clear,sample,stamp,trace,contact,write,get depth(){return depth},get size(){return tiles.size}};
+  }
+
+  // Loose snow blows off first. A compressed layer adheres, and a thin
+  // crust freezes on cold panels. Speeds are in m/s.
+  function coat(state,w,dt,speed){
+    const loose=state.loose||0,packed=state.packed||0,ice=state.ice||0;
+    const wind=clamp((speed-1)/22),fall=w===3?1:0,cold=w===3||w===4;
+    const deposit=fall*(.028*(1-wind)**3+.0005);
+    const bind=loose*.016*(1-wind);
+    state.loose=clamp(loose+dt*(deposit-bind-loose*(wind*1.52+(cold?0:.19))));
+    state.packed=clamp(packed+dt*(bind-packed*(cold?.003+.012*wind:.095)));
+    state.ice=clamp(ice+dt*(cold?(w===4?.034:.004+.011*packed)*(1-ice)-.002*wind*ice:-.055));
+    if(!cold&&state.loose+state.packed<.001)state.loose=state.packed=0;
+    state.snowCover=clamp(state.loose+.92*state.packed);
+    return state;
+  }
+  function surface(T,scene,mobile,U){
+    const n=mobile?160:256,span=n*unit;
+    const texture=new T.DataTexture(new Uint8Array(n*n*4),n,n);
+    texture.magFilter=texture.minFilter=T.LinearFilter;
+    U.powderMap.value=texture;
+    const g=new T.PlaneGeometry(span-unit,span-unit,n-1,n-1);
+    g.rotateX(-Math.PI/2);
+    const mat=new T.ShaderMaterial({
+      uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...U},fog:true,transparent:true,
+      vertexShader:`
+        uniform sampler2D powderMap;
+        uniform sampler2D pitCells;
+        uniform vec2 pitOrigin,pitFill;
+        uniform vec3 powderTile;
+        uniform float powderDepth;
+        varying vec3 world;
+        varying vec4 relief;
+        #include <fog_pars_vertex>
+        void main(){
+          vec2 tc=position.xz/powderTile.z+.5;
+          vec4 s=texture2D(powderMap,tc);
+          vec2 xz=powderTile.xy+tc*powderTile.z;
+          float d=distance(cameraPosition.xz,xz);
+          float fade=1.-smoothstep(powderTile.z*.32,powderTile.z*.47,d);
+          float drift=sin(xz.x*1.72+xz.y*.43)*sin(xz.y*1.19-xz.x*.58);
+          float h=powderDepth*(1.+.105*drift)*(1.-.82*s.g)+.024*s.a;
+          if(pitFill.y<.058&&s.r>.5){
+            vec4 hole=texture2D(pitCells,(xz-pitOrigin)/112.);
+            if(hole.b>.0){
+              vec2 v=(fract(xz/7.)-hole.rg)*7./vec2(hole.b,.29+.58*hole.a);
+              v.y-=v.x*(hole.a-.5)*.8;
+              float pit=(.014+.043*hole.b)*(1.-smoothstep(.32,.93,length(v)));
+              h-=max(0.,pit-pitFill.y);
+            }
+          }
+          world=vec3(xz.x,.056+fade*s.r*(h+.014),xz.y);
+          relief=vec4(s.r,s.g,s.a,fade);
+          vec4 mvPosition=viewMatrix*vec4(world,1.);
+          gl_Position=projectionMatrix*mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader:`
+        uniform vec3 citySky;
+        uniform float cityFill,streetLamps,streetSun,beamStrength;
+        uniform vec4 beamPose;
+        uniform vec2 streetOrigin;
+        uniform sampler2D streetMap;
+        varying vec3 world;
+        varying vec4 relief;
+        #include <fog_pars_fragment>
+        void main(){
+          vec3 N=normalize(cross(dFdx(world),dFdy(world)));
+          if(relief.x<.52||world.y<.071)discard;
+          vec2 p=world.xz;
+          vec3 masks=texture2D(streetMap,(p-streetOrigin)/160.).rgb;
+          vec3 q=fract(vec3(floor(p*75.),floor(p.y*8.))*.1031);
+          q+=dot(q,q.yzx+33.33);
+          float sparkle=fract((q.x+q.y)*q.z);
+          float stripe=sin(dot(p,vec2(34.,40.)))*sin(dot(p,vec2(41.,-36.)));
+          float shade=.74+.25*abs(N.y)+.24*dot(N.xz,vec2(-.8,.6));
+          float rut=smoothstep(.03,1.,relief.y);
+          vec3 snow=mix(vec3(.045,.079,.13),vec3(.79,.875,.98),cityFill)+.09*citySky;
+          snow*=shade*(.97+.087*(sparkle-.5)+.055*relief.z);
+          snow*=1.-masks.r*streetSun;
+          snow*=1.-(.11+.12*(1.-smoothstep(.035,.14,world.y-.07)))*smoothstep(.02,.24,masks.b);
+          snow*=1.-rut*(.48+.085*stripe);
+          snow+=vec3(.83,.56,.27)*masks.g*streetLamps;
+          vec2 car=p-beamPose.xy;
+          float d=dot(car,beamPose.zw),side=abs(dot(car,vec2(beamPose.w,-beamPose.z)));
+          float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
+            (1.-smoothstep(.32,1.,side/(2.+.35*max(0.,d))));
+          snow+=vec3(.4,.46,.54)*beamStrength*lamp*(1.-.48*rut);
+          gl_FragColor=vec4(snow,smoothstep(.075,.96,relief.w)*smoothstep(.48,.97,relief.x));
+          #include <tonemapping_fragment>
+          #include <encodings_fragment>
+          #include <fog_fragment>
+        }`
+    });
+    const m=new T.Mesh(g,mat);
+    m.name='Packed snow';m.renderOrder=-2;m.frustumCulled=false;m.userData.__noc=true;
+    scene.add(m);
+    let lastX,lastZ,elapsed=1;
+    function update(f,player,dt,urgent){
+      const x=Math.round(player.x/tileSize)*side-n/2,z=Math.round(player.z/tileSize)*side-n/2;
+      elapsed+=dt;
+      if(!urgent&&x===lastX&&z===lastZ&&elapsed<.05)return;
+      f.write(texture.image.data,x,z,n);
+      U.powderTile.value.set(x*unit,z*unit,span);U.powderDepth.value=f.depth;
+      texture.needsUpdate=true;elapsed=0;lastX=x;lastZ=z;
+    }
+    return {mesh:m,update};
+  }
+
+  function debris(T,scene,mobile){
+    const count=mobile?96:200;
+    const mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),
+      new T.MeshLambertMaterial({color:0xe2edff}),count);
+    mesh.name='Displaced snow';mesh.frustumCulled=false;mesh.userData.__noc=true;
+    const items=Array.from({length:count},()=>({life:0}));
+    const m=new T.Matrix4(),scale=new T.Vector3(),e=new T.Euler();
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    let cursor=0;
+    function burst(x,y,z,vx,vz,strength,impact=false){
+      const sp=Math.min(32,Math.hypot(vx,vz)),n=Math.ceil((mobile?17:28)*strength);
+      for(let j=0;j<n;j++){
+        const a=items[cursor++%count],r=Math.random(),fan=(Math.random()-.5)*.8;
+        a.x=x+Math.random()*.42-.21;a.y=y+Math.random()*.19;a.z=z+Math.random()*.42-.21;
+        const forward=impact?.76+r*.62:r*.42;
+        a.vx=vx*forward+vz*fan+(Math.random()-.5)*3;
+        a.vz=vz*forward-vx*fan+(Math.random()-.5)*3;
+        a.vy=(impact?2.65:1)+Math.random()*(1.9+sp*.17);
+        a.size=(.022+Math.random()*.091)*Math.sqrt(strength);
+        a.life=.55+Math.random()*.56;
+      }
+    }
+    function tick(dt,clear=false){
+      let n=0;
+      for(const a of items){
+        if(clear)a.life=0;
+        if(a.life<=0)continue;
+        a.life-=dt;a.vy-=9.81*dt;
+        a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt;
+        if(a.y<.09){a.life=0;continue;}
+        const r=a.size*clamp(a.life*4);
+        m.makeRotationFromEuler(e.set(a.life*7,a.x,a.life*9));
+        m.scale(scale.set(r*1.15,r*.68,r));m.setPosition(a.x,a.y,a.z);
+        mesh.setMatrixAt(n++,m);
+      }
+      mesh.visible=n>0;mesh.count=n;
+      if(n)mesh.instanceMatrix.needsUpdate=true;
+    }
+    tick(0,true);scene.add(mesh);return {burst,tick,mesh};
+  }
+  function create(T,scene,mobile,road,U,banks){
+    const f=field(road,mobile?480:960),body={},parked={};
+    const poses=new WeakMap();
+    let ground,chunks,season=0,push=0,scatter=0,urgent=false;
+    const playerUniform=U.bodySnow.value;
+    function contact(st,s,c,dt){
+      if(season!==3||st.free)return;
+      f.contact(st,s,c);
+      const v=Math.hypot(st.v,st.vl||0);
+      push*=Math.exp(-dt*6.8);
+      st.snowDrag+=push*Math.min(1,v/4);
+    }
+    function track(a,player){
+      let prev=poses.get(a);
+      if(!prev){
+        prev={x:a.x,z:a.z,h:a.h,season:0};
+        poses.set(a,prev);
+      }
+      const dx=a.x-prev.x,dz=a.z-prev.z,dist=Math.hypot(dx,dz);
+      if(prev.season!==season||dist>5||a.free){
+        prev.x=a.x;prev.z=a.z;prev.h=a.h;prev.season=season;
+        return;
+      }
+      if(dist<.055&&Math.abs(a.h-prev.h)<.035)return;
+      const front=player?1.45:a.bus?1.85:1.27;
+      f.trace(prev,a,player?.844:a.bus?.89:.73,front,player?1.525:front);
+      if(player&&dist>.01){
+        const speed=Math.hypot(a.v,a.vl||0),ux=dx/dist,uz=dz/dist;
+        const c=Math.cos(a.h),s=Math.sin(a.h),dir=ux*s+uz*c,side=ux*c-uz*s;
+        const samples=Math.ceil(dist/.33);
+        for(let i=1;i<=samples;i++){
+          const x=prev.x+dx*i/samples,z=prev.z+dz*i/samples;
+          // Sample the leading bumper and the outside flank in a drift.
+          for(let k=0;k<11;k++){
+            if(k<5?Math.abs(dir)<.12:Math.abs(side)<.16)continue;
+            const l=k<5?Math.sign(dir)*2.27:(k-7.5)*.81;
+            const w=k<5?(k-2)*.46:Math.sign(side)*.98;
+            const px=x+s*l+c*w,pz=z+c*l-s*w;
+            const h=banks.heightAt(px,pz)*(1-f.sample(px,pz,true));
+            if(h<.145)continue;
+            const strength=Math.min(1.3,h*(.58+speed*.04));
+            push=Math.max(push,Math.min(12500,strength*(2850+speed*410)));
+            f.stamp(px,pz,.67+.25*strength,true);urgent=true;
+            if(speed>1.2)chunks.burst(px,h*.81,pz,ux*speed,uz*speed,strength,true);
+          }
+        }
+        // Break up deep undisturbed snow at the front tyres.
+        if(speed>5&&scatter<=0&&f.depth>.08){
+          const l=dir<0?-1.57:1.57;
+          for(let sign=-1;sign<=1;sign+=2){
+            const px=a.x+s*l+c*sign*.85,pz=a.z+c*l-s*sign*.85;
+            const h=f.sample(px+.44*ux,pz+.44*uz);
+            if(h>.08&&road.covers(px,pz)){
+              chunks.burst(px,h+.06,pz,-ux*speed*.27+sign*c*4,-uz*speed*.27-sign*s*4,.09+(h-.08)*3);
+              scatter=.103;
+            }
+          }
+        }
+      }
+      prev.x=a.x;prev.z=a.z;prev.h=a.h;
+    }
+    function tick(w,dt,player,cars){
+      if(w!==season){
+        if(w!==3){
+          f.clear();push=scatter=0;
+          player.snowDepth=player.snowPull=0;
+          if(ground){ground.mesh.visible=false;chunks.tick(0,true);}
+          U.powderDepth.value=0;
+        }
+        // A weather transition must not connect old and new wheel poses.
+        poses.delete(player);
+        for(const a of cars)poses.delete(a);
+        season=w;
+      }
+      if(w<3&&!body.snowCover&&!body.ice&&!parked.snowCover&&!U.parkSnow.value)return;
+      const speed=Math.hypot(player.v,player.vl||0);
+      const before=body.snowCover||0;
+      coat(body,w,dt,speed);coat(parked,w,dt,0);
+      playerUniform.set(body.snowCover,body.ice,body.packed);
+      U.parkSnow.value=parked.snowCover;
+      for(const a of cars)coat(a,w,dt,Math.abs(a.v||0));
+      if(w!==3)return;
+      if(!ground){ground=surface(T,scene,mobile,U);chunks=debris(T,scene,mobile);}
+      ground.mesh.visible=true;
+      scatter-=dt;
+      f.advance(dt);
+      track(player,true);
+      for(const a of cars){
+        if((a.x-player.x)**2+(a.z-player.z)**2<=32*32)track(a,false);
+        else poses.delete(a);
+      }
+      if(before-body.snowCover>.0001&&Math.random()<Math.min(1,(before-body.snowCover)*46)){
+        const sign=Math.random()<.5?-1:1,s=Math.sin(player.h),c=Math.cos(player.h);
+        chunks.burst(player.x-.91*s+sign*.64*c,1.88,player.z-.91*c-sign*.64*s,
+          s*speed*.52+c*sign*3,c*speed*.52-s*sign*3,.17);
+      }
+      chunks.tick(dt);
+      ground.update(f,player,dt,urgent);urgent=false;
+    }
+    return {tick,contact,field:f,get resistance(){return push}};
+  }
+  // The legacy Zhiguli share geometry between car parks and traffic.
+  // Static batches use a uniform, moving vehicles carry their own load.
+  function parkMaterial(mat,snow,wet){
+    RacingGraphics.patch(mat,snow?'parkSnow':'movingSnow',sh=>{
+      if(snow)sh.uniforms.snowLoad=snow;
+      sh.uniforms.fleetWet=wet;
+      sh.vertexShader=(snow?'uniform':'attribute')+' float snowLoad; varying float roofDust;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>', `#include <begin_vertex>
+        roofDust=snowLoad*smoothstep(.35,.91,normal.y)*smoothstep(.36,.78,position.y);`);
+      sh.fragmentShader='uniform vec4 fleetWet; varying float roofDust;\n'+sh.fragmentShader.replace(
+        '#include <color_fragment>',`#include <color_fragment>
+        diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.19*fleetWet.z),vec3(.76,.85,.96),roofDust);`);
+    });
+    return mat;
+  }
+  return {field,coat,create,parkMaterial};
+})();

@@ -61,7 +61,7 @@ const CityWeather=(()=>{
   function depthScale(level){
     return level<=1?.57*level:.57+.43*(level-1);
   }
-  function contact(st,w,surface,sin,cos,rainLevel){
+  function contact(st,w,surface,sin,cos,rainLevel,pool){
     const level=w>=3?0:rainLevel??w;
     const base=w>=3?grip(w,surface,st.road,st.x,st.z):
       surface[0]+(surface[1]-surface[0])*(level<=1?.75*level:.75+.25*(level-1));
@@ -78,7 +78,7 @@ const CityWeather=(()=>{
     function tyre(d,side){
       const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
       if(!rainScale)return grip(w,surface,true,x,z);
-      const depth=puddle(x,z)*rainScale;
+      const depth=Math.max(puddle(x,z)*rainScale,pool?pool(x,z):0);
       st.water+=.25*depth;
       st.waterPull+=.25*depth*Math.sign(side);
       return base*(1-depth*(.06+.64*hydro));
@@ -189,7 +189,7 @@ const CityWeather=(()=>{
     function tick(w,clock,player,traffic,level,height,density=mobile?.5:1){
       const snowy=w===3;
       U.winter.value=w===4?2:snowy?1:0;
-      flakes.visible=snowy;tread.visible=snowy;
+      flakes.visible=snowy;tread.visible=snowy&&!U.powderDepth;
       if(!snowy){
         if(poses.has(player)){cursor=used=0;poses=new WeakMap();}
         return;
@@ -198,6 +198,7 @@ const CityWeather=(()=>{
       mat.uniforms.pixels.value=Math.max(180,height);
       mat.uniforms.speed.value=player.v||0;
       geo.setDrawRange(0,Math.round(count*(.48+.52*density)*[1,.83,.65,.48,.35][Math.min(level,4)]));
+      if(U.powderDepth)return; // deformable road replaces flat ribbons
       const before=cursor;
       mark(player,.825,.09);
       for(const car of traffic)if((car.x-player.x)**2+(car.z-player.z)**2<42*42)mark(car,.72,.85);

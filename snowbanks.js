@@ -6,6 +6,22 @@ const Snowbanks=(()=>{
   const profile=[0,.34,.61,.87,1,.945,.76,.43,0];
   const step=profile.length;
   const clamp=t=>Math.max(0,Math.min(1,t));
+  function section(run,t,px,pz){
+    const {length,radius}=run;
+    const margin=Math.min(t,length-t);
+    const taper=Math.sqrt(clamp(margin/1.24));
+    const a=px*.94+pz*.76,b=px*.31-pz*.37;
+    const clumps=Math.sin(a*2.68+b*1.8);
+    const swell=.5+.5*Math.sin(b+.56*Math.sin(a*.4));
+    const drift=Math.sin(.143*px+.21*pz);
+    const crown=1-(2*t/length-1)**2;
+    const mound=run.pile?
+          run.pile*crown*(.94+.14*Math.sin(a)+.073*clumps):
+          taper*(.524+.566*swell+.155*Math.sin(a)+.085*clumps+.13*drift+
+            .41*Math.exp(-((margin-1.85)**2)*.7));
+    const width=radius*(.84+.104*swell+.052*clumps)*(run.pile?Math.sqrt(crown):1);
+    return {a,b,clumps,mound,width};
+  }
   function geometry(T,limit){
     const g=new T.BufferGeometry();
     const v=new T.BufferAttribute(new Float32Array(limit*step*3),3);
@@ -32,18 +48,7 @@ const Snowbanks=(()=>{
         if(i!==start&&i!==end&&i%(range>4900?4:range>1296?2:1))continue;
         if(row>=limit)return;
         const t=i*delta,px=x+t*ux,pz=z+t*uz;
-        const margin=Math.min(t,length-t);
-        const taper=Math.sqrt(clamp(margin/1.24));
-        const a=px*.94+pz*.76,b=px*.31-pz*.37;
-        const clumps=Math.sin(a*2.68+b*1.8);
-        const swell=.5+.5*Math.sin(b+.56*Math.sin(a*.4));
-        const drift=Math.sin(.143*px+.21*pz);
-        const crown=1-(2*t/length-1)**2;
-        const mound=run.pile?
-          run.pile*crown*(.94+.14*Math.sin(a)+.073*clumps):
-          taper*(.524+.566*swell+.155*Math.sin(a)+.085*clumps+.13*drift+
-            .41*Math.exp(-((margin-1.85)**2)*.7));
-        const width=radius*(.84+.104*swell+.052*clumps)*(run.pile?Math.sqrt(crown):1);
+        const {a,b,clumps,mound,width}=section(run,t,px,pz);
         for(let j=0;j<step;j++){
           const u=j/(step-1),r=u*2-1;
           const rough=Math.sin(1.85*a+2.71*j+clumps)*Math.sin(5.31*b-j);
@@ -76,6 +81,8 @@ const Snowbanks=(()=>{
         ...U,reach:{value:reach},packDepth:{value:1}},fog:true,
       vertexShader:`
         uniform float winter,reach,packDepth;
+        uniform sampler2D powderMap;
+        uniform vec3 powderTile;
         varying vec3 surface;
         varying vec2 relief;
         #include <fog_pars_vertex>
@@ -84,6 +91,11 @@ const Snowbanks=(()=>{
           float farEdge=smoothstep(reach-43.,reach-23.,distance(position.xz,cameraPosition.xz));
           vec3 pos=position;
           pos.y*=(1.-farEdge)*(winter>1.5?.49:packDepth);
+          if(winter<1.5&&powderTile.z>0.){
+            vec2 tile=(pos.xz-powderTile.xy)/powderTile.z;
+            float edge=max(abs(tile.x-.5),abs(tile.y-.5));
+            if(edge<.49)pos.y*=1.-.975*texture2D(powderMap,tile).b*(1.-smoothstep(.38,.49,edge));
+          }
           pos.y-=farEdge*.05;
           surface=pos;relief=tone;
           vec4 mvPosition=viewMatrix*vec4(pos,1.);
@@ -232,7 +244,23 @@ const Snowbanks=(()=>{
       }
       batch.finish();
     }
-    return {tick};
+    function heightAt(x,z){
+      let peak=0;
+      for(const span of nearby){
+        if(span.distance>900)break;
+        const dx=x-span.x,dz=z-span.z;
+        const t=dx*span.ux+dz*span.uz,lateral=dx*span.nx+dz*span.nz;
+        if(t<=0||t>=span.length||Math.abs(lateral)>=span.radius)continue;
+        const p=section(span,t,span.x+t*span.ux,span.z+t*span.uz);
+        const ratio=lateral/p.width;
+        if(Math.abs(ratio)>=1)continue;
+        const u=(ratio-.196*Math.sin(p.a*.87)*(1-ratio*ratio)+1)*.5*(step-1);
+        const k=Math.floor(u);
+        peak=Math.max(peak,p.mound*(profile[k]+(u-k)*(profile[k+1]-profile[k])));
+      }
+      return peak*(.69+.31*depth);
+    }
+    return {tick,heightAt};
   }
   return {geometry,create,drift};
 })();

@@ -209,3 +209,19 @@ test('tree drifts share the kerb mesh, stay on open ground and grow without rebu
   b.tick(0,at,.1);assert.equal(m.visible,false);
   b.tick(3,at,.1);assert.equal(depth.value,first);
 });
+
+test('a complete rain stroke drains carried beads, then fresh drops arrive',()=>{
+  for(const rain of [1,2]){
+    const sheet=glass.create(THREE,pos,uv,2,1,true);
+    const blades=[{pu:.18,pv:.06,len:.68,inner:.08,rest:0,limit:1.75}];
+    const tick=(a,b)=>sheet.tick(.05,rain,90,true,600,blades,a,b);
+    for(let i=0;i<30;i++)tick(0,0);
+    assert.ok(sheet.mesh.visible);
+    for(let i=1;i<=12;i++)tick((i-1)*.16,i*.16);
+    for(let i=12;i>=1;i--)tick(i*.16,(i-1)*.16);
+    assert.equal(sheet.mesh.geometry.drawRange.count,0);
+    tick(0,0);assert.ok(!sheet.mesh.visible);
+    for(let i=0;i<6;i++)tick(0,0);
+    assert.ok(sheet.mesh.visible);
+  }
+});

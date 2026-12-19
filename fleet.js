@@ -71,15 +71,18 @@ const CityFleet=(()=>{
     }
     return new T.CanvasTexture(sheet);
   }
-  function material(T,{axles,plate},word,numbers){
+  function material(T,{axles,plate},word,numbers,wet){
     const m=new T.MeshLambertMaterial({vertexColors:true});
     m.customProgramCacheKey=()=>word?'fleet-patrol':'fleet-road';
     m.onBeforeCompile=shader=>{
       shader.uniforms.axles={value:axles};
+      shader.uniforms.fleetWet=wet||{value:new T.Vector4()};
       shader.uniforms.label={value:plate};shader.uniforms.numbers={value:numbers};
       shader.vertexShader=`
+        uniform vec4 fleetWet;
         attribute vec2 fleetPart;
         attribute vec4 signalState;
+        attribute vec2 snowState;
         uniform vec4 axles;
         uniform vec3 label;
         varying vec3 plateUV;
@@ -121,6 +124,11 @@ const CityFleet=(()=>{
       `).replace('#include <beginnormal_vertex>','vec3 objectNormal=spinN;')
         .replace('#include <begin_vertex>',`
           vec3 transformed=local;
+          if(role<2.5||role==7.||role==8.){
+            float snow=smoothstep(.24,.91,spinN.y)*smoothstep(.36,.79,position.y)*snowState.x;
+            float frost=role==1.?snowState.y*.45:0.;
+            vColor=mix(vColor,vec3(.74,.831,.96),max(snow,frost));
+          }
           if(role<1.5){
             vec3 eye=normalize((modelViewMatrix*instanceMatrix*vec4(local,1.)).xyz);
             float rim=1.-abs(dot(eye,normalize(transformedNormal)));
@@ -128,6 +136,8 @@ const CityFleet=(()=>{
             float sky=smoothstep(-.1,.48,bounce.y);
             float stripe=1.-smoothstep(.05,.16,abs(bounce.y-.12));
             if(role>.5)vColor*=.42+.47*sky;
+            vColor*=1.-.21*fleetWet.z;
+            vColor+=vec3(.54,.71,.88)*fleetWet.z*(.14*stripe+.095*rim*rim)*sky;
             vColor+=vec3(.65,.76,.93)*stripe*(.07+.085*rim);
             vColor+=vec3(.63,.8,1.)*(.016+rim*rim*.14)*sky*(role>.5?1.15:.57);
           }
@@ -149,7 +159,7 @@ const CityFleet=(()=>{
     };
     return m;
   }
-  function create(T,geometry,parking,pool,word,mobile){
+  function create(T,geometry,parking,pool,word,mobile,wet){
     const bays=new Map(),counts=types.map(()=>32);
     const key=(x,z)=>Math.floor(x/100)*65536+Math.floor(z/100);
     parking.forEach(c=>{
@@ -163,19 +173,21 @@ const CityFleet=(()=>{
     const meshes=geometry.map((g,i)=>{
       const a=new T.InstancedBufferAttribute(new Float32Array(4*counts[i]),4);
       g.setAttribute('signalState',a.setUsage(T.DynamicDrawUsage));
-      const o=pool(g,material(T,g.userData,i===6?word:null,numbers),counts[i]);
+      g.setAttribute('snowState',new T.InstancedBufferAttribute(new Float32Array(2*counts[i]),2).setUsage(T.DynamicDrawUsage));
+      const o=pool(g,material(T,g.userData,i===6?word:null,numbers,wet),counts[i]);
       o.name='Fleet_'+types[i];o.receiveShadow=true;
       o.instanceColor=new T.InstancedBufferAttribute(new Float32Array(counts[i]*3),3).setUsage(T.DynamicDrawUsage);
       return o;
     });
     const mat=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),2.65),color=new T.Color();
-    function draw(i,seed,m,travel,night,turn,stop){
+    function draw(i,seed,m,travel,night,turn,stop,snow=0,ice=0){
       const obj=meshes[i],slot=obj.count++;
       const paint=i===5?0xf9aa1d:i===6?0xe1e6e9:i===7?0xd4d7da:i===8?0xf9bd29:paints[seed%paints.length];
       obj.setMatrixAt(slot,m);obj.setColorAt(slot,color.setHex(paint));
+      obj.geometry.attributes.snowState.setXY(slot,snow,ice);
       obj.geometry.attributes.signalState.setXYZW(slot,travel,night+(night<0?-1:1)*(seed%8)/16,turn,stop);
     }
-    function park(camera,frustum,level,shadow){
+    function park(camera,frustum,level,shadow,snow=0){
       const p=camera.matrixWorld.elements,x=p[12],z=p[14],k=key(x,z);
       const radius=Math.min(camera.far+6,(mobile?130:210)*(1-level*.08));
       const n=Math.ceil(radius/100);
@@ -187,7 +199,7 @@ const CityFleet=(()=>{
           sphere.center.set(c[0],.72,c[1]);
           if(!frustum.intersectsSphere(sphere))continue;
           mat.makeRotationY(c[2]).setPosition(c[0],.02,c[1]);
-          draw(kind,seed,mat,0,-1,0,0);
+          draw(kind,seed,mat,0,-1,0,0,snow,snow*.62);
           mat.setPosition(c[0],.033,c[1]);
           shadow.setMatrixAt(shadow.count++,mat);count++;
         }
@@ -196,7 +208,7 @@ const CityFleet=(()=>{
     }
     function upload(){
       for(const o of meshes)if(o.count){
-        for(const a of [o.instanceColor,o.geometry.attributes.signalState]){
+        for(const a of [o.instanceColor,o.geometry.attributes.signalState,o.geometry.attributes.snowState]){
           a.updateRange.count=o.count*a.itemSize;a.needsUpdate=true;
         }
       }

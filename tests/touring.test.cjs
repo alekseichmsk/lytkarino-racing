@@ -44,3 +44,12 @@ test('winter compounds and water change axle adhesion and power tuning affects d
  assert.ok(s.tyreF>summer*2);c.power=2;c.drive=1;s.water=.8;run(1,40,2);
  assert.ok(s.tyreF<s.tyreR&&s.limit>1&&s.rwd);
 });
+
+test('a depression under one tyre unloads it before the opposite spring reacts',()=>{
+ const {m,w,run}=fixture();
+ run(6);w[0].roadY=-.046;run(1);
+ assert.ok(m.wheels[0].y<m.wheels[1].y);
+ assert.ok(m.wheels[0].load<m.wheels[1].load);
+ w[0].roadY=0;run(120);
+ assert.ok(Math.abs(m.wheels[0].y)<.006);
+});

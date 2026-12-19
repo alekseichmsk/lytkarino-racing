@@ -24,7 +24,7 @@ const Touring=(()=>{
     for(let i=0;i<4;i++){
      const a=wheels[i],t=tyres[i],x=(i%2?-1:1)*.84,z=i<2?1.59:-1.38;
      const ground=(t.sf>1?.026:t.sf===1?.008:.0015)*sat(speed/5);
-     const surface=ground*(.71*Math.sin((t.x||0)*1.6+(t.z||0)*1.41)+.29*Math.sin((t.z||0)*4.78-(t.x||0)*3.31));
+     const surface=(t.roadY||0)+ground*(.71*Math.sin((t.x||0)*1.6+(t.z||0)*1.41)+.29*Math.sin((t.z||0)*4.78-(t.x||0)*3.31));
      const bump=a.bump>0?a.height*Math.sin(Math.PI*a.bump):0;
      a.bump=Math.max(0,a.bump-h*a.rate);
      const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z);
@@ -456,10 +456,10 @@ const Touring=(()=>{
    car.rotation.set(0,s.h,s.roll,'YXZ');
    car.position.y+=s.lift;
    if(s.landing){landing(s.landing);s.landing=null}
+   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
    if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
    watch.hidden=!film.available||!!window.__PLY?.foot;
    if(s.on)fuel=Math.max(0,fuel-dt*(.00002+.00031*s.thr));
-   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
   }
   function startTrial(){mode=0;goal.visible=false}

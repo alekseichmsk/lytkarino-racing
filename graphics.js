@@ -161,7 +161,10 @@ const RacingGraphics = (() => {
           uniform vec4 beamPose;
           uniform float streetLamps;
         ` + sh.fragmentShader;
-        if(kind==='paint'){
+        if(kind==='paint'||kind==='glass'){
+          sh.uniforms.bodySnow=uniforms.bodySnow;
+          sh.uniforms.panelClock=uniforms.rainClock;
+          sh.fragmentShader='uniform vec3 bodySnow; uniform float panelClock;\n'+sh.fragmentShader;
           sh.uniforms.carInverse=uniforms.carInverse;
           sh.uniforms.soiling=uniforms.soiling;sh.uniforms.grimeMap=uniforms.grimeMap;
           sh.vertexShader='uniform mat4 carInverse; varying vec3 paintLocal;\n'+sh.vertexShader.replace(
@@ -249,6 +252,38 @@ const RacingGraphics = (() => {
           vec2 lights = (nearBlock.gb+.53*farBlock.gb)*streetLamps;
           reflection += vec3(1.,.55,.23)*(lights.x*.58+lights.y)*smoothstep(-.12,.08,ray.y);
         ` + finish[kind];
+        if(kind==='paint'||kind==='glass')code+=`
+          if(soiling.z>.001){
+            vec2 uvWet=vec2(paintLocal.x+paintLocal.z*.77,paintLocal.y+paintLocal.z*.32);
+            vec3 streak=texture2D(grimeMap,uvWet*vec2(1.63,.118)+vec2(0.,panelClock*.013)).rgb;
+            float topWet=abs(inverseTransformDirection(normal,viewMatrix).y);
+            float runWet=smoothstep(.57,.81,streak.g)*(1.-topWet);
+            vec2 cellWet=uvWet*vec2(106.,93.);
+            vec2 jitter=texture2D(grimeMap,floor(cellWet)*.051).gb;
+            vec2 drop=fract(cellWet)-.18-.64*jitter;
+            float ring=1.-smoothstep(.05,.16,abs(length(drop)-.18));
+            float bead=ring*smoothstep(.45,.72,jitter.y)*(1.-smoothstep(3.,10.,length(vViewPosition)));
+            float film=soiling.z*(.67+.26*topWet);
+            outgoingLight=mix(outgoingLight,outgoingLight*.67+reflection*(.31+.24*runWet+.27*fresnel),film);
+            outgoingLight+=film*bead*(.13+.47*max(.0,drop.y)*3.)*(cityFill+.2);
+          }
+          // A stable mask in vehicle space keeps frost attached to a
+          // turning body. Thin ice lingers after loose powder has blown off.
+          if(bodySnow.x+bodySnow.y>.001){
+            vec3 pSnow=paintLocal;
+            vec2 uvSnow=pSnow.xz+vec2(.31,.67)*pSnow.y;
+            vec3 grit=texture2D(grimeMap,uvSnow*.42).rgb;
+            float drift=texture2D(grimeMap,uvSnow*.163).g;
+            float upSnow=inverseTransformDirection(normal,viewMatrix).y;
+            float topSnow=smoothstep(.35,.91,upSnow)*smoothstep(.46,1.04,pSnow.y);
+            float frostBand=smoothstep(.29,.83,grit.r+.38*drift);
+            float crust=bodySnow.y*(.22+.61*frostBand)*smoothstep(.26,.64,pSnow.y);
+            float cover=topSnow*smoothstep(.09,.78,bodySnow.x*(.59+.69*drift+.46*grit.b)+bodySnow.z*.52);
+            vec3 frozen=(vec3(.058,.096,.155)+cityFill*vec3(.68,.77,.86))*(.81+.35*grit.g);
+            outgoingLight=mix(outgoingLight,frozen*.71+reflection*.28,crust*.72);
+            outgoingLight=mix(outgoingLight,frozen,cover*.99);
+            diffuseColor.a=max(diffuseColor.a,max(cover,.78*crust));
+          }`;
       } else if (kind === 'walnut' || kind === 'hide' || kind === 'console') {
         // Wide reflections from the side windows roll over the moving wheel.
         if(kind==='paint'){
@@ -557,6 +592,8 @@ const RacingGraphics = (() => {
     map.flipY = false;
     const U = {
       soiling:{value:new THREE.Vector4(0,0,0,0)},grimeMap:{value:grimeTexture()},carInverse:{value:new THREE.Matrix4()},rainClock:{value:0},
+      bodySnow:{value:new THREE.Vector3()},parkSnow:{value:0},
+      powderMap:{value:null},powderTile:{value:new THREE.Vector3()},powderDepth:{value:0},
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
@@ -831,7 +868,7 @@ const RacingGraphics = (() => {
               float reach = 1.-smoothstep(.37,.499,max(edge.x,edge.y));
               vec2 lowEdge = abs(lo-.5);
               low *= 1.-smoothstep(.37,.499,max(lowEdge.x,lowEdge.y));
-              float film = uWetA*(.46+.54*grazing*grazing)*(.83+.64*aPud-.48*grit);
+              float film = uWetA*(.38+.62*grazing*grazing)*(.51+1.06*aPud-.36*grit);
               float cover = max(low.r,high.r*reach);
               vec3 wash = citySky*(1.-.85*cover)*vec3(.62,.78,.96);
               float windows = low.g*.67+high.g*.52*reach;

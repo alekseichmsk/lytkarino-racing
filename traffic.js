@@ -359,12 +359,20 @@ const CityTraffic=(()=>{
     const transitG=new T.BufferGeometry();
     transitG.setAttribute('position',new T.Float32BufferAttribute(pos,3));
     transitG.setAttribute('color',new T.Float32BufferAttribute(colors,3));transitG.computeVertexNormals();
-    const buses=pool(transitG,new T.MeshLambertMaterial({vertexColors:true}),32);
-    const bodies=variants.map(v=>pool(v[1],v[2],32));
+    function legacy(g,m){
+      if(!kit?.snow)return pool(g,m,32);
+      const shell=new T.BufferGeometry();
+      for(const [name,a] of Object.entries(g.attributes))shell.setAttribute(name,a);
+      shell.setIndex(g.index);
+      shell.setAttribute('snowLoad',new T.InstancedBufferAttribute(new Float32Array(32),1).setUsage(T.DynamicDrawUsage));
+      return pool(shell,Snowpack.parkMaterial(m,null,kit.wet),32);
+    }
+    const buses=legacy(transitG,new T.MeshLambertMaterial({vertexColors:true}));
+    const bodies=variants.map(v=>legacy(v[1],kit?.snow?v[2].clone():v[2]));
     const patrolBody=variants[1]||variants[0],patrolG=patrolBody[1];
     patrolG.computeBoundingBox();
     const roof=patrolG.boundingBox.max.y;
-    const patrol=pool(patrolG,Pursuit.livery(T,patrolBody[2]),32);
+    const patrol=legacy(patrolG,Pursuit.livery(T,patrolBody[2]));
     pos.length=colors.length=0;
     add(0,roof+.04,0,1.18,.075,.27,0x151820);
     add(0,roof+.137,0,.35,.117,.23,0xe2e4de);
@@ -419,7 +427,7 @@ const CityTraffic=(()=>{
     spill.layers.set(0);shadow.layers.set(0);
     spill.renderOrder=3;
     const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
-    const fleet=kit&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile);
+    const fleet=kit?.geometry&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile,kit.wet);
     if(fleet)all.push(...fleet.meshes);
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
@@ -428,7 +436,7 @@ const CityTraffic=(()=>{
       for(const o of all)o.count=0;
       const tickLight=((sim.filmTime??sim.clock??0)*1000)%740<370,night=lighting(),power=lightPower(),wet=rain()*.5;
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      sim.stats.parkedFleet=fleet?fleet.park(camera,frustum,kit.budget(),shadow):0;
+      sim.stats.parkedFleet=fleet?fleet.park(camera,frustum,kit.budget(),shadow,kit.snow?.value):0;
       for(const a of sim.playback||sim.cars){
         sphere.radius=a.bus===1?3.7:a.bus?3.1:2.6;
         sphere.center.set(a.x,.8,a.z);
@@ -440,9 +448,10 @@ const CityTraffic=(()=>{
         const side=(Math.floor(flash)&1)?1:-1;
         if(kind>=0){
           const stop=a.braking?1:0;
-          fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop);
+          fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop,a.snowCover,a.ice);
         }else{
           if(a.bus===2)m.scale(scale.set(.89,.89,.8));
+          body.geometry.attributes.snowLoad?.setX(body.count,a.snowCover||0);
           body.setMatrixAt(body.count++,m);
           if(a.badge)bars.setMatrixAt(bars.count++,m);
         }
@@ -498,6 +507,7 @@ const CityTraffic=(()=>{
       for(const o of all){
         o.visible=!!o.count;
         if(!o.count)continue;
+        if(o.geometry.attributes.snowLoad)o.geometry.attributes.snowLoad.needsUpdate=true;
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
       fleet?.upload();

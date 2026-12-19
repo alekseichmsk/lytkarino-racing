@@ -247,7 +247,7 @@ const Handling=(()=>{
       // Drive torque shifts with the rear clutch. Braking still uses
       // independent tyre friction, unaffected by throttle bias.
       const torqueBias=fxR>0&&!handbrake&&st.thr>.05?st.rearBias??biasR:biasR;
-      const splitYaw=dir*(st.waterPull||0)-.838*fxF*biasF-.851*fxR*torqueBias;
+      const splitYaw=dir*((st.waterPull||0)+(st.snowPull||0))-.838*fxF*biasF-.851*fxR*torqueBias;
       moment+=clamp(splitYaw*(st.dscOn?.43:.88),-1900,1900);
       // Integrate the force, then rotate the velocity into the new body
       // frame. Yaw alone must neither destroy nor create kinetic energy.

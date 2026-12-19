@@ -402,6 +402,9 @@ const BMW = (() => {
           m.color.setHex(0x173f80);m.metalness=.53;m.roughness=.275;
           RacingGraphics.grade(m,'paint',U);
           break;
+        case 'D_Glass': // panoramic roof
+          RacingGraphics.grade(m,'glass',U);
+          break;
         case 'WINDOWS':
           m.color.setHex(0x37475a);m.roughness=.18;m.opacity=.24;m.depthWrite=false;
           m.side=THREE.FrontSide;

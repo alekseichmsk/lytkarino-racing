@@ -25,7 +25,7 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,last:null,weight:undefined,missing:false});
+        kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false});
     }
     function update(st,weather,dt,materialAt,puddle,poolScale){
       const water=poolScale??(weather===2?1:weather===1?.57:0);

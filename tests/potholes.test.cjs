@@ -1,0 +1,70 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {runInNewContext}=require('node:vm');
+const T=require('../lib/three.r149.min.js');
+const src=f=>fs.readFileSync(require.resolve('../'+f+'.js'),'utf8');
+const {Potholes,RoadSpace}=runInNewContext(['graphics','roads','potholes'].map(src).join('\n')+'\n({Potholes,RoadSpace})',{Math});
+const road=RoadSpace.index([{w:10,p:[[-70,0],[70,0]]}]);
+function fixture(){
+  const scene=new T.Scene(),mat=new T.MeshStandardMaterial();
+  const pits=Potholes.create(T,scene,road,mat,{});
+  const candidates=[];
+  for(let i=-8;i<=7;i++)for(let j=-1;j<=0;j++){
+    const p=pits.layout.cell(i,j);
+    if(p)candidates.push(p);
+  }
+  assert.ok(candidates.length>2);
+  return {pits,candidates,mat};
+}
+test('road depressions have actual depth, remain off the verge and persist across streaming',()=>{
+  const {pits,candidates}=fixture();
+  const p=candidates[0];
+  pits.tick(p,0,.1,0,0);
+  const g=pits.mesh.geometry;
+  assert.ok(g.drawRange.count>0);
+  let min=1;
+  for(let k=0;k<g.drawRange.count;k++){
+    const i=g.index.getX(k),a=g.attributes.position;
+    assert.ok(road.covers(a.getX(i),a.getZ(i)));
+    min=Math.min(min,a.getY(i));
+  }
+  assert.ok(min<.047&&min>0);
+  for(const a of candidates){
+    assert.ok(Math.abs(pits.layout.sample(a.x,a.z)-a.depth)<1e-8);
+    assert.ok(pits.layout.sample(a.x,a.z+a.rz)<.00001);
+  }
+  for(let j=0;j<12;j++)pits.tick({x:j*210,z:-60},0,.1,0,0);
+  pits.tick(p,0,.1,0,0);
+  assert.ok(Math.abs(pits.layout.sample(p.x,p.z)-p.depth)<1e-8);
+});
+test('water fills a bowl from below, one splash fires on entry, snow supports the wheel',()=>{
+  const {pits,candidates}=fixture(),p=candidates[0],w={x:p.x,z:p.z,sf:0,depth:0};
+  pits.tick(p,0,.1,0,0);pits.wheel(w);
+  assert.equal(w.pool,0);assert.ok(w.roadY<-.01);
+  pits.tick(p,2,2,2,0);pits.wheel(w);
+  assert.ok(w.pool>0&&w.splash>0);
+  assert.ok(pits.pool(p.x,p.z)>pits.pool(p.x,p.z+.75*p.rz));
+  const before=w.pool;
+  w.splash=0;
+  pits.tick(p,2,6,2,0);pits.wheel(w);
+  assert.ok(w.pool>before);assert.equal(w.splash,0);
+  w.x+=3;pits.wheel(w);w.x-=3;pits.wheel(w);assert.ok(w.splash>0);
+  pits.tick(p,3,1,0,.135);pits.wheel(w);
+  assert.equal(w.pool,0);assert.ok(Math.abs(w.roadY)<.0001);
+});
+test('a fast crossing registers a short dip and one burst between physics poses',()=>{
+  const {pits,candidates}=fixture(),p=candidates[0];
+  const wheel={x:p.x,z:p.z-1.05,sf:0,depth:0};
+  pits.tick(p,2,12,2,0);
+  pits.wheel(wheel);
+  wheel.z+=2.1;pits.wheel(wheel);
+  assert.equal(wheel.pool,0);
+  assert.ok(wheel.splash>.01&&wheel.roadY<-.01);
+  wheel.splash=0;wheel.z-=8;pits.wheel(wheel);
+  assert.equal(wheel.splash,0);
+  pits.tick(p,3,1,0,.129);
+  wheel.z=p.z;pits.wheel(wheel);
+  assert.ok(wheel.snowKick>0&&wheel.splash===0);
+});

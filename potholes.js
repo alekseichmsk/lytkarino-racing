@@ -1,0 +1,209 @@
+// One deterministic depression per eligible street cell. The tyre sampler,
+// cutout in the asphalt and bowl geometry all use the same quantised centres.
+const Potholes=(()=>{
+  'use strict';
+  const size=16,step=7,span=size*step;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  function profile(r){
+    const t=clamp((r-.32)/.61);
+    return 1-t*t*(3-2*t);
+  }
+  // Third and fifth harmonics break up the lip. Use identical algebra
+  // in the fragment cutout so the road never covers the inside wall.
+  function edge(x,y){
+    return 1+.092*y*(3-4*y*y)+.069*x*(5-20*x*x+16*x*x*x*x);
+  }
+  function layout(road){
+    const grid=new Map();
+    function cell(i,j){
+      const key=i*65536+j;
+      if(grid.has(key))return grid.get(key);
+      let seed=Math.imul(i,1597334677)^Math.imul(j,3812015801)^27419;
+      function rnd(){
+        seed=Math.imul(seed^(seed>>>16),2246822507);
+        return (seed>>>0)/4294967296;
+      }
+      let q=null;
+      if(rnd()<.64){
+        const a=44+Math.floor(rnd()*168),b=44+Math.floor(rnd()*168);
+        const x=(i+a/255)*step,z=(j+b/255)*step;
+        const c=48+Math.floor(rnd()**1.5*199),d=1+Math.floor(rnd()*254);
+        const rx=c/255,rz=.29+.58*d/255;
+        if(road.covers(x,z,-Math.max(rx,rz)*1.5-.08)){
+          q={x,z,a,b,c,d,rx,rz,skew:(d/255-.5)*.8,depth:.014+.043*rx};
+        }
+      }
+      if(grid.size>=768)grid.delete(grid.keys().next().value);
+      grid.set(key,q);return q;
+    }
+    function sample(x,z,water=1){
+      const p=cell(Math.floor(x/step),Math.floor(z/step));
+      if(!p)return 0;
+      const dx=(x-p.x)/p.rx,dz=(z-p.z)/p.rz-dx*p.skew;
+      const r=Math.sqrt(dx*dx+dz*dz);
+      return p.depth*Math.max(0,profile(r>0?r/edge(dx/r,dz/r):0)+water-1);
+    }
+    return {cell,sample};
+  }
+  function create(T,scene,road,asphalt,U){
+    const holes=layout(road);
+    const data=new Uint8Array(size*size*4),map=new T.DataTexture(data,size,size);
+    const origin=new T.Vector2(),fill=new T.Vector2();
+    const uniforms={pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
+    Object.assign(U,uniforms);
+    RacingGraphics.patch(asphalt,'potholes',sh=>{
+      Object.assign(sh.uniforms,uniforms);
+      sh.fragmentShader='uniform sampler2D pitCells; uniform vec2 pitOrigin;\n'+sh.fragmentShader.replace(
+        '#include <clipping_planes_fragment>',`vec2 pitUV=(streetCoord-pitOrigin)/${span}.;
+          if(max(abs(pitUV.x-.5),abs(pitUV.y-.5))<.5){
+            vec4 hole=texture2D(pitCells,pitUV);
+            if(hole.b>.0){
+              vec2 v=(fract(streetCoord/${step}.)-hole.rg)*${step}./vec2(hole.b,.29+.58*hole.a);
+              v.y-=v.x*(hole.a-.5)*.8;
+              float r=length(v);
+              vec2 a=v/max(.00001,r);
+              float lip=1.+.092*a.y*(3.-4.*a.y*a.y)+.069*a.x*(5.-20.*a.x*a.x+16.*a.x*a.x*a.x*a.x);
+              if(r<.967*lip)discard;
+            }
+          }
+          #include <clipping_planes_fragment>`);
+    });
+    const slices=20,rings=[0,.21,.38,.54,.67,.78,.87,.94,1.035],cap=size*size;
+    const g=new T.BufferGeometry();
+    const pos=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
+    const shape=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
+    const index=new T.BufferAttribute(new Uint16Array(cap*(rings.length-1)*slices*6),1);
+    // Only eligible road cells have geometry. Bound the 16-bit index buffer
+    // using the maximum number of vertices, including every cell.
+    g.setAttribute('position',pos.setUsage(T.DynamicDrawUsage));
+    g.setAttribute('basin',shape.setUsage(T.DynamicDrawUsage));g.setIndex(index);
+    let count=0;
+    for(let i=0;i<cap;i++)for(let j=1;j<rings.length;j++)for(let k=0;k<slices;k++){
+      const lo=(i*rings.length+j-1)*slices,a=lo+k,b=lo+(k+1)%slices;
+      index.setXYZ(count,a,b,a+slices);index.setXYZ(count+3,b,b+slices,a+slices);count+=6;
+    }
+    g.setDrawRange(0,0);
+    const mat=new T.ShaderMaterial({
+      uniforms:{...U,...uniforms,...T.UniformsUtils.clone(T.UniformsLib.fog),gravel:{value:asphalt.map}},
+      fog:true,side:T.DoubleSide,
+      vertexShader:`
+        attribute vec3 basin;
+        uniform vec2 pitFill;
+        varying vec3 world;
+        varying vec3 info;
+        #include <fog_pars_vertex>
+        void main(){
+          float water=max(0.,basin.y-basin.z*(1.-pitFill.x));
+          float packed=min(basin.y,pitFill.y);
+          world=position;
+          world.y+=max(water,packed);
+          info=vec3(basin.x,water,packed);
+          vec4 mvPosition=viewMatrix*vec4(world,1.);
+          gl_Position=projectionMatrix*mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader:`
+        varying vec3 world;
+        varying vec3 info;
+        uniform float cityFill,streetLamps,beamStrength,streetSun,rainClock,winter,waterMix;
+        uniform vec3 citySky;
+        uniform vec4 beamPose;
+        uniform sampler2D streetMap,gravel,waterImage;
+        uniform mat4 waterVP;
+        uniform vec2 streetOrigin,pitFill;
+        #include <fog_pars_fragment>
+        void main(){
+          vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+          vec3 stone=texture2D(gravel,world.xz*.87).rgb;
+          vec3 light=texture2D(streetMap,(world.xz-streetOrigin)/160.).rgb;
+          float wet=smoothstep(.0001,.004,info.y);
+          float rim=smoothstep(.71,.95,info.x);
+          vec3 rock=(.024+stone*1.22)*(.27+.67*rim+.42*abs(n.y))*(.15+.86*cityFill);
+          rock*=1.-.21*pitFill.x;
+          rock+=vec3(.076,.085,.097)*rim*cityFill;
+          rock*=.91+.22*fract(dot(floor(world.xz*82.),vec2(.385,.611)));
+          vec2 ripple=.0035*sin(world.zx*31.+rainClock*4.);
+          vec3 water=citySky*(.17+.48*cityFill)+vec3(.023,.045,.086);
+          if(waterMix>.1&&wet>.0){
+            vec4 uv=waterVP*vec4(world,1.);
+            water=mix(water,texture2D(waterImage,clamp(.5+.5*uv.xy/uv.w+ripple,.001,.999)).rgb,.73);
+          }
+          vec3 col=mix(rock,water,wet*.83);
+          if(winter>.5){
+            vec3 frost=vec3(.056,.085,.13)+cityFill*vec3(.72,.79,.87);
+            col=mix(col,frost,winter>1.5?.6:.71+.29*smoothstep(.0,.015,info.z));
+          }
+          vec2 car=world.xz-beamPose.xy;
+          float d=dot(car,beamPose.zw),side=abs(dot(car,vec2(beamPose.w,-beamPose.z)));
+          float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
+            (1.-smoothstep(.32,1.,side/(2.+.35*max(0.,d))));
+          col*=1.-light.r*streetSun;
+          col+=light.g*streetLamps*vec3(.87,.49,.21)+beamStrength*lamp*vec3(.18,.22,.29);
+          gl_FragColor=vec4(col,1.);
+          #include <tonemapping_fragment>
+          #include <encodings_fragment>
+          #include <fog_fragment>
+        }`
+    });
+    const mesh=new T.Mesh(g,mat);
+    mesh.name='Road depressions';mesh.frustumCulled=false;mesh.userData.__noc=true;scene.add(mesh);
+    let gx,gz;
+    function move(x,z){
+      const ax=Math.floor(x/(step*4))*4-6,az=Math.floor(z/(step*4))*4-6;
+      if(gx===ax&&gz===az)return;
+      gx=ax;gz=az;origin.set(ax*step,az*step);
+      data.fill(0);let v=0;
+      for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+        const p=holes.cell(ax+i,az+j);
+        if(!p)continue;
+        data.set([p.a,p.b,p.c,p.d],(j*size+i)*4);
+        for(const r of rings)for(let k=0;k<slices;k++){
+          const a=k*2*Math.PI/slices,u=Math.cos(a),v0=Math.sin(a),s=r*edge(u,v0);
+          const dx=s*u,dz=s*v0+dx*p.skew;
+          const depth=p.depth*profile(r);
+          pos.setXYZ(v,p.x+dx*p.rx,.071-depth,p.z+dz*p.rz);
+          shape.setXYZ(v++,r,depth,p.depth);
+        }
+      }
+      for(const a of [pos,shape]){a.updateRange.count=v*3;a.needsUpdate=true;}
+      g.setDrawRange(0,v/(rings.length*slices)*(rings.length-1)*slices*6);
+      map.needsUpdate=true;
+    }
+    function tick(st,w,dt,rain,depth){
+      move(st.x,st.z);
+      const target=w>=3?0:Math.min(1,rain*.72);
+      fill.x=w>=3?0:clamp(fill.x+(target-fill.x)*(1-Math.exp(-dt*(target>fill.x?.3:.065))));
+      fill.y=w===3?Math.max(0,depth-.028):0;
+    }
+    function wheel(t){
+      const h=t.sf===0?holes.sample(t.x,t.z):0;
+      t.roadY=-Math.max(0,h-fill.y);
+      if(fill.y>0&&h>.006&&!(t.holeDepth>.006))t.snowKick=Math.min(h,fill.y);
+      t.holeDepth=h;
+      const now=h?holes.sample(t.x,t.z,fill.x):0;
+      // Preserve brief impacts between updates at motorway speeds.
+      const dx=t.x-t.lastPitX,dz=t.z-t.lastPitZ,d2=dx*dx+dz*dz;
+      if(d2>.036&&d2<9&&t.sf===0&&!t.missing){
+        const steps=Math.ceil(Math.sqrt(d2)/.17);
+        for(let i=1;i<steps;i++){
+          const x=t.lastPitX+dx*i/steps,z=t.lastPitZ+dz*i/steps;
+          const dip=holes.sample(x,z);
+          t.roadY=Math.min(t.roadY,fill.y-dip);
+          if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
+          if(fill.x>0&&!(t.pool>.004))t.splash=Math.max(t.splash||0,holes.sample(x,z,fill.x));
+        }
+      }
+      t.lastPitX=t.x;t.lastPitZ=t.z;t.previousDip=h;
+      if(now)t.depth=Math.max(t.depth,Math.min(1,now/.036));
+      // Preserve a short burst until the next rendered frame, even when
+      // several physics steps fit into that frame.
+      if(now>.004&&!(t.pool>.004))t.splash=Math.max(t.splash||0,now);
+      t.pool=now;
+    }
+    function pool(x,z){
+      return fill.x>0?Math.min(1,holes.sample(x,z,fill.x)/.036):0;
+    }
+    return {tick,wheel,layout:holes,fill,mesh,pool};
+  }
+  return {create,layout,profile};
+})();

@@ -1,0 +1,121 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {runInNewContext}=require('node:vm');
+const T=require('../lib/three.r149.min.js');
+const load=(file,name)=>runInNewContext(fs.readFileSync(require.resolve('../'+file+'.js'),'utf8')+'\n'+name,{Math});
+const Snow=load('snowpack','Snowpack');
+const Weather=load('weather','CityWeather');
+const road={covers:(x,z)=>Math.abs(x)<4};
+function setup(heightAt=()=>0){
+  const scene=new T.Scene();
+  const U={powderMap:{value:null},powderTile:{value:new T.Vector3()},powderDepth:{value:0},
+    bodySnow:{value:new T.Vector3()},parkSnow:{value:0}};
+  const pack=Snow.create(T,scene,true,road,U,{heightAt});
+  const player={x:0,z:0,h:0,v:10,vl:0,road:true};
+  return {scene,U,pack,player};
+}
+test('fresh snow accumulates, four wheel paths compress, banks build up and ruts refill',()=>{
+  const f=Snow.field(road);
+  f.advance(1);
+  const shallow=f.depth;
+  f.advance(90);
+  assert.ok(f.depth>shallow*2);
+  f.trace({x:0,z:-2,h:0},{x:0,z:1,h:0},.84,1.45,1.52);
+  for(const x of [-.84,.84]){
+    assert.ok(f.sample(x,-2.5)<f.depth*.45);
+    assert.ok(f.sample(x,2)<f.depth*.45);
+  }
+  assert.equal(f.sample(0,0),f.depth);
+  assert.ok(f.sample(1.04,0)>f.depth);
+  f.advance(39);
+  assert.equal(f.sample(.84,0),f.depth);
+  f.trace({x:0,z:0,h:0},{x:0,z:20,h:0},.84,1.45,1.52);
+  assert.equal(f.sample(.84,10),f.depth);
+});
+
+test('track and crater texels agree with depth across tile seams and negative world coordinates',()=>{
+  const f=Snow.field(road,20),out=new Uint8Array(64*64*4);
+  f.advance(30);
+  f.stamp(-2.56,-.01,.31);f.stamp(2.56,-.1,.92,true);
+  f.write(out,-32,-32,64);
+  for(let i=0;i<64*64;i++){
+    const x=((i%64)-31.5)*.16,z=(Math.floor(i/64)-31.5)*.16;
+    assert.equal(out[i*4]>0,road.covers(x,z));
+    const h=f.depth*(1-.82*out[4*i+1]/255)+.024*out[4*i+3]/255;
+    assert.ok(Math.abs(f.sample(x,z)-h)<.0006);
+    assert.ok(Math.abs(f.sample(x,z,true)-out[i*4+2]/255)<.004);
+  }
+  for(let i=0;i<100;i++)f.stamp(-i*7,i*4,.31);
+  assert.ok(f.size<=20);
+  f.clear();assert.equal(f.size,0);
+});
+
+test('left tyre tracks change yaw, resistance and grip without changing the dry road',()=>{
+  const {player:s,pack}=setup();
+  const f=pack.field;
+  const measure=()=>{
+    Weather.contact(s,3,[1,.75],0,1);f.contact(s,0,1);
+    return {drag:s.snowDrag,pull:s.snowPull,grip:s.gripFront};
+  };
+  f.advance(.5);const fresh=measure();
+  f.advance(88);const deep=measure();
+  assert.ok(deep.drag>fresh.drag);
+  f.stamp(.838,1.45,.31);f.stamp(.851,-1.525,.31);
+  const split=measure();
+  assert.ok(split.drag<deep.drag&&split.grip<deep.grip&&split.pull<0);
+  assert.ok(Math.abs(split.pull)<1000);
+  Weather.contact(s,0,[1,.75],0,1);
+  assert.equal(s.grip,1);assert.equal(s.snowDrag,0);
+});
+
+test('an impact cuts into a bank and throws bounded debris, revisiting after thaw resets it',()=>{
+  const {pack,scene,player,U}=setup((x,z)=>z>2.36&&z<3.12?.92:0);
+  const tick=w=>pack.tick(w,.05,player,[]);
+  tick(3);assert.equal(pack.resistance,0);
+  player.z=.4;tick(3);
+  assert.ok(pack.field.sample(0,2.67,true)>.95);
+  assert.ok(pack.resistance>0&&pack.resistance<=12500);
+  const chunks=scene.getObjectByName('Displaced snow');
+  assert.ok(chunks.count>0&&chunks.count<=96);
+  const roadMesh=scene.getObjectByName('Packed snow');
+  assert.ok(roadMesh.visible);
+  const map=U.powderMap.value;
+  player.z=150;tick(3);assert.equal(pack.field.sample(0,60,true),0);
+  tick(0);assert.equal(pack.resistance,0);
+  assert.ok(!chunks.visible&&!roadMesh.visible);
+  assert.equal(pack.field.size,0);
+  tick(3);assert.equal(U.powderMap.value,map);
+  assert.equal(pack.field.sample(0,2.67,true),0);
+});
+
+test('traffic compacts snow independently of the player and a stationary car accumulates more',()=>{
+  const {player,pack,U}=setup();
+  player.v=0;
+  const car={x:2,z:-3,h:0,v:12};
+  for(let i=0;i<50;i++){
+    car.z+=.12;pack.tick(3,.01,player,[car]);
+  }
+  assert.ok(pack.field.sample(2.73,0)<pack.field.depth*.5);
+  assert.ok(U.bodySnow.value.x>car.snowCover);
+  assert.ok(U.parkSnow.value>car.snowCover);
+  player.free=true;player.z=1;pack.tick(3,.03,player,[car]);
+  assert.equal(pack.field.sample(-.84,1),pack.field.depth);
+});
+
+test('wind removes powder first and leaves a crust after long parking, ice thaws in rain',()=>{
+  const a={},b={};
+  for(let i=0;i<600;i++){
+    Snow.coat(a,3,.1,0);
+    if(i>=580)Snow.coat(b,3,.1,0);
+  }
+  const thick=a.snowCover;
+  for(let i=0;i<40;i++){Snow.coat(a,3,.1,30);Snow.coat(b,3,.1,30)}
+  assert.ok(a.snowCover<thick&&a.snowCover>.12&&a.snowCover>b.snowCover*3);
+  const ice=a.ice;
+  for(let i=0;i<180;i++)Snow.coat(a,4,.1,0);
+  assert.ok(a.ice>ice);
+  for(let i=0;i<900;i++)Snow.coat(a,2,.1,5);
+  assert.equal(a.ice,0);assert.equal(a.snowCover,0);
+});

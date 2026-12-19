@@ -296,6 +296,7 @@ const DriveEffects=(()=>{
         season=weather;cursor=total=0;geo.setDrawRange(0,0);
         for(const wheel of tyres.wheels)wheel.last=null;
       }
+      if(weather===3)return; // the snow surface already retains the tyre path
       const start=cursor;
       for(const w of tyres.wheels){
         if(w.missing){w.last=null;continue}
