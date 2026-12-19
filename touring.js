@@ -1,7 +1,7 @@
 // Extra loads and failure states are separate from the planar tyre solver.
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   let leak=0,roll=0,omega=0,air=0,dy=0,heat=0,bag=0;
@@ -138,7 +138,7 @@ const Touring=(()=>{
     const adhesion=grip*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
-   s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;
+   s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;s.studs=c.rubber===2;
    s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    heat=sat(heat+dt*leak*(.017+.059*s.thr)*(s.on?1:0));s.steam=leak+heat;
    s.dead=heat>=1;if(s.dead)s.on=false;
@@ -178,7 +178,7 @@ const Touring=(()=>{
  function create(T,{S,filmOptions,finish,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -432,11 +432,11 @@ const Touring=(()=>{
     flashAt=clock+9+Math.random()*14;blackout=clock+2.4;flash=clock+.21;
     bolt.position.set(s.x+Math.sin(s.h+.45)*59,0,s.z+Math.cos(s.h+.45)*59);
     document.querySelector('canvas')?.animate([{filter:'brightness(1.9)'},{filter:'brightness(1)'}],220);
-    const ac=window.__tourAudio;
+    const audio=filmOptions.audio(),ac=audio?.ac;
     if(ac?.state==='running'){
      const t=ac.currentTime+.65,b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),a=b.getChannelData(0);
      for(let i=0;i<a.length;i++)a[i]=(Math.random()-.5)*(1-i/a.length)**2;
-     const src=ac.createBufferSource(),f=ac.createBiquadFilter();src.buffer=b;f.frequency.value=159;src.connect(f).connect(ac.destination);src.start(t);
+     const src=ac.createBufferSource(),f=ac.createBiquadFilter();src.buffer=b;f.frequency.value=159;src.connect(f).connect(audio.weather);src.start(t);
     }
    }
    bolt.visible=clock<flash;
@@ -488,7 +488,7 @@ const Touring=(()=>{
   ;['Поездки','Гараж','Город','Вдвоём'].forEach((t,i)=>button(panel.querySelector('nav'),t,()=>show(i)));
   show(0);
   panel.querySelector('#tourClose').onclick=()=>panel.close();
-  panel.onclose=()=>{clearDrivingInput();panel.blur()};
+  panel.onclose=()=>{filmOptions.quiet(false);clearDrivingInput();panel.blur()};
   for(const type of ['keydown','keyup','pointerdown','touchstart','touchmove','click','wheel'])panel.addEventListener(type,e=>e.stopPropagation());
   names.slice(0,9).forEach((n,i)=>button(tabs[0],n,()=>{start(i);panel.close()}));
   const readout=el('p','tourData',tabs[1]);
@@ -512,6 +512,7 @@ const Touring=(()=>{
   field(1,'rubber','Шины',['Летние','Зимние','Шипы']);
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
   field(1,'power','Мотор',['Стандарт','+12%','+24%']);field(1,'pipe','Выпуск',['Штатный','Спорт','Трасса']);
+  field(1,'turbo','Турбина',['Штатная','Спорт · +9%','Гоночная · +18%']);
   field(2,'dayCycle','Смена суток',['Выкл','6 минут','18 минут']);
   field(2,'showers','Переменный дождь',['Выкл','Вкл']);
   for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
@@ -567,7 +568,7 @@ const Touring=(()=>{
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
    film.stop();clearDrivingInput();readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
-   panel.showModal();
+   panel.showModal();filmOptions.quiet(true);
   }
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},

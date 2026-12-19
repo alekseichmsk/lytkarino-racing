@@ -61,3 +61,28 @@ test('full-throttle run including tyres, gearbox and transfer case stays consist
   assert.equal(times.length,3);
   assert.ok(Math.max(...times)-Math.min(...times)<.12,JSON.stringify(times));
 });
+
+test('upgraded turbos trade initial response for loaded torque and reset for stock events',()=>{
+  const results=[0,1,2].map(stage=>{
+    const {st,wheels}=setup();
+    st.rpm=3500;
+    const run=(turbo=stage)=>P.drive(st,1/60,8,wheels,H.modes[1],turbo);
+    run();
+    const first=st.boost;
+    for(let i=0;i<180;i++)run();
+    const force=run();
+    assert.equal(st.turbo,stage);
+    assert.ok(Math.abs(st.extraBoost-stage)<.001);
+    st.thr=0;
+    for(let i=0;i<75;i++)run();
+    assert.ok(st.extraBoost<.001);
+    st.thr=1;
+    for(let i=0;i<75;i++)run();
+    run(0);
+    assert.equal(st.extraBoost,0);
+    assert.equal(st.turbo,0);
+    return {first,force};
+  });
+  assert.ok(results[0].first>results[1].first&&results[1].first>results[2].first);
+  for(const stage of [1,2])assert.ok(Math.abs(results[stage].force/results[0].force-1-.09*stage)<.001);
+});

@@ -41,7 +41,7 @@ const Powertrain=(()=>{
     st.waitGear=st.shift+.17;
     st.g=next;
   }
-  function drive(st,dt,v,tyres,program){
+  function drive(st,dt,v,tyres,program,turbo=0){
     const speed=Math.abs(v),reverse=st.sel==='R';
     gear(st,dt,speed,program);
     const ratio=reverse?3.5:ratios[st.g];
@@ -54,10 +54,17 @@ const Powertrain=(()=>{
     const blip=st.downshift&&st.on?dip*(150+115*st.mode):0;
     st.crank=Math.max(0,(st.crank||0)-dt);
     st.rpm=approach(st.rpm,Math.min(6650,coupled+blip),dt,st.shift?24:11);
-    const load=st.on?st.thr*clip((st.rpm-760)/1340):0;
-    st.boost=approach(st.boost||0,load,dt,load>(st.boost||0)?5.6+st.mode:8.2);
+    // Stock boost is part of the factory torque curve. Larger compressors
+    // take more time to spool and add torque only under load.
+    st.turbo=turbo===1||turbo===2?turbo:0;
+    const coupledDrive=(reverse||st.sel==='D')&&!st.free&&!st.impactCut;
+    const load=st.on?st.thr*clip((st.rpm-760)/1340)*(coupledDrive?1:.18):0;
+    const response=load>(st.boost||0)?5.6+st.mode-st.turbo*1.35:8.2;
+    st.boost=approach(st.boost||0,load,dt,response);
+    const target=coupledDrive?st.turbo*st.boost*clip((st.rpm-1500)/1700):0;
+    st.extraBoost=Math.min(st.turbo,approach(st.extraBoost||0,target,dt,target>(st.extraBoost||0)?5:12));
     if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
-    const force=torque(st.rpm,st.boost)*connected*finalDrive*.85*st.thr*st.clutch;
+    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*st.thr*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?
       clip((speed*rpmPerSpeed*connected-1100)/3200)*clip(1-st.thr*6)*(780+st.mode*630)*st.clutch:0;
@@ -80,7 +87,7 @@ const Powertrain=(()=>{
     st.axleBias=approach(st.axleBias||0,load,dt,9);
   }
   function reset(st){
-    st.boost=st.shift=st.waitGear=st.rearBias=st.axleBias=st.coastTime=0;
+    st.extraBoost=st.boost=st.shift=st.waitGear=st.rearBias=st.axleBias=st.coastTime=0;
     st.clutch=1;
   }
   return {drive,torque,differential,gear,reset};

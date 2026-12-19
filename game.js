@@ -1119,7 +1119,7 @@ PT("pre-landmarks");{const LMs=window.LM||[];const white=new THREE.MeshLambertMa
  '<li><b>Фасады</b> (хрущёвки 1-447, П-44, II-49, сталинки, частные дома, гаражи, первые этажи с магазинами): процедурно сгенерированные текстуры из набора lytkarino-textures (GenerateImage + post.py). Настоящие фото фасадов Лыткарино скоро будут добавлены.</li>'+
  '<li><b>Референсы BMW X5 G05</b>: фото с Wikimedia Commons (авторы указаны на страницах файлов, CC BY-SA); размеры: официальные данные BMW (4935×2004×1765, база 2975).</li>'+
  '<li><b>Достопримечательности</b> (модели сделаны вручную по OSM): '+(window.LM||[]).filter(l=>l[3]).map(l=>l[3]).filter((v,i,a)=>a.indexOf(v)==i).join(', ')+'.</li>'+
- '<li><b>Осадки на стекле</b>. Капли и мокрый снег привязаны к поверхности стекла BMW. Звуки дождя и дворников синтезированы. Постэффекты: three.js examples (MIT).<br><b>Звук двигателя</b>: петли motorseamless (Ziph, OpenGameArt «Some sounds», CC0) с кроссфейдом по оборотам + синтезированный V8-слой, турбина и выхлопные хлопки (Web Audio).</li><li><b>Фото-фасады</b>: текстуры по реальным фото Лыткарино (Gemini); ДК «Мир» — фото Bloger iz lyt, Wikimedia Commons, CC BY-SA 4.0.</li><li><b>3D-модель автомобиля</b>: «2024 BMW X5 xDrive40i» — <a style="color:#8cf" href="https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f" target="_blank">Sketchfab</a>, автор <a style="color:#8cf" href="https://sketchfab.com/ddiaz-design" target="_blank">ddiaz-design</a>, лицензия <a style="color:#8cf" href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a>; модель упрощена и сжата для браузера (изменённая версия распространяется на тех же условиях).</li><li><b>Движок</b>: three.js r149 (MIT).</li></ul>';
+ '<li><b>Осадки на стекле</b>. Капли и мокрый снег привязаны к поверхности стекла BMW. Звуки дождя и дворников синтезированы. Постэффекты: three.js examples (MIT).<br><b>Звук двигателя</b>: <a href="https://www.youtube.com/watch?v=Sx3W-wobr6Q" target="_blank">2018 BMW X5 50i Stock Exhaust</a>, Jeremy Wellborn, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank">CC BY 3.0</a>. Запись нарезана, отфильтрована, изменена по высоте и зациклена. Добавлены синтез V8, турбина и выпуск.</li><li><b>Фото-фасады</b>: текстуры по реальным фото Лыткарино (Gemini); ДК «Мир» — фото Bloger iz lyt, Wikimedia Commons, CC BY-SA 4.0.</li><li><b>3D-модель автомобиля</b>: «2024 BMW X5 xDrive40i» — <a style="color:#8cf" href="https://sketchfab.com/3d-models/2024-bmw-x5-xdrive40i-b453ba441ff04f9290955d09c3d46b9f" target="_blank">Sketchfab</a>, автор <a style="color:#8cf" href="https://sketchfab.com/ddiaz-design" target="_blank">ddiaz-design</a>, лицензия <a style="color:#8cf" href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a>; модель упрощена и сжата для браузера (изменённая версия распространяется на тех же условиях).</li><li><b>Движок</b>: three.js r149 (MIT).</li></ul>';
  document.body.appendChild(d);const b=document.createElement('b');b.id='bCr';b.title='Источники и авторы';b.innerHTML=ICO('info');const fs=document.getElementById('fs');if(fs&&fs.parentNode)fs.parentNode.insertBefore(b,fs);
  const tg=e=>{e&&e.stopPropagation();d.style.display=d.style.display=='none'?'block':'none';};b.addEventListener('click',tg);b.addEventListener('touchend',e=>{e.preventDefault();tg(e);});d.querySelector('#crx').addEventListener('click',tg);if(/credits/.test(Q))d.style.display='block';}
 PT("photo facades "+JSON.stringify(window.__phc||{}));PT("pre-furn");// Clip once so visible barriers and their collision shapes have identical ends.
@@ -1916,6 +1916,8 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     const R=a=>(Math.random()-.5)*a;
     if(wheel.snowKick>.004&&kind===8)
      fanSpray(x,z,s2,c2,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40));
+    if(AU&&(wheel.splash>.004||wheel.snowKick>.004))
+     AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8);
     wheel.snowKick=0;
     if(wheel.splash>.004&&sp>1.5&&kind!==8){
      const water=Math.min(1,wheel.splash/.036);
@@ -1977,7 +1979,7 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420,ma
   geo.attributes.position.needsUpdate=geo.attributes.aA.needsUpdate=geo.attributes.aS.needsUpdate=true;mat.uniforms.uC.value.setScalar(tod==2?.35:.82);};}
 // ---------- engine sound (WebAudio) ----------
 let AU=null;
-const soundMix={engine:1,tyres:1,siren:.65};
+const soundMix={engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
 try{
  const saved=JSON.parse(localStorage.getItem('x5sound'));
  for(const k of Object.keys(soundMix))if(saved&&Number.isFinite(saved[k]))soundMix[k]=Math.max(0,Math.min(1,saved[k]));
@@ -1993,13 +1995,13 @@ function audioInit(){
   if(!pausedAudio&&!document.hidden&&AU.ac.state!=='running')AU.ac.resume().catch(()=>{});
  }catch(e){console.warn('Audio unavailable',e);}
 }
-function audioUpd(dt){if(AU&&!pausedAudio)AU.update(st,tyres,!chase,dt);}
+function audioUpd(dt){if(AU&&!pausedAudio)AU.update(st,tyres,!chase&&!window.__PLY?.foot,dt,AU.ac.currentTime,WX,traffic.cars);}
 document.addEventListener('visibilitychange',()=>{
  if(!AU)return;
  if(document.hidden)AU.ac.suspend().catch(()=>{});
  else if(!pausedAudio)audioInit();
 });
-addEventListener('pointerdown',()=>{if(AU&&AU.ac.state!=='running')audioInit();},true);
+addEventListener('pointerdown',()=>{if(!AU||AU.ac.state!=='running')audioInit();},true);
 if(/audtest/.test(Q))setTimeout(()=>{audioInit();setTimeout(()=>console.log('TEST audio',!!AU,AU&&AU.LP.map(l=>!!l.src).join(','),'boost',AU&&AU.boost.toFixed(2)),2500);},300);
 // ---------- arcade-sim driving ----------
 const DYNO=Q.includes('dyno');const MASS=2420;
@@ -2027,7 +2029,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  CityWeather.contact(st,WX.w,SF,s,c,WX.rainLevel,DYNO?null:pits.pool);
  st.snowPull=0;
  if(WX.w===3&&!DYNO)pack.contact(st,s,c,dt);
- const drive=Powertrain.drive(st,dt,vf,tyres,MODE);
+ const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
  Handling.integrate(st,dt,vf,vl,drive*st.limit,hb,SF,MASS);
@@ -2421,14 +2423,14 @@ const PED={list:[],parts:[],blood:[],kills:0,ready:false};window.__PED=PED;
   const sx=cat==='killer'||cat==='medic'?'M':/Female/.test(p.t.name)?'F':'M',LX=VX.mat&&VX.man[cat+'_x']&&VX.man[cat+'_x'][sx],L=LX&&Math.random()<(cat==='medic'?.75:.55)?LX:VX.man[cat]&&VX.man[cat][sx];if(!L||!L.length)return false;const [f,txt]=L[Math.random()*L.length|0];p.vcd=now+(cat==='pain'?0:9+Math.random()*8);VX.last=now;VX.act++;
   const pos=p.g.position.clone();const el=document.createElement('div');el.textContent=txt;el.style.cssText='position:absolute;transform:translate(-50%,-100%);background:rgba(255,255,255,.9);color:#111;font:600 13px sans-serif;padding:3px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.4)'+(cat==='killer'?';background:rgba(30,0,0,.85);color:#f55':'');sub.appendChild(el);const S0={el,p,pos,t:2.2+txt.length*.05};SUBS.push(S0);
   const c=vctx();vbuf(f).then(b=>{if(!b||!c){VX.act--;return;}const src=c.createBufferSource();src.buffer=b;src.playbackRate.value=p.pitch||1;const pn=c.createPanner();pn.panningModel='HRTF';pn.distanceModel='inverse';pn.refDistance=3;pn.maxDistance=45;pn.rolloffFactor=1.3;
-   const P=p.g.position;if(pn.positionX){pn.positionX.value=P.x;pn.positionY.value=1.6;pn.positionZ.value=P.z;}else pn.setPosition(P.x,1.6,P.z);const g=c.createGain();g.gain.value=VX.vol*(cat==='pain'?1.3:1);src.connect(g);g.connect(pn);pn.connect(c.destination);src.onended=()=>{VX.act=Math.max(0,VX.act-1);};src.start();S0.t=Math.max(S0.t,b.duration/(p.pitch||1)+.6);VX.n=(VX.n||0)+1;});return true;};
+   const P=p.g.position;if(pn.positionX){pn.positionX.value=P.x;pn.positionY.value=1.6;pn.positionZ.value=P.z;}else pn.setPosition(P.x,1.6,P.z);const g=c.createGain();g.gain.value=VX.vol*(cat==='pain'?1.3:1);src.connect(g);g.connect(pn);pn.connect(AU?.ac===c?AU.exterior:c.destination);src.onended=()=>{VX.act=Math.max(0,VX.act-1);};src.start();S0.t=Math.max(S0.t,b.duration/(p.pitch||1)+.6);VX.n=(VX.n||0)+1;});return true;};
  // pre-compile shaders of hidden/rare objects (blood, gibs, ambulance, gurney, bag, rear-camera screen) in idle time so first hit / reverse don't stall
  window.__warm=()=>{clearTimeout(window.__warmT);window.__warmT=setTimeout(()=>{const go=()=>{try{const a=performance.now(),n=R.info.programs.length;R.compile(S,cam);if(window.__RCOV)R.initTexture(__RCOV);if(window.__RCRT&&!window.__rcWarmed){window.__rcWarmed=1;R.setRenderTarget(__RCRT);R.compile(S,cam);R.setRenderTarget(null);}/* rear-camera pass renders into a linear target = separate shader variants */window.__warmInfo={ms:Math.round(performance.now()-a),add:R.info.programs.length-n};}catch(e){console.warn('warm',e);}};window.requestIdleCallback?requestIdleCallback(go,{timeout:2000}):go();},400);};setTimeout(__warm,3000);
  PED.say=say;PED.vctx=vctx;PED.hit=hit;PED.play=play;PED.spawnChar=(k,male)=>{const p={};mk(p);const fem=n=>/Female|^F_/.test(n||'');if(k&&T[k]&&T[k].length&&(p.kind!==k||(male&&fem(p.t&&p.t.name)))){S.remove(p.g);const PL=male&&T[k].some(t=>!fem(t.name))?T[k].filter(t=>!fem(t.name)):T[k];const t=PL[Math.random()*PL.length|0];const o=sclone(t.o);let sk=null;o.traverse(n=>{if(n.isSkinnedMesh)sk=n;});S.add(o);const mx=new THREE.AnimationMixer(o),A={},CL=retarget(t);for(const n in CL)A[n]=mx.clipAction(CL[n]);Object.assign(p,{g:o,sk,t,mx,A,kind:k,cur:null});}p.play=(n,f)=>play(p,n,f);return p;};
  const vlisten=()=>{const c=vctx();if(!c||!c.listener)return;const l=c.listener,P=new THREE.Vector3(),F=new THREE.Vector3(0,0,-1);const RC=chase?chaseCam:cam;RC.getWorldPosition(P);F.applyQuaternion(RC.getWorldQuaternion(new THREE.Quaternion()));if(l.positionX){l.positionX.value=P.x;l.positionY.value=P.y;l.positionZ.value=P.z;l.forwardX.value=F.x;l.forwardY.value=F.y;l.forwardZ.value=F.z;l.upX.value=0;l.upY.value=1;l.upZ.value=0;}else{l.setPosition(P.x,P.y,P.z);l.setOrientation(F.x,F.y,F.z,0,1,0);}};
  const vsubs=dt=>{const V=new THREE.Vector3(),PL=[];for(let i=SUBS.length-1;i>=0;i--){const S0=SUBS[i];S0.t-=dt;if(S0.t<=0){S0.el.remove();SUBS.splice(i,1);continue;}const src=S0.p.dead?S0.pos:S0.p.g.position;const RC=chase?chaseCam:cam;V.set(src.x,src.y+1.95,src.z).project(RC);const vis=V.z<1&&Math.abs(V.x)<1.1&&Math.abs(V.y)<1.1&&S0.p.g.position.distanceTo(RC.getWorldPosition(new THREE.Vector3()))<40;S0.el.style.display=vis?'block':'none';let sx2=(V.x+1)/2*innerWidth,sy2=(1-V.y)/2*innerHeight;if(vis){for(const q of PL)if(Math.abs(q[0]-sx2)<160&&Math.abs(q[1]-sy2)<24)sy2=q[1]-26;PL.push([sx2,sy2]);}S0.el.style.left=sx2+'px';S0.el.style.top=sy2+'px';S0.el.style.opacity=Math.min(1,S0.t*2);}};
- PED.honkT=0;PED.honk=()=>{PED.honkT=1.6;const c=vctx();if(!c)return;const t=c.currentTime,g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+.02);g.gain.setValueAtTime(.18,t+.45);g.gain.linearRampToValueAtTime(0,t+.55);g.connect(c.destination);[415,520].forEach(fq=>{const o=c.createOscillator();o.type='square';o.frequency.value=fq;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;o.connect(f);f.connect(g);o.start(t);o.stop(t+.6);});};
- let HN=null;PED.hornOn=()=>{if(HN)return;const c=vctx();PED.honkT=1.6;if(!c)return;if(c.state==='suspended')c.resume();const t=c.currentTime,g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+.02);g.connect(c.destination);const os=[415,520].map(fq=>{const o=c.createOscillator();o.type='square';o.frequency.value=fq;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;o.connect(f);f.connect(g);o.start(t);return o;});HN={g,os,c};};
+ PED.honkT=0;PED.honk=()=>{PED.honkT=1.6;const c=vctx();if(!c)return;const t=c.currentTime,g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+.02);g.gain.setValueAtTime(.18,t+.45);g.gain.linearRampToValueAtTime(0,t+.55);g.connect(AU?.ac===c?AU.exterior:c.destination);[415,520].forEach(fq=>{const o=c.createOscillator();o.type='square';o.frequency.value=fq;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;o.connect(f);f.connect(g);o.start(t);o.stop(t+.6);});};
+ let HN=null;PED.hornOn=()=>{if(HN)return;const c=vctx();PED.honkT=1.6;if(!c)return;if(c.state==='suspended')c.resume();const t=c.currentTime,g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+.02);g.connect(AU?.ac===c?AU.exterior:c.destination);const os=[415,520].map(fq=>{const o=c.createOscillator();o.type='square';o.frequency.value=fq;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;o.connect(f);f.connect(g);o.start(t);return o;});HN={g,os,c};};
  PED.hornOff=()=>{if(!HN)return;const {g,os,c}=HN,t=c.currentTime;g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(g.gain.value,t);g.gain.linearRampToValueAtTime(0,t+.08);os.forEach(o=>o.stop(t+.1));HN=null;PED.honkT=1.6;};
  const hornButton=document.getElementById('hornB');
  let hornKeyHeld=false,hornPointerHeld=false;
@@ -2579,7 +2581,7 @@ const ADR={txt:'Лыткарино',t:0};window.__ADR=ADR;{const A=window.ADDR;i
  const d=document.createElement('div');d.id='adrHud';document.body.appendChild(d);ADR.upd();
  setInterval(()=>{try{ADR.upd&&ADR.upd();}catch(e){}},1000);}
 // ---------- BMW features: Start/Stop, indicators, cruise, PDC + rear camera, HUD, EPB/Auto Hold, Launch, ambient ----------
-function blip(f,d,v){if(!AU)return;const o=AU.ac.createOscillator(),g=AU.ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=v||.05;o.connect(g);g.connect(AU.ac.destination);const t=AU.ac.currentTime;g.gain.setTargetAtTime(0,t+d*.6,d*.2);o.start(t);o.stop(t+d+.05);}
+function blip(f,d,v){if(!AU)return;const o=AU.ac.createOscillator(),g=AU.ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=v||.05;o.connect(g);g.connect(AU.dashboard);const t=AU.ac.currentTime;g.gain.setTargetAtTime(0,t+d*.6,d*.2);o.start(t);o.stop(t+d+.05);}
 function engineToggle(){if(st.on){st.on=false;st.crank=0;st.cruise=0;return;}if(Handling.groundSpeed(st)>1)return;st.on=true;st.crank=.9;st.rpm=260;}
 function ind(d){if(d==='h'){st.haz=!st.haz;return;}st.ind=st.ind===d?0:d;st.indArm=0;}
 function cruise(){if(st.cruise)st.cruise=0;else if(st.on&&st.v>8)st.cruise=st.v;}
@@ -2792,14 +2794,8 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  const kmh=Handling.groundSpeed(st)*3.6;
  Windshield.motor(WX,dt,w,snowing,kmh);
  WX.linkage?.update(WX.a);
- if(AU&&WX.from>0&&!WX.a)AU.burst(160,2,.08,.095);
- if(AU&&((WX.a>0&&!WX.from)||WX.peak))AU.burst(WX.peak?350:420,1.2,WX.period*.43,.042);
  WX.glass?.tick(dt,WX.w,kmh,!chase&&!!GSET.drop,R.domElement.height,WX.blades,WX.from,WX.a,WX.peak);
- // rain sound on roof/glass (synth noise; louder in cabin, heavy = denser)
- if(AU){if(!WX.snd){const ac=AU.ac,nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0);let l=0;for(let i=0;i<d.length;i++){const wv=Math.random()*2-1;l=l*.6+wv*.4;d[i]=l+(Math.random()<.0009?(Math.random()*2-1)*3:0);}
-  const s=ac.createBufferSource();s.buffer=nb;s.loop=true;const hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=400;const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=5000;const gg=ac.createGain();gg.gain.value=0;s.connect(hp);hp.connect(lp);lp.connect(gg);gg.connect(ac.destination);s.start();WX.snd={gg,lp};}
-  WX.snd.gg.gain.setTargetAtTime(w==0?0:(w==2?.22:.11)*(chase?.6:1),AU.ac.currentTime,.4);WX.snd.lp.frequency.setTargetAtTime(chase?7000:3200,AU.ac.currentTime,.3);
-  if(w&&!chase&&Math.random()<dt*(w==2?30:10))AU.burst(2500+Math.random()*3000,3,.02,.03*w);}}
+}
 setTimeout(applyTod,0);addEventListener('keydown',e=>{if(e.repeat)return;if(e.code=='KeyY')setWeather((WX.w+1)%CityWeather.names.length);if(e.code=='KeyI')wiperMode((WX.wm+1)%5);});
 {// seat panel UI
  const pn=document.createElement('div');pn.id='seatP';pn.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(10,14,20,.88);color:#dfe8f0;border:1px solid #345;border-radius:12px;padding:8px 10px;font:13px sans-serif;z-index:60;display:none;touch-action:none;user-select:none';
@@ -2989,7 +2985,7 @@ setTimeout(gsetApply,0);
   };
  });
  const volumes=document.createElement('div');volumes.id='driveMix';ring.appendChild(volumes);
- for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена']]){
+ for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода']]){
   const label=document.createElement('label');label.className='driveVolume';
   const input=document.createElement('input'),value=document.createElement('span');
   input.type='range';input.min=0;input.max=100;input.step=5;
@@ -3239,7 +3235,7 @@ const AMB={q:[],st:'idle',t:0};window.__AMB=AMB;
   [1,-1].forEach(sd=>{const h=new THREE.Mesh(new THREE.PlaneGeometry(.3,.13),hm);h.position.set(sd*.51,.9,2.75);body.add(h);const t=new THREE.Mesh(new THREE.BoxGeometry(.05,.4,.1),tm);t.position.set(sd*.88,1.15,-2.68);body.add(t);});
   window.__warm&&__warm();console.log('ambulance model loaded, doors',DOORS.length);},undefined,()=>{});}
  // siren (WebAudio, positional)
- let SR=null;const sirenOn=()=>{if(SR)return;const c=PED.vctx&&PED.vctx();if(!c)return;const o=c.createOscillator(),o2=c.createOscillator(),g=c.createGain(),f=c.createBiquadFilter(),pn=c.createPanner();o.type='triangle';o2.type='square';o2.detune.value=8;f.type='bandpass';f.frequency.value=1100;f.Q.value=.7;g.gain.value=.0;pn.panningModel='equalpower';pn.distanceModel='inverse';pn.refDistance=10;pn.rolloffFactor=1.1;o.connect(f);o2.connect(f);f.connect(g);g.connect(pn);pn.connect(c.destination);o.start();o2.start();SR={o,o2,g,pn,c};};
+ let SR=null;const sirenOn=()=>{if(SR)return;const c=PED.vctx&&PED.vctx();if(!c)return;const o=c.createOscillator(),o2=c.createOscillator(),g=c.createGain(),f=c.createBiquadFilter(),pn=c.createPanner();o.type='triangle';o2.type='square';o2.detune.value=8;f.type='bandpass';f.frequency.value=1100;f.Q.value=.7;g.gain.value=.0;pn.panningModel='equalpower';pn.distanceModel='inverse';pn.refDistance=10;pn.rolloffFactor=1.1;o.connect(f);o2.connect(f);f.connect(g);g.connect(pn);pn.connect(AU?.ac===c?AU.exterior:c.destination);o.start();o2.start();SR={o,o2,g,pn,c};};
  const sirenOff=()=>{if(!SR)return;try{SR.o.stop();SR.o2.stop();}catch(e){}SR=null;};
  let V={x:0,z:0,h:0,v:0},route=null,ri=0,inc=null,medics=[],tt=0;AMB.V=V;AMB.G=G;AMB.DOORS=DOORS;
  const go=(from,to)=>{const r=NAV.path&&NAV.path(from[0],from[1],to[0],to[1]);if(!r||r.length<2)return false;route=r;ri=0;V.x=r[0][0];V.z=r[0][1];V.h=Math.atan2(r[1][0]-r[0][0],r[1][1]-r[0][1]);V.v=0;return true;};
@@ -3362,7 +3358,7 @@ AMB.tick=dt=>{dt=Math.min(dt,.05)*FAST;tt+=dt;
 fit();
 // shared handles for player.js (on-foot mode, driver IK)
 window.__tourRoll=()=>reportImpact({speed:10,nx:Math.sin(st.h),nz:Math.cos(st.h),cx:0,cz:0,kind:'kerb'});
-const tour=window.__tour=Touring.create(THREE,{S,filmOptions:{fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
+const tour=window.__tour=Touring.create(THREE,{S,filmOptions:{audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
  stream:(x,z)=>{
    blocks.tick(x,z,S.fog.far,DRS.level);GSTR.tick(x,z);NEAR.tick(x,z);satTick(x,z);district.tick(x,z,DRS.level,tour.c.autumn);
    if(GRASS.tick&&WX.w<3)GRASS.tick(x,z);
