@@ -2601,7 +2601,7 @@ setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0'
 const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,a:0,from:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0};
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
-const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U);
+const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U,trees,vegetation.blocked,vegetation.grass);
 window.__WX=WX;
 {// rain streaks: one LineSegments draw call, animated fully in the vertex shader around the camera
  const N=mobile?3000:9000,pos=new Float32Array(N*6),e=new Float32Array(N*2);for(let i=0;i<N;i++){const x=Math.random(),y=Math.random(),z=Math.random();pos.set([x,y,z,x,y,z],i*6);e[i*2]=0;e[i*2+1]=1;}
@@ -2735,7 +2735,7 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  cab.parent.add(WX.bg);
  weatherApply();return true;}
 function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc=0;WX.t+=dt;const snowing=WX.w===3,w=CityWeather.rain(WX.w),L=WX.L;
- snowbanks.tick(WX.w,st);
+ snowbanks.tick(WX.w,st,dt);
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
  if(GRASS.m)GRASS.m.visible=WX.w<3&&GRASS.hasGrass;
  street.U.waterMix.value=0; // other cameras have their own viewing angles

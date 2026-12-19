@@ -145,6 +145,130 @@ const Windshield=(()=>{
     update(0);
     return {mesh,blades,update};
   }
+  // Amount of snow stuck to the curved pane. Each texel keeps its own
+  // accumulation and the crank position at which each rubber crosses it.
+  function snowLayer(T,pos,uv,width,height,locate,blades,light,mobile){
+    const W=mobile?112:160,H=mobile?60:86,N=W*H;
+    const pixels=new Uint8Array(N*4),map=new T.DataTexture(pixels,W,H);
+    map.magFilter=map.minFilter=T.LinearFilter;
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    const mat=new T.ShaderMaterial({
+      depthWrite:false,transparent:true,toneMapped:false,side:T.DoubleSide,
+      uniforms:{frost:{value:map},light,texel:{value:new T.Vector2(1/W,1/H)}},
+      vertexShader:`
+        varying vec2 st;
+        void main(){
+          st=uv;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        uniform sampler2D frost;
+        uniform vec2 texel;
+        uniform float light;
+        varying vec2 st;
+        float noiseAt(vec2 p){
+          vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+          q+=dot(q,q.yzx+33.33);
+          return fract((q.x+q.y)*q.z);
+        }
+        void main(){
+          float mass=texture2D(frost,st).r;
+          if(mass<.045)discard;
+          vec2 p=st*vec2(870.,470.);
+          float grain=noiseAt(floor(p));
+          float crust=.52*grain+.48*noiseAt(floor(p*.33));
+          float d=mass+.29*(crust-.5);
+          float alpha=smoothstep(.094,.44,d);
+          if(alpha<.01)discard;
+          float lower=texture2D(frost,st-vec2(0.,texel.y)).r;
+          float upper=texture2D(frost,st+vec2(0.,texel.y)).r;
+          float side=texture2D(frost,st+vec2(texel.x,0.)).r;
+          float face=clamp(.65+.25*mass+.46*(lower-upper)+.3*(mass-side),.45,1.08);
+          vec3 ice=mix(vec3(.46,.606,.77),vec3(.965,.99,1.),smoothstep(.42,.99,face));
+          vec3 tint=mix(vec3(.172,.25,.38),vec3(1.),light);
+          gl_FragColor=vec4((ice+.145*(grain-.5))*tint,alpha*.985);
+        }`
+    });
+    const mesh=new T.Mesh(g,mat);
+    mesh.name='Windshield snowpack';mesh.renderOrder=8;mesh.frustumCulled=false;
+    const mass=new Float32Array(N),rate=new Float32Array(N),limit=new Float32Array(N);
+    const bottom=new Int16Array(W).fill(H),sill=new Float32Array(N);
+    const paths=blades.map(()=>new Float32Array(N).fill(-10));
+    const q={};
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      q.u=(x+.5)/W;q.v=(y+.5)/H;
+      if(!locate(q))continue;
+      bottom[x]=Math.min(bottom[x],y);
+      rate[y*W+x]=1;
+    }
+    const clamp=n=>Math.min(1,Math.max(0,n));
+    for(let i=0;i<N;i++){
+      if(!rate[i])continue;
+      const x=i%W,y=Math.floor(i/W),u=(x+.5)/W,v=(y+.5)/H;
+      const lumps=.034*Math.sin(33*u+1)+.022*Math.sin(78*u)+.009*Math.cos(172*u);
+      const base=1-(y-bottom[x])/H/(.273+lumps*1.35);
+      // The centre portion of the source mesh stops short of the roof.
+      // Anchor side deposits to the pillars, never to the interior seam.
+      const rim=1-(Math.min(u,1-u)-.072*Math.abs(v-.31))/(.106+.014*Math.sin(v*22)+.008*Math.cos(v*47));
+      const edge=clamp(Math.max(base,rim-1.6*Math.max(0,v-.54)));
+      const rough=.5+.24*Math.cos(u*97+v*22)+.26*Math.sin(v*74-u*51);
+      // A low powder film between passes, thicker lobes at the seals.
+      rate[i]=.005*rough+edge*(.14+.068*rough);
+      sill[i]=clamp((.202+.68*lumps-v)*24)*(.72+.24*rough);
+      limit[i]=clamp(.115+.17*rough+edge*1.27);
+      for(let j=0;j<blades.length;j++){
+        const b=blades[j],dx=(u-b.pu)*width,dy=(v-(b.pv??.03))*height;
+        const r=Math.hypot(dx,dy);
+        if(r<(b.inner||0)||r>b.len+.004)continue;
+        const start=angle(b,0),end=angle(b,travel);
+        paths[j][i]=(Math.atan2(dy,dx)-start)/(end-start);
+      }
+    }
+    let elapsed=0,settled=0;
+    function clear(){
+      mass.fill(0);pixels.fill(0);mesh.visible=false;elapsed=settled=0;
+    }
+    function deposit(dt,wind,from,to,peak){
+      elapsed+=dt;
+      const low=Math.min(from,to)/travel,high=peak?1:Math.max(from,to)/travel;
+      const moving=high-low>.00001;
+      if(!moving&&elapsed<.095)return;
+      const amount=elapsed*(1+.33*wind);
+      elapsed=0;
+      settled=Math.min(1,settled+amount/6);
+      const out=to>from;
+      const compression=moving&&!out?settled*Math.max(0,1-low/.19):0;
+      for(let i=0;i<N;i++){
+        if(!rate[i])continue;
+        let m=mass[i];
+        if(m<limit[i])m=Math.min(limit[i],m+amount*rate[i]);
+        if(moving){
+          for(let j=0;j<paths.length;j++){
+            const t=paths[j][i];
+            if(t<-.09||t>1.09)continue;
+            if(t>=low-.006&&t<=high+.006){
+              m=0;
+              break;
+            }
+            // Wet powder piles up just beyond each end of the sweep.
+            const gap=peak||out?t-1:-t;
+            if(gap>0&&gap<.085&&(peak||(out?high>.88:low<.12))){
+              m=Math.min(1,m+amount*2.6*(1-gap/.085));
+            }
+          }
+        }
+        // The returning blades compress snow against the lower seal.
+        if(compression)m=Math.max(m,sill[i]*compression);
+        mass[i]=m;pixels[4*i]=Math.round(255*m);
+      }
+      map.needsUpdate=true;mesh.visible=true;
+    }
+    clear();
+    return {mesh,deposit,clear};
+  }
+
   function create(T,pos,uv,width,height,mobile){
     const locate=sampler(pos,uv);
     const capacity=mobile?1300:2100;
@@ -221,15 +345,16 @@ const Windshield=(()=>{
     const mesh=new T.Points(g,mat);
     mesh.frustumCulled=false;mesh.renderOrder=9;mesh.visible=false;
     mesh.name='Windshield precipitation';
-    let cursor=0,acc=0,spawn=0,last=0;
-    function clear(){
+    let cursor=0,acc=0,spawn=0,last=0,layer;
+    function clear(keepSnow=false){
+      if(!keepSnow)layer?.clear();
       for(const d of pool)d.life=0;
       cursor=acc=spawn=0;mesh.visible=false;g.setDrawRange(0,0);
     }
     function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false){
       const active=visible&&w>=1&&w<=3;
       if(!active||last!==w){
-        if(last)clear();
+        if(last)clear(!visible&&w===3);
         last=active?w:0;
         if(!active)return;
       }
@@ -239,18 +364,24 @@ const Windshield=(()=>{
       if(!moving&&acc<(mobile?.029:.015))return;
       const elapsed=acc;acc=0;
       const snow=w===3,wind=Math.min(1.65,kmh/87);
-      if(!snow)grid.fill(-1);
+      if(snow){
+        if(!layer){
+          layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
+          mesh.add(layer.mesh);
+        }
+        layer.deposit(elapsed,wind,from,to,peak);
+      }else grid.fill(-1);
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
       spawn+=elapsed*(snow?116:w===2?484:205)*(1+.78*wind);
       for(;spawn>=1;spawn--){
         const d=pool[cursor];cursor=(cursor+1)%capacity;
         d.life=0;d.u=Math.random();d.v=Math.random();
         const edge=snow&&Math.random()<.35;
-        if(edge)d.v*=.095;
+        if(edge)d.v*=.21;
         if(!locate(d))continue;
         const r=Math.random()**2;
         d.age=0;d.carried=null;
-        d.radius=snow?(edge?.009:.003)+.006*r:.00125+.0057*r;
+        d.radius=snow?(edge?.011:.0035)+.008*r:.00125+.0057*r;
         d.life=snow?(edge?7:.4+1.3*r):3.6+3.1*r;
         d.seed=(snow?-1:1)*(1+Math.random()*39);
         d.alpha=snow?(edge?.93:.71):.62+.31*r;
@@ -314,7 +445,7 @@ const Windshield=(()=>{
         origins.setXYZ(n,d.ox,d.oy,d.oz);
         beads.setXYZW(n,d.radius,d.trail,d.alpha*fade,d.seed);n++;
       }
-      mesh.visible=n>0;g.setDrawRange(0,n);
+      mesh.visible=n>0||!!layer?.mesh.visible;g.setDrawRange(0,n);
       if(n){
         locations.updateRange.count=origins.updateRange.count=n*3;beads.updateRange.count=n*4;
         locations.needsUpdate=origins.needsUpdate=beads.needsUpdate=true;

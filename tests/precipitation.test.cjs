@@ -161,3 +161,51 @@ test('snowbanks update in place, leave cross streets clear and disappear on thaw
   b.tick(0,{x:26,z:2});assert.ok(!mesh.visible);
   assert.equal(scene.children.length,1);
 });
+
+test('windshield snow builds up at the sill, clears in the arc, and melts on a weather change',()=>{
+  const sheet=glass.create(THREE,pos,uv,2,1,true);
+  const blades=[{pu:.18,pv:.06,len:.68,inner:.08,rest:0,limit:1.75}];
+  const advance=(a=0,b=0,w=3,show=true)=>sheet.tick(.1,w,0,show,600,blades,a,b);
+  advance();
+  const layer=sheet.mesh.getObjectByName('Windshield snowpack');
+  const map=layer.material.uniforms.frost.value;
+  const {data,width,height}=map.image;
+  const at=(u,v)=>data[4*(Math.floor(u*width)+width*Math.floor(v*height))];
+  const start=at(.32,.11);
+  for(let i=0;i<130;i++)advance();
+  assert.ok(at(.32,.11)>start+80);
+  assert.ok(at(.44,.55)<50);
+  const beyond=at(.82,.05);
+  advance(0,1.3);
+  assert.equal(at(.32,.11),0);
+  assert.ok(at(.82,.05)>=beyond);
+  advance(1.3,0);
+  assert.ok(at(.32,.07)>0);
+  advance(0,0,3,false);assert.ok(!sheet.mesh.visible);
+  advance();assert.ok(at(.82,.05)>=beyond);
+  advance(0,0,1);
+  assert.ok(!layer.visible);assert.ok(data.every(v=>v===0));
+  advance();assert.equal(layer.material.uniforms.frost.value,map);
+});
+
+test('tree drifts share the kerb mesh, stay on open ground and grow without rebuilding geometry',()=>{
+  const roadMap=road.index([{w:8,p:[[-75,0],[75,0]]}]);
+  const blocked=(x,z)=>z>28;
+  assert.equal(banks.drift([0,4.4],roadMap,blocked),null);
+  assert.equal(banks.drift([0,27.7],roadMap,blocked),null);
+  const scene=new THREE.Scene(),at={x:0,z:0};
+  const b=banks.create(THREE,scene,true,roadMap,{G:{}},{},[[0,4.4],[2,11],[5,30]],blocked);
+  b.tick(3,at,.1);
+  const m=scene.getObjectByName('Snowbanks'),g=m.geometry,v=g.attributes.position;
+  const version=v.version,depth=m.material.uniforms.packDepth;
+  assert.ok(g.drawRange.count>0);
+  for(let i=0;i<g.drawRange.count;i++){
+    const j=g.index.getX(i);
+    assert.ok(Math.hypot(v.getX(j)-2,v.getZ(j)-11)<2.1);
+  }
+  const first=depth.value;
+  b.tick(3,at,30);assert.ok(depth.value>first);
+  assert.equal(v.version,version);assert.equal(scene.children.length,1);
+  b.tick(0,at,.1);assert.equal(m.visible,false);
+  b.tick(3,at,.1);assert.equal(depth.value,first);
+});

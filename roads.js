@@ -192,7 +192,7 @@ const RoadSpace=(()=>{
   function bankRuns(roads,segment){
     const [a,b]=segment,{nx,nz}=segment;
     const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
-    const radius=.67;
+    const radius=.94;
     const shift=p=>[p[0]+nx*radius,p[1]+nz*radius];
     const A=shift(a),B=shift(b);
     return runs(roads.cuts(A,B,radius+.036),.06,length-.06)

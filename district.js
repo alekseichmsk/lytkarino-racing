@@ -372,6 +372,7 @@ const District=(()=>{
       uniform float cityFill,streetLamps,winter,clock,wind,autumn;
       uniform vec3 citySky;
       varying vec3 tint;
+      varying float frosted;
       varying vec2 coord;
       varying float mist;
       uniform float horizon;
@@ -390,6 +391,7 @@ const District=(()=>{
         tint=vec3(spec.y,0.,0.);
         #else
         float garden=step(7.5,id)*(1.-step(11.5,id))+step(14.5,id);
+        frosted=garden*step(.5,winter)*(.54+.46*uv.y);
         if(garden>.5){
           float sway=sin(clock*1.8+p.x*.72+p.z*.31)*.045*wind;
           p.xz+=vec2(sway,sway*.4)*uv.y;
@@ -417,6 +419,7 @@ const District=(()=>{
       }`,
       fragmentShader:`
       varying vec3 tint;
+      varying float frosted;
       varying vec2 coord;
       varying float mist;
       uniform vec3 fogTone;
@@ -431,7 +434,11 @@ const District=(()=>{
         #ifdef PANEL
           vec4 texel=texture2D(signs,coord);
           if(texel.a<.47)discard;
-          c*=texel.rgb;
+          // Keep the cutout silhouette and the shaded undersides of
+          // individual leaves, but cover upper branches with snow.
+          float luma=dot(texel.rgb,vec3(.22,.63,.15));
+          vec3 coat=vec3(.72,.83,.97)*(.58+.72*luma);
+          c*=mix(texel.rgb,coat,frosted);
         #endif
         gl_FragColor=vec4(mix(c,fogTone,mist),1.);
         #endif

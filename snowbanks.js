@@ -1,5 +1,6 @@
 // Snow pushed to the verge by a plough. One indexed mesh for nearby streets.
-// Only the trimmed kerbs supply positions. There are no new driving colliders.
+// Drifts on open ground use the same buffer as the clipped kerbs.
+// Neither kind adds driving colliders.
 const Snowbanks=(()=>{
   'use strict';
   const profile=[0,.34,.61,.87,1,.945,.76,.43,0];
@@ -20,7 +21,7 @@ const Snowbanks=(()=>{
       const dx=cx-x,dz=cz-z,d=dx*ux+dz*uz,h=dx*nx+dz*nz;
       if(Math.abs(h)>reach)return;
       const half=Math.sqrt(reach*reach-h*h);
-      const n=Math.ceil(length/.69),delta=length/n;
+      const n=run.pile?8:Math.ceil(length/.69),delta=length/n;
       const start=Math.max(0,Math.floor((d-half)/delta));
       const end=Math.min(n,Math.ceil((d+half)/delta));
       if(start>=end)return;
@@ -37,9 +38,12 @@ const Snowbanks=(()=>{
         const clumps=Math.sin(a*2.68+b*1.8);
         const swell=.5+.5*Math.sin(b+.56*Math.sin(a*.4));
         const drift=Math.sin(.143*px+.21*pz);
-        const mound=taper*(.489+.409*swell+.134*Math.sin(a)+.067*clumps+.105*drift+
-          .165*Math.exp(-((margin-1.42)**2)));
-        const width=radius*(.85+.096*swell+.051*clumps);
+        const crown=1-(2*t/length-1)**2;
+        const mound=run.pile?
+          run.pile*crown*(.94+.14*Math.sin(a)+.073*clumps):
+          taper*(.524+.566*swell+.155*Math.sin(a)+.085*clumps+.13*drift+
+            .41*Math.exp(-((margin-1.85)**2)*.7));
+        const width=radius*(.84+.104*swell+.052*clumps)*(run.pile?Math.sqrt(crown):1);
         for(let j=0;j<step;j++){
           const u=j/(step-1),r=u*2-1;
           const rough=Math.sin(1.85*a+2.71*j+clumps)*Math.sin(5.31*b-j);
@@ -48,7 +52,7 @@ const Snowbanks=(()=>{
           const p=row*step+j;
           v.setXYZ(p,px+nx*lateral,.014+height,pz+nz*lateral);
           tone.setXY(p,.54+.46*profile[j]+rough*.053+(.09*nx+.06*nz)*r,
-                     clamp(1.03-(2.52+.46*clumps)*height+.19*rough));
+                     run.pile?.14*(1-profile[j]):clamp(.89-(2.39+.46*clumps)*height+.18*rough));
           if(i===start||j===0)continue;
           const q=p-step-1;
           const l=sign>0?q+1:q+step,m=sign>0?q+step:q+1;
@@ -69,9 +73,9 @@ const Snowbanks=(()=>{
   function material(T,U,reach){
     return new T.ShaderMaterial({
       uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),
-        ...U,reach:{value:reach}},fog:true,
+        ...U,reach:{value:reach},packDepth:{value:1}},fog:true,
       vertexShader:`
-        uniform float winter,reach;
+        uniform float winter,reach,packDepth;
         varying vec3 surface;
         varying vec2 relief;
         #include <fog_pars_vertex>
@@ -79,7 +83,7 @@ const Snowbanks=(()=>{
         void main(){
           float farEdge=smoothstep(reach-43.,reach-23.,distance(position.xz,cameraPosition.xz));
           vec3 pos=position;
-          pos.y*=(1.-farEdge)*(winter>1.5?.54:1.);
+          pos.y*=(1.-farEdge)*(winter>1.5?.49:packDepth);
           pos.y-=farEdge*.05;
           surface=pos;relief=tone;
           vec4 mvPosition=viewMatrix*vec4(pos,1.);
@@ -105,7 +109,7 @@ const Snowbanks=(()=>{
           vec2 border=abs(uv-.5);
           vec2 mask=texture2D(streetMap,uv).rg*(1.-smoothstep(.35,.495,max(border.x,border.y)));
           vec3 normal=normalize(cross(dFdx(surface),dFdy(surface)));
-          float sky=.78+.22*abs(normal.y);
+          float sky=.73+.27*abs(normal.y)+.11*dot(normal.xz,vec2(.81,-.58));
           float sparkle=grain(floor((surface.xz+surface.y*.48)*86.));
           float detail=1.-smoothstep(4.,22.,vFogDepth);
           vec3 snow=mix(vec3(.038,.067,.115),vec3(.86,.92,1.),cityFill)+.14*citySky;
@@ -126,31 +130,90 @@ const Snowbanks=(()=>{
     });
   }
 
-  function create(T,scene,mobile,road,curbs,U){
+  // One anchor per 5 m square keeps dense woodland affordable. Store only
+  // indices into the existing map and compute footprints for nearby trees.
+  function anchors(trees){
+    const cells=new Map(),used=new Set();
+    for(let i=0;i<trees.length;i++){
+      const [x,z]=trees[i],key=Math.floor(x/5)*65536+Math.floor(z/5);
+      if(used.has(key))continue;
+      used.add(key);
+      const cell=Math.floor(x/20)*65536+Math.floor(z/20);
+      if(!cells.has(cell))cells.set(cell,[]);
+      cells.get(cell).push(i);
+    }
+    return cells;
+  }
+  function drift(tree,road,blocked,compact=false){
+    const [x,z]=tree;
+    const seed=Math.sin(x*11.37+z*2.35);
+    const radius=compact?.84:1.21+.86*seed*seed,half=radius*.81;
+    const ux=Math.cos(seed*2.4),uz=Math.sin(seed*2.4);
+    // All vertices lie within this radius, even with an offset crown.
+    if(road.covers(x,z,radius+.12)||blocked(x,z))return null;
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4;
+      if(blocked(x+radius*Math.cos(a),z+radius*Math.sin(a)))
+        return compact?null:drift(tree,road,blocked,true);
+    }
+    return {x:x-ux*half,z:z-uz*half,ux,uz,nx:-uz,nz:ux,
+      length:half*2,radius,pile:(compact?.57:1)*(.46+.62*Math.abs(seed)+.16*Math.sin(x+z))};
+  }
+
+  function create(T,scene,mobile,road,curbs,U,trees=[],blocked=()=>false,grass){
     const cache=new WeakMap(),seen=new Set(),nearby=[];
-    let batch,mesh,lastX=Infinity,lastZ=Infinity;
+    let batch,mesh,cells,lastX=Infinity,lastZ=Infinity,depth=0;
+    const piles=new WeakMap();
+    const outside=grass?(x,z)=>!grass(x,z):blocked;
+    // Scatter lobes along the planted side of a pavement, only on the
+    // grass mask. Test a disk large enough for the entire mound.
+    function sections(edge){
+      const spans=RoadSpace.bankRuns(road,edge);
+      if(!grass)return spans;
+      const [a,b]=edge,dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+      for(let d=3.1;d<length-1;d+=5.3){
+        const x=a[0]+dx*d/length,z=a[1]+dz*d/length;
+        const offset=6.9+1.6*Math.sin(x*5.2+z*2.7);
+        const point=[x+edge.nx*offset,z+edge.nz*offset];
+        if(blocked(...point))continue;
+        const pile=drift(point,road,outside);
+        if(pile)spans.push(pile);
+      }
+      return spans;
+    }
     const reach=mobile?114:158;
-    function tick(weather,player){
-      if(weather<3){if(mesh)mesh.visible=false;return;}
+    function tick(weather,player,dt=0){
+      if(weather<3){depth=0;if(mesh)mesh.visible=false;return;}
       if(!curbs)return;
       if(!mesh){
-        batch=geometry(T,mobile?3600:6400);
+        cells=anchors(trees);
+        batch=geometry(T,mobile?4200:7000);
         mesh=new T.Mesh(batch.g,material(T,U,reach));
         mesh.name='Snowbanks';mesh.frustumCulled=false;mesh.userData.__noc=true;
         scene.add(mesh);
       }
       mesh.visible=true;
+      depth=weather===3?Math.min(1,depth+dt/42):0;
+      mesh.material.uniforms.packDepth.value=.69+.31*depth;
       const cx=Math.round(player.x/16)*16,cz=Math.round(player.z/16)*16;
       if(cx===lastX&&cz===lastZ)return;
       lastX=cx;lastZ=cz;seen.clear();nearby.length=0;
       for(let x=Math.floor((cx-reach)/20);x<=Math.floor((cx+reach)/20);x++){
         for(let z=Math.floor((cz-reach)/20);z<=Math.floor((cz+reach)/20);z++){
+          const local=cells.get(x*65536+z);
+          if(local)for(const id of local){
+            const tree=trees[id],distance=(tree[0]-cx)**2+(tree[1]-cz)**2;
+            if(distance>reach*reach)continue;
+            if(!piles.has(tree))piles.set(tree,drift(tree,road,outside));
+            const pile=piles.get(tree);
+            if(pile){pile.distance=distance;nearby.push(pile);}
+          }
           const list=curbs.G[x+','+z];
           if(!list)continue;
           for(const edge of list){
             if(seen.has(edge))continue;
             seen.add(edge);
-            if(!cache.has(edge))cache.set(edge,RoadSpace.bankRuns(road,edge));
+            if(!cache.has(edge))cache.set(edge,sections(edge));
             for(const span of cache.get(edge)){
               const dx=cx-span.x,dz=cz-span.z;
               const t=Math.max(0,Math.min(span.length,dx*span.ux+dz*span.uz));
@@ -161,10 +224,15 @@ const Snowbanks=(()=>{
         }
       }
       nearby.sort((a,b)=>a.distance-b.distance);
-      for(const span of nearby)batch.add(span,cx,cz,reach);
+      // Keep street coverage when the camera is close to a forest.
+      let left=mobile?168:320;
+      for(const span of nearby){
+        if(span.pile&&left--<=0)continue;
+        batch.add(span,cx,cz,reach);
+      }
       batch.finish();
     }
     return {tick};
   }
-  return {geometry,create};
+  return {geometry,create,drift};
 })();
