@@ -39,3 +39,10 @@ body.inFilm > :not(#gl):not(#replay){visibility:hidden!important;pointer-events:
 #filmSeek::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;margin-top:-5.5px;background:#ffba53;box-shadow:0 0 6px #0009}
 #filmSpeed{width:64px}
 @media(max-width:610px){#filmCam span{display:none}#replay .filmBar{gap:6px}#replay .filmTop{letter-spacing:1px}}
+
+#pursuit{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(var(--left) + 140px);pointer-events:none;z-index:39;max-width:48vw;white-space:nowrap;overflow:hidden;padding:7px 12px;border:1px solid #d5e6ff35;border-radius:10px;background:linear-gradient(112deg,#183565eb,#0c1323f5 54%,#341823ed);box-shadow:0 3px 12px #0206174d;color:#eef6ff;font:600 12px system-ui;font-variant-numeric:tabular-nums}
+#pursuit b{color:#ffcb6b;letter-spacing:1px;margin-right:8px}
+#pursuit i{position:absolute;left:0;right:0;bottom:0;height:2px;background:#8ec9ff;transform-origin:left}
+@media(max-width:790px){#pursuit{font-size:11px;top:calc(var(--top) + 8px);padding:6px 9px;left:calc(var(--left) + 131px)}}
+@media(max-width:650px){#pursuit{top:calc(var(--top) + 79px);right:var(--right);left:auto}}
+@media(max-width:540px){#pursuit{top:calc(var(--top) + 162px)}}

@@ -57,7 +57,8 @@ const Tyres=(()=>{
         const split=(front?st.splitF:st.splitR)||0;
         const grip=Math.max(.14,(front?st.muF:st.muR)??st.grip??1);
         const bias=Math.max(.28,(w.weight??(1-w.side*(st.alat||0)*.023))+w.side*split*.5/grip);
-        const use=budget/bias;
+        const share=front?1:1+w.side*(st.rearBias||0);
+        const use=budget*share/bias;
         const slide=front?0:(st.slide||0)*st.thr;
         const requested=driving&&!locked?Math.max(ramp(use,.87,1.65),slide*.9):0;
         const target=requested*(tc?.36:1);

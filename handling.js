@@ -88,7 +88,7 @@ const Handling=(()=>{
     st.frontAngle=delta;
     st.rearAngle=rearDelta;
     const cos=Math.cos(delta),sin=Math.sin(delta),cr=Math.cos(rearDelta),sr=Math.sin(rearDelta);
-    const mode=modes[st.mode],split=st.rwd?1:blend(st.mode===2&&st.thr>.75?.75:.6,.9,slide);
+    const mode=modes[st.mode],split=st.rwd?1:blend(clamp((st.mode===2&&st.thr>.75?.75:.6)+(st.axleBias||0),.36,.86),.9,slide);
     // Axles can straddle a patch of polished ice. Grip falls quickly and
     // builds back gradually, keeping ABS and traction control independent.
     const targetF=(st.gripFront??st.grip)*.98*Math.max(.025,st.tyreF??1),targetR=(st.gripRear??st.grip)*.98*Math.max(.025,st.tyreR??1);
@@ -244,7 +244,10 @@ const Handling=(()=>{
       // drag. No random yaw kicks when crossing a material boundary.
       const biasF=(st.splitF||0)/Math.max(.25,2*muF);
       const biasR=(st.splitR||0)/Math.max(.25,2*muR);
-      const splitYaw=dir*(st.waterPull||0)-.838*fxF*biasF-.851*fxR*biasR;
+      // Drive torque shifts with the rear clutch. Braking still uses
+      // independent tyre friction, unaffected by throttle bias.
+      const torqueBias=fxR>0&&!handbrake&&st.thr>.05?st.rearBias??biasR:biasR;
+      const splitYaw=dir*(st.waterPull||0)-.838*fxF*biasF-.851*fxR*torqueBias;
       moment+=clamp(splitYaw*(st.dscOn?.43:.88),-1900,1900);
       // Integrate the force, then rotate the velocity into the new body
       // frame. Yaw alone must neither destroy nor create kinetic energy.

@@ -53,6 +53,7 @@ canvas#gl { position:fixed; inset:0; width:100vw!important; height:100vh!importa
 #adrHud { position:fixed; top:calc(var(--top) + 56px); left:var(--left); padding:5px 9px; z-index:12;
   max-width:min(245px,42vw); font-size:12px; line-height:1.15; background:rgba(5,12,20,.68);
   pointer-events:none; border-radius:7px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#fpsC {position:fixed;top:calc(var(--top) + 85px);left:var(--left);z-index:12;white-space:nowrap;font:11px ui-monospace,monospace;color:#acffc6;background:#09121acc;padding:4px 7px;border-radius:6px;pointer-events:none;width:max-content}
 #adrHud:empty, .walking #telemetry, .walking #bCam, .walking #bBack, .walking #bPow { display:none }
 .walking #adrHud { top:var(--top) }
 .tch #navMM { left:var(--left)!important; top:calc(var(--top) + 88px); bottom:auto!important;
@@ -112,7 +113,7 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
   .walking #adrHud { top:calc(var(--top) + 46px) }
   .tch #navMM { top:calc(var(--top) + 134px) }
   #ring { grid-template-columns:repeat(3,minmax(0,1fr)) }
-  #fpsC { top:calc(var(--top) + 50px)!important; right:var(--right)!important }
+  #fpsC { top:calc(var(--top) + 129px); left:auto; right:var(--right) }
   #hornB, body:not(.walking) #plyDoor { right:calc(var(--pedals) + var(--pad) + 6px)!important }
   #brkP::before, #hb { font-size:10px; letter-spacing:0 }
 }
@@ -122,9 +123,7 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
   #ring { grid-template-columns:repeat(5,minmax(0,1fr)); width:490px }
   .tch #navMM { width:19vh!important; height:19vh!important }
 }
-@media (min-width:541px) and (max-width:650px) {
-  #fpsC { top:calc(var(--top) + 48px)!important; right:var(--right)!important }
-}
+
 
 /* Winter warning stays within the speed display on narrow phones. */
 #speed[data-cold]::after {
@@ -145,11 +144,12 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
 #driveEvent.impact {display:block; border-color:#ff6750}
 #driveEvent.drift {display:block; border-color:var(--amber)}
 @media (orientation:portrait) {#driveEvent {bottom:calc(var(--base) + 188px)}}
-#driveMix {grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#driveMix {grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 #ring .driveVolume {display:grid; grid-template-columns:1fr auto; align-items:center;
- font:600 12px/1.2 system-ui,sans-serif; padding:7px 10px 2px; background:#ffffff09; border-radius:9px}
+ font:600 12px/1.2 system-ui,sans-serif; padding:7px 6px 2px; column-gap:4px; background:#ffffff09; border-radius:9px}
 #ring .driveVolume span, #speed[data-cold="БУКС"]::after {color:var(--amber)}
 #ring .driveVolume input {width:100%; height:26px; margin:0; accent-color:var(--amber); grid-column:1/-1; touch-action:none}
+@media(max-width:425px) {#ring .driveVolume {font-size:11px}}
 @media(max-width:370px) {#driveMix {grid-template-columns:1fr}}
 
 #restoreCar {

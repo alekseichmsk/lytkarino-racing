@@ -120,7 +120,7 @@ const CityTraffic=(()=>{
     return Math.min(Math.sqrt(6.6*left),left*1.75);
   }
   function create(graph,mobile,signalSpeed=()=>Infinity,occupied=()=>false){
-    const cars=[],stats={active:0,limit:0,visible:0};
+    const cars=[],sim={},stats={active:0,limit:0,visible:0};
     let roadSpeed=1;
     let seed=7501,serial=0,refresh=0,decision=0,lastX=Infinity,lastZ=Infinity;
     const rng=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -159,14 +159,21 @@ const CityTraffic=(()=>{
     function plan(a,st,t){
       const {x,z,sin,cos,e,next}=a;
       const remaining=e.len-a.s;
-      let target=a.cruise*roadSpeed;
+      let target=a.police?(32+sim.patrol.state.heat*3)*Math.max(.69,roadSpeed):a.cruise*roadSpeed;
       if(!next)target=Math.min(target,Math.sqrt(Math.max(0,7*(remaining-3))));
       else if(remaining<15&&e.ux*next.ux+e.uz*next.uz<.84)target=Math.min(target,5+remaining*.32);
+      // Patrols yield at crossing traffic but can clear a red light slowly.
       const signal=signalSpeed(x,z,a.h,t,a);
-      target=Math.min(target,signal);
+      if(a.police&&signal<Infinity)target=Math.min(target,9+signal);
+      else target=Math.min(target,signal);
       function follow(b,player){
         const dx=b.x-x,dz=b.z-z,dist=dx*sin+dz*cos;
-        if(dist<=0||dist>27)return;
+        if(player&&a.police&&Math.abs(st.v)<1.5&&Math.abs(st.vl||0)<1.5){
+          // Stop alongside a stationary driver even on the opposite lane.
+          if(Math.abs(dx*cos-dz*sin)<7&&dist>=-3&&dist<64)
+            target=Math.min(target,Math.sqrt(Math.max(0,14*(dist-7.5))));
+        }
+        if(dist<=0||dist>(a.police?58:27))return;
         const side=Math.abs(dx*cos-dz*sin);
         const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
         const dot=sin*bs+cos*bc;
@@ -174,6 +181,10 @@ const CityTraffic=(()=>{
           const speed=Math.max(0,b.v*dot);
           const gap=dist-nose(a)-(player?2.45:nose(b));
           const safe=(gap-1.6-(1-roadSpeed)*a.v*.42)*.82;
+          if(a.police&&player){
+            target=Math.min(target,Math.max(0,speed+(gap-2.8)*.9));
+            return;
+          }
           target=Math.min(target,Math.max(0,Math.min(safe+speed,(gap-.64)*1.6)));
         }else if(Math.abs(dot)<.62&&side<16&&dist<17){
           // Give priority to the closer crossing vehicle and break ties by ID.
@@ -189,7 +200,7 @@ const CityTraffic=(()=>{
         target=0;if(a.wait>3)a.stopAt=t+20;
       }
       // A passing lane is available only on wide, straight approaches.
-      if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<a.cruise*roadSpeed&&
+      if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
          cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&b.v>2)){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
@@ -231,14 +242,16 @@ const CityTraffic=(()=>{
       const fresh=Math.hypot(st.x-lastX,st.z-lastZ)>80||!stats.limit;
       lastX=st.x;lastZ=st.z;stats.limit=limit;
       if(fresh||!limit){cars.length=0;refresh=decision=0;}
-      if(!limit){stats.active=stats.visible=0;return;}
+      if(!limit){sim.patrol?.tick(st,dt,t,false);stats.active=stats.visible=0;return;}
+      sim.patrol?.tick(st,dt,t,!!sim.pursuit);
+      const capacity=sim.patrol?.state.heat?Math.min(32,limit+cars.reduce((n,a)=>n+(a.police?1:0),0)):limit;
       // When the user lowers the density, retire the most distant cars
       // first. Never remove the obstacle a player is about to reach.
-      while(cars.length>limit){
+      while(cars.length>capacity){
         let remove=-1,best=24*24;
         for(let i=0;i<cars.length;i++){
           const d=(cars[i].x-st.x)**2+(cars[i].z-st.z)**2;
-          if(d>best){remove=i;best=d;}
+          if(!cars[i].police&&d>best){remove=i;best=d;}
         }
         if(remove<0)break;
         cars.splice(remove,1);
@@ -252,7 +265,7 @@ const CityTraffic=(()=>{
              (!a.next&&a.wait>1&&d>40&&dx*Math.sin(st.h)+dz*Math.cos(st.h)<0))
             cars.splice(i,1);
         }
-        if(cars.length<limit){fill(st,limit,radius,fresh);decision=0;}
+        if(cars.length<capacity){fill(st,capacity,radius,fresh);decision=0;}
       }
       if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
       for(const a of cars){
@@ -262,13 +275,13 @@ const CityTraffic=(()=>{
           if(a.kick.t>1.8)a.kick=null;
         }
         a.braking=a.target<a.v-.45||a.v<.35;
-        a.v+=clamp(a.target-a.v,-7.2*dt,2.7*dt);
+        a.v+=a.police?clamp(a.target-a.v,-9*dt,5.9*dt):clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
         const lane=a.lane||0;
         a.lane=lane+(t<a.changeAt||a.v<.25?0:clamp((a.wantLane||0)-lane,-dt*1.65,dt*1.65));
         a.s+=a.v*dt;
         while(a.s>=a.e.len&&a.next){
-          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=choose(a.e);
+          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):choose(a.e);
         }
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
         pose(a);
@@ -306,11 +319,12 @@ const CityTraffic=(()=>{
         if(hit)collide(st,a,hit,notify);
       }
     }
-    return {tick,cars,resolve,stats,get clock(){return tick.now}};
+    Object.assign(sim,{tick,cars,resolve,stats});
+    return Object.defineProperty(sim,'clock',{get:()=>tick.now});
   }
 
   // Reuse the four 1k-triangle meshes already decoded for the car parks.
-  // Render the visible subset in at most seven draws, including lights and shadows.
+  // Patrols share the existing lamp, reflection, and shadow buffers.
   function display(scene,sim,variants,lighting,lightPower=()=>1,rain=()=>0){
     const T=THREE;
     function pool(g,m,n){
@@ -346,12 +360,33 @@ const CityTraffic=(()=>{
     transitG.setAttribute('color',new T.Float32BufferAttribute(colors,3));transitG.computeVertexNormals();
     const buses=pool(transitG,new T.MeshLambertMaterial({vertexColors:true}),32);
     const bodies=variants.map(v=>pool(v[1],v[2],32));
+    const patrolBody=variants[1]||variants[0],patrolG=patrolBody[1];
+    patrolG.computeBoundingBox();
+    const roof=patrolG.boundingBox.max.y;
+    const patrol=pool(patrolG,Pursuit.livery(T,patrolBody[2]),32);
+    pos.length=colors.length=0;
+    add(0,roof+.04,0,1.18,.075,.27,0x151820);
+    add(0,roof+.137,0,.35,.117,.23,0xe2e4de);
+    for(const dir of [-1,1])add(dir*.367,roof+.14,0,.39,.125,.25,dir>0?0x184dce:0xbc1c0c);
+    const barG=new T.BufferGeometry();
+    barG.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    barG.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    const bars=pool(barG,new T.MeshBasicMaterial({vertexColors:true}),32);
     const bulbs=pool(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({side:T.DoubleSide,
       transparent:true,depthWrite:false,blending:T.AdditiveBlending}),128);
     const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
     const ctx=canvas.getContext('2d'),g=ctx.createRadialGradient(32,32,8,32,32,32);
     g.addColorStop(0,'rgba(0,0,0,.91)');g.addColorStop(.72,'rgba(0,0,0,.66)');
     g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+    const flashMap=document.createElement('canvas');
+    flashMap.width=flashMap.height=64;
+    const brush=flashMap.getContext('2d'),glow=brush.createRadialGradient(32,32,1,32,32,32);
+    glow.addColorStop(0,'#fff');glow.addColorStop(.14,'#ffffffce');
+    glow.addColorStop(.38,'#ffffff49');glow.addColorStop(1,'#ffffff00');
+    brush.fillStyle=glow;brush.fillRect(0,0,64,64);
+    const flares=pool(new T.PlaneGeometry(1,1),
+      new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),4);
+    flares.renderOrder=5;
     const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32);
     // Project headlight pools and brake light spill in one extra draw at
@@ -377,12 +412,12 @@ const CityTraffic=(()=>{
             float pool=exp(-d*d*1.85)*smoothstep(.0,.15,y)*(1.-smoothstep(.21,1.,y));
             gl_FragColor=vec4(tint,pool);
           }`
-      }),64);
+      }),72);
     // The renderer precompiles even invisible meshes before the first night.
     spill.instanceColor=new T.InstancedBufferAttribute(new Float32Array(spill.instanceMatrix.count*3),3).setUsage(T.DynamicDrawUsage);
     spill.layers.set(0);shadow.layers.set(0);
     spill.renderOrder=3;
-    const all=[buses,...bodies,bulbs,shadow,spill],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
+    const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...args){
@@ -393,12 +428,33 @@ const CityTraffic=(()=>{
       for(const a of sim.playback||sim.cars){
         sphere.center.set(a.x,.8,a.z);
         if(!frustum.intersectsSphere(sphere))continue;
-        const idx=a.id%variants.length,body=a.bus?buses:bodies[idx];
+        const idx=a.badge?1:a.id%variants.length,body=a.badge?patrol:a.bus?buses:bodies[idx];
         m.makeRotationY(a.h).setPosition(a.x,.073,a.z);
         if(a.bus===2)m.scale(scale.set(.89,.89,.8));
         body.setMatrixAt(body.count++,m);
+        if(a.badge)bars.setMatrixAt(bars.count++,m);
         m.setPosition(a.x,.082,a.z);
         shadow.setMatrixAt(shadow.count++,m);
+        if(a.police){
+          const flash=(sim.filmTime??sim.clock??0)*3.2;
+          const side=(Math.floor(flash)&1)?1:-1;
+          const x=a.x+side*.37*a.cos,z=a.z-side*.37*a.sin;
+          const pulse=flash%1<.37||flash%1>.51&&flash%1<.81?1:.34;
+          col.setHex(side>0?0x2a70ff:0xff2619).multiplyScalar(pulse);
+          const face=camera.matrixWorld.elements;
+          m.copy(camera.matrixWorld).scale(scale.set(1.95,1.28,1)).setPosition(x+.2*face[8],roof+.24+.2*face[9],z+.2*face[10]);
+          flares.setColorAt(flares.count,col);
+          flares.setMatrixAt(flares.count++,m);
+          if(camera.layers.isEnabled(0)){
+            col.multiplyScalar(.23+.43*power+.31*wet);
+            for(const sign of [-1,1]){
+              const u=sign*a.cos,v=-sign*a.sin;
+              m.makeRotationY(Math.atan2(u,v)).scale(scale.set(6,1,6.5)).setPosition(a.x+2.6*u,.092,a.z+2.6*v);
+              spill.setColorAt(spill.count,col);
+              spill.setMatrixAt(spill.count++,m);
+            }
+          }
+        }
         for(let front=0;front<2;front++){
           if(!night&&!a.braking&&!front&&!a.indicator)continue;
           if(night&&camera.layers.isEnabled(0)){
@@ -429,6 +485,7 @@ const CityTraffic=(()=>{
         if(!o.count)continue;
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
+      if(flares.count)flares.instanceColor.needsUpdate=true;
       if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
       if(spill.count)spill.instanceColor.needsUpdate=true;
       sim.stats.visible=shadow.count;

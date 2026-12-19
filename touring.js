@@ -1,7 +1,7 @@
 // Extra loads and failure states are separate from the planar tyre solver.
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,works:false,mist:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   let leak=0,roll=0,omega=0,air=0,dy=0,heat=0,bag=0;
@@ -510,7 +510,9 @@ const Touring=(()=>{
   field(1,'rubber','Шины',['Летние','Зимние','Шипы']);
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
   field(1,'power','Мотор',['Стандарт','+12%','+24%']);field(1,'pipe','Выпуск',['Штатный','Спорт','Трасса']);
-  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
+  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
+  const hint=document.createElement('p');tabs[2].append(hint);
+  hint.textContent='При включённом трафике погоню вызовут скорость выше 100 км/ч в течение 2 секунд, проезд на красный или сильное ДТП. Скройтесь на 8 секунд или остановитесь рядом с патрулём на 3 секунды.';
   const net=tabs[3];
   net.innerHTML='<p>В одной сети обменяйтесь кодами лично. Ведущий создаёт приглашение. Второй игрок вставляет его и отправляет ответ. Ведущий вставляет ответ и завершает связь. Код может содержать сетевые адреса. Без сервера-посредника доступ между разными сетями ограничен.</p><textarea placeholder="Код соединения"></textarea>';
   const code=net.querySelector('textarea'),status=el('p','tourStatus',net);

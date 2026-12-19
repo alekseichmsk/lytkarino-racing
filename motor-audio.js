@@ -115,9 +115,9 @@ const MotorAudio=(()=>{
       }
       if(!on){crackles=cut=blip=0;loaded=false;}
       running=on;lastGear=drive&&on?st.g:-1;
-      const load=throttle*(st.tc?.82:1)*(cut>0?.18:1);
+      const load=throttle*(st.tc?.82:1)*(st.clutch??(cut>0?.18:1));
       const pitch=Math.min(6900,rpm+blip)*(1+(.004*Math.sin(clock*15)+.003*Math.sin(clock*23))*(1-rev));
-      const boostTarget=load*smooth(1450,3600,rpm);
+      const boostTarget=st.boost??(load*smooth(1450,3600,rpm));
       state.boost+=(boostTarget-state.boost)*(1-Math.exp(-dt*(boostTarget>state.boost?4:7)));
       if(throttle>.6)loaded=true;
       if(loaded&&throttle<.31){

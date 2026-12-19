@@ -85,7 +85,7 @@ const CrashReplay=(()=>{
       const frame={t,p:pose(car),b:pose(body),ax:XM.axles&&pose(XM.axles),heading:s.h,rev:damage.revision,
         wheels:WH.map(w=>[pose(w.g),w.g.scale.clone(),w.sp.rotation.x]),
         shadow:pose(shadow),shards,soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
-        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,indicator,braking})=>({x,z,h,id,bus,indicator,braking})),
+        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking})=>({x,z,h,id,bus,badge,police,indicator,braking})),
         sparks:sparks.visible?sparks.geometry.attributes.position.array.slice(0,sparks.geometry.drawRange.count*3):null,
         cracks:Array.from(damage.cracked.keys()),bay:damage.removed.has('hood')};
       return frame;

@@ -24,7 +24,7 @@ const GSET=(()=>{let auto='high';try{const c=document.createElement('canvas').ge
 function gsetSave(){try{localStorage.setItem('x5gfxset',JSON.stringify(GSET));}catch(e){}}
 const DRS=RacingGraphics.governor();window.__DRS=DRS;
 const renderRatio=(w,h)=>RacingGraphics.pixelRatio(GSET,mobile,devicePixelRatio,w,h,DRS.f);
-const R=new THREE.WebGLRenderer({antialias:!!GSET.aa,preserveDrawingBuffer:/[?&]shot/.test(Q)});window.__R=R;
+const R=new THREE.WebGLRenderer({antialias:!mobile&&!!GSET.aa,preserveDrawingBuffer:/[?&]shot/.test(Q)});window.__R=R;
 /* perf: scene.updateMatrixWorld (17k objects) ran inside every R.render (mirror + rear cam + main = 3x/frame, ~6-9 ms CPU on iPhone). Now once per rAF task; ?nomwu restores */
 if(!/nomwu/.test(Q)){const _rr=R.render.bind(R);let _mu=0;R.render=(sc,c)=>{if(sc&&sc.isScene&&sc.matrixWorldAutoUpdate===false&&sc.__mwm&&!_mu){_mu=1;sc.updateMatrixWorld();queueMicrotask(()=>{_mu=0;});}_rr(sc,c);};}
 R.setPixelRatio(renderRatio(innerWidth,innerHeight));R.domElement.id='gl';R.setSize(innerWidth,innerHeight,false);document.body.prepend(R.domElement);
@@ -1136,6 +1136,8 @@ const longR=major.map(r=>({r,c:path(r)})).filter(o=>o.c[o.c.length-1]>120);
 const graphTour=CityTraffic.network(major,window.SOSM?.ow);
 const traffic=CityTraffic.create(graphTour,mobile,signalSpeed,hit);
 window.__traffic=traffic;
+const patrol=traffic.patrol=Pursuit.create(graphTour,LIGHTS,traffic,hit,CityTraffic.phase);
+const pursuitHud=Pursuit.hud(patrol.state),patrolAudio=Pursuit.siren();
 const trafficOptions=[0,.55,1,1.42];
 const trafficSetting=()=>Number.isInteger(GSET.traffic)&&GSET.traffic>=0&&GSET.traffic<trafficOptions.length?GSET.traffic:2;
 const PN=40,ped=[];const pb=new THREE.InstancedMesh(new THREE.CylinderGeometry(.2,.17,1.1,6).translate(0,.95,0),new THREE.MeshLambertMaterial({color:0xffffff}),PN);
@@ -1592,7 +1594,7 @@ function onRoad(x,z){return roads.covers(x,z,.8);}
 const parkedShapes=new WeakSet(PCAR.L.map(car=>car[4]));
 const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,repairCar);
 function reportImpact(e){
- if(!driveFx.hit(e))return;window.__tour?.impact(e);
+ if(!driveFx.hit(e))return;window.__tour?.impact(e);patrol.crash(e);
  const k=Math.min(1,.17+e.speed/23);
  COLX.shk=Math.max(COLX.shk,k);
  sfx('crash',k);
@@ -1658,7 +1660,7 @@ function clearDrivingInput(){for(const reset of inputResets)reset();}
 addEventListener('blur',clearDrivingInput);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearDrivingInput();});
 onInputReset(()=>{for(const key in K)K[key]=0;});
-addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){clearDrivingInput();Impacts.reset(st);st.coastTime=0;tyres.reset();repairCar();Object.assign(st,JSON.parse(JSON.stringify(start)));}if(e.code=='Space')e.preventDefault();audioInit();});
+addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){clearDrivingInput();Impacts.reset(st);Powertrain.reset(st);tyres.reset();repairCar();Object.assign(st,JSON.parse(JSON.stringify(start)));}if(e.code=='Space')e.preventDefault();audioInit();});
 addEventListener('keyup',e=>K[e.code]=0);
 const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
 function setGear(g){const sp=Handling.groundSpeed(st)*3.6;if(g===st.sel)return;if(sp>3&&!(g==='N'))return flash();st.sel=g;st.rev=g==='R';if(window.__PLY&&__PLY.onGear)__PLY.onGear(g);if(g!=='D')st.g=0;updGsel();}
@@ -1795,7 +1797,7 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420}[G
   geo.attributes.position.needsUpdate=geo.attributes.aA.needsUpdate=geo.attributes.aS.needsUpdate=true;mat.uniforms.uC.value.setScalar(tod==2?.35:.82);};}
 // ---------- engine sound (WebAudio) ----------
 let AU=null;
-const soundMix={engine:1,tyres:1};
+const soundMix={engine:1,tyres:1,siren:.65};
 try{
  const saved=JSON.parse(localStorage.getItem('x5sound'));
  for(const k of Object.keys(soundMix))if(saved&&Number.isFinite(saved[k]))soundMix[k]=Math.max(0,Math.min(1,saved[k]));
@@ -1820,8 +1822,7 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pointerdown',()=>{if(AU&&AU.ac.state!=='running')audioInit();},true);
 if(/audtest/.test(Q))setTimeout(()=>{audioInit();setTimeout(()=>console.log('TEST audio',!!AU,AU&&AU.LP.map(l=>!!l.src).join(','),'boost',AU&&AU.boost.toFixed(2)),2500);},300);
 // ---------- arcade-sim driving ----------
-const DYNO=Q.includes('dyno');const GR=[5.0,3.2,2.143,1.72,1.314,1.0,.822,.64],FD=3.15,RW=.36,MASS=2420,WB=2.975,TRF=1.676,TRR=1.702;// BMW X5 M60i: 4.4 V8 390 kW (530 hp), 750 Nm, ZF 8HP, Vmax 285 (M package)
-function torque(rpm){if(rpm>6600)return 0;if(rpm<1800)return 520+230*Math.max(0,rpm-1000)/800;return Math.min(750,390000/(rpm*Math.PI/30));}
+const DYNO=Q.includes('dyno');const MASS=2420;
 function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(swHeld||swAng||swTick.angle)swTick(dt);
  let thrIn=(K.KeyW||K.ArrowUp)?1:T.gas,brkIn=(K.KeyS||K.ArrowDown)?1:T.brk,stIn=(K.KeyA||K.ArrowLeft?1:0)-((K.KeyD&&!K.ShiftLeft&&!K.ShiftRight)||K.ArrowRight?1:0)-T.steer,hb=(K.Space||T.hb)?1:0;
@@ -1829,7 +1830,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(TST){const r=tstScript(dt);thrIn=r.thr;brkIn=r.br;stIn=r.steer;hb=0;}else if(HBT){dT+=dt;const t=dT;hb=t<1.5?1:0;thrIn=(t>.5&&t<1.5)||(t>3.5&&t<4.5)||t>6.5?1:0;brkIn=(t>4.5&&t<5.5)?1:0;if(t>2&&t<2.05)st.epb=true;if(t>5.6&&t<5.65)st.autohold=true;if(t>5.8&&t<5.85){st.epb=true;}if(t>6.2&&t<6.25)st.epb=false;}else if(DRIFT){const d=driftScript(dt);thrIn=d.thr;brkIn=d.br;stIn=d.steer;hb=d.hb;if(st.mode!=2)setMode(2);}else if(demo){thrIn=Q.includes('full')?1:Q.includes('cruise')?(st.v<36?.5:.3):(st.v<16?1:.35);brkIn=0;stIn=0;hb=0;}
  const s=Math.sin(st.h),c=Math.cos(st.h);let vf=st.vx*s+st.vz*c,vl=st.vx*c-st.vz*s;
  // reverse logic
- st.hb=hb;st.rev=st.sel==='R';const drv=st.sel==='D'||st.sel==='R';
+ st.hb=hb;st.rev=st.sel==='R';
  if(st.cruise){if(hb||brkIn>.1)st.cruise=0;else thrIn=Math.max(thrIn,Math.max(0,Math.min(1,(st.cruise-st.v)*.35+.22)));}
  if(st.mode==2&&st.on&&st.sel==='D'&&Handling.groundSpeed(st)<.5&&brkIn>.5&&thrIn>.8)st.launch=1;else if(st.launch==1&&brkIn<.2&&thrIn>.8)st.launch=2;else if(st.launch==1)st.launch=0;if(st.launch==2&&(thrIn<.5||st.v>28))st.launch=0;
  // failsafe: gas in P/N (e.g. lever accidentally tapped next to HB) -> auto D; gas always releases EPB/AutoHold/HB latch
@@ -1842,30 +1843,9 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.steer=Handling.rack(st.steer,stIn,Handling.groundSpeed(st),MODE,dt);
  st.road=DYNO?!/offrd/.test(Q)||(/mixrd/.test(Q)&&((st.x+st.z)/9|0)%2==0):onRoad(st.x,st.z);st.sf=st.road?0:(DYNO?4:GND.surf(st.x,st.z));const SF=SURF[st.sf];
  CityWeather.contact(st,WX.w,SF,s,c);
- // gearbox
- const sp=Math.abs(vf);
- const wheelRPM=sp/RW*GR[st.g]*FD*9.549;
- // Keep the selected gear on lift in the sport programs. Previously a
- // single throttle release triggered several successive upshifts.
- st.coastTime=st.thr>.62&&st.mode?st.mode===2?2.25:1.35:Math.max(0,(st.coastTime||0)-dt);
- if(st.rev)st.g=0;
- else if(st.sel==='D'&&st.shift<=0){
-  const up=Math.min(6500,(1700+Math.pow(st.thr,1.5)*4700)*MODE.up);
-  const dn=Math.min(1050+Math.pow(st.thr,2)*3300,up*.55);
-  const hold=st.coastTime>0&&st.thr<.55||Math.abs(st.beta||0)>.15;
-  if(wheelRPM>up&&st.g<7&&(!hold||wheelRPM>=6300)){st.g++;st.shift=.15;}
-  else if(st.g>0&&wheelRPM<dn&&sp/RW*GR[st.g-1]*FD*9.549<6200){st.g--;st.shift=.12;}
- }
- const ratio=st.rev?3.5:GR[st.g];
- const rpm=Tyres.rpm(st,sp,ratio*FD/RW*9.549,tyres.extra);
- st.crank=Math.max(0,(st.crank||0)-dt);
- st.rpm+=(rpm-st.rpm)*(1-Math.exp(-dt*(st.shift>0?17:11)));
- st.shift=Math.max(0,st.shift-dt);
- const force=drv&&st.on?torque(st.rpm)*ratio*FD/RW*st.thr*.85*(st.shift>0?0:1):0;
- const overrun=st.sel==='D'&&st.on&&vf>0&&!hb&&!st.shift&&!st.impactCut&&st.brk<.1?
-  Math.min(1,Math.max(0,(wheelRPM-1100)/3200))*Math.max(0,1-st.thr*6)*(780+st.mode*630):0;
- const drive=st.rev?-Math.min(force,6000)*Math.max(0,Math.min(1,(20/3.6+vf)/1.5)):force-overrun;
+ const drive=Powertrain.drive(st,dt,vf,tyres,MODE);
  tour.physics(dt,Math.hypot(vf,vl));
+ Powertrain.differential(st,tyres.wheels,dt);
  Handling.integrate(st,dt,vf,vl,drive*st.limit,hb,SF,MASS);
  vf=st.v;vl=st.vl;
  if(!st.free&&(st.sel==='P'||st.launch===1||((st.epb||st.held)&&st.thr<.1&&Handling.groundSpeed(st)<1.5))){
@@ -1891,7 +1871,9 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
 }
 let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
  const density=trafficReady&&!trial.active&&!DYNO&&!Q.includes('notraffic')?trafficOptions[trafficSetting()]:0;
+ traffic.pursuit=!!tour.c.pursuit;
  traffic.tick(st,dt,TNOW,DRS.level,S.fog.far,density*(tour.c.rush?1.3:1),CityWeather.speed[WX.w]*(tour.c.rush?.61:1),reportImpact);
+ pursuitHud();patrolAudio(AU,patrol.state,TNOW,!chase,soundMix.siren);
  ped.forEach((p,i)=>{const L=p.o.c[p.o.c.length-1];p.s+=p.d*p.v*dt;if(p.s>L-1||p.s<1)p.d*=-1;const q=at(p.o.r,p.o.c,p.s,p.side),t=performance.now()/300+i;
   M.makeRotationY(q[2]+(p.d<0?Math.PI:0)).setPosition(q[0],Math.abs(Math.sin(t))*.05,q[1]);pb.setMatrixAt(i,M);ph.setMatrixAt(i,M);pl.setMatrixAt(i,M);});
  pb.instanceMatrix.needsUpdate=ph.instanceMatrix.needsUpdate=pl.instanceMatrix.needsUpdate=true;}
@@ -1955,6 +1937,7 @@ const PF=(()=>{const on=/[?&]perf/.test(Q),N=['stream','physics','npc-ai','cabin
 function frame(t){
  if(tour.playing){tour.playback(Math.min(.06,(t-last)/1000));last=t;requestAnimationFrame(frame);return;}
  if(document.hidden||window.__NAV?.FM?.open||trial.paused||tour.paused){
+  patrolAudio(AU,patrol.state,TNOW,!chase,0);
   last=t;DRS.reset();POST.ft=POST.fc=0;requestAnimationFrame(frame);return;
  }
  PF.b();if(!PCAR.sp&&PCAR.clear){PCAR.sp=1;PCAR.clear(st.x,st.z,14);}GSTR.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,LK&&!LK.g?(LK.g=1):0);WIND.value=t/1000;{const wp=LK?null:(chase?chaseCam:cam).getWorldPosition(_v3),cx=LK?LK[0]:wp.x,cz=LK?LK[1]:wp.z;NEAR.tick(cx,cz);satTick(cx,cz);if(GRASS.tick&&WX.w<3)GRASS.tick(cx,cz);}PF.m(0);if(!window.__cabNS){window.__cabNS=1;cab.traverse(o=>{if(o.isMesh)o.castShadow=false;});}if(/pf/.test(Q)){R.info.autoReset=false;R.info.reset();}const elapsed=t-last,wall=Math.max(0,Math.min(.05,elapsed*.001))||1/60;
@@ -2022,6 +2005,9 @@ const SKY={};window.__SKY=SKY;if(!/oldsky/.test(Q)){const L=new THREE.TextureLoa
    c+=uW.z*clear*vec3(.64,.80,1.)*(.11*pow(moon,44.)+.24*pow(moon,500.)+.92*smoothstep(.99958,.99977,moon));
    float a=max(0.,dot(d,normalize(vec3(-80.,mix(67.,36.,uW.y),-60.))));
    float sun=(1.-uW.z)*(1.-uW.w)*smoothstep(0.,.1,h);
+   // Silver lining on the sunward edge of the moving cloud banks.
+   float lining=smoothstep(.33,.64,banks)*(1.-smoothstep(.64,.89,banks));
+   c+=sun*boundary*lining*pow(a,9.)*mix(vec3(.22,.2,.16),vec3(.44,.19,.069),sunset);
    c+=sun*mix(vec3(1.,.94,.78),vec3(1.,.56,.23),uW.y)
       *(.18*pow(a,6.)+.52*pow(a,120.)+1.6*smoothstep(.99982,.99991,a));
    gl_FragColor=vec4(c,1.);
@@ -2571,12 +2557,13 @@ const POST={c:null,on:false,fr:0};
 const finish=CityOptics.finish(THREE,R);
 const puddles=CityOptics.puddles(THREE,R,S,street.U,mobile);
 
-const FinalShader={uniforms:{uLight:{value:new THREE.Vector2()},tDiffuse:{value:null},uTone:{value:0},uExp:{value:1},uVig:{value:0},uGrain:{value:0},uT:{value:0}},
+const solar=new THREE.Vector4();
+const FinalShader={uniforms:{solar:{value:new THREE.Vector4()},uLight:{value:new THREE.Vector2()},tDiffuse:{value:null},uTone:{value:0},uExp:{value:1},uVig:{value:0},uGrain:{value:0},uT:{value:0}},
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
- fragmentShader:CityOptics.grade+`uniform vec2 uLight;uniform sampler2D tDiffuse;uniform float uTone,uExp,uVig,uGrain,uT;varying vec2 vUv;
+ fragmentShader:CityOptics.grade+CityOptics.shafts+`uniform vec2 uLight;uniform sampler2D tDiffuse;uniform float uTone,uExp,uVig,uGrain,uT;varying vec2 vUv;
   vec3 aces(vec3 x){x*=.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-  void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=c.rgb*uExp;if(uTone>.5)col=aces(col*1.6);else col=develop(col,vUv,uLight);
+  void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=(c.rgb+shaftLight(tDiffuse,vUv,uLight.x))*uExp;if(uTone>.5)col=aces(col*1.6);else col=develop(col,vUv,uLight);
    if(uVig>0.){vec2 d=vUv-.5;col*=1.-uVig*smoothstep(.35,.85,length(d*vec2(1.25,1.)));}
    if(uGrain>0.)col+=(h(vUv*vec2(1733.,977.)+uT)-.5)*uGrain;gl_FragColor=vec4(col,1.);}`};
 function postBuild(){const g=GSET,want=!!(g.bloom||g.ssao||g.mblur||g.dof||g.tone||g.vig||g.grain||g.aa)&&!!THREE.EffectComposer;
@@ -2602,16 +2589,17 @@ function postResize(w,h,ratioChanged,sizeChanged){
 function RENDER(c){
  body.updateWorldMatrix(true,false);street.U.carInverse.value.copy(body.matrixWorld).invert();
  street.U.rainClock.value=WIND.value;
+ CityOptics.sunPosition(solar,c,tod,WX.w,DRS.level,mobile);
  puddles.update(c,WX.w===3?0:WX.w,tod,GSET.wet,DRS.level,GSET.preset==='ultra');
- if(!POST.on||!POST.c){
-  if(GSET.grade&&DRS.level<4)finish.render(S,c,tod,GSET.exp,DRS.level);
+ if(!POST.on||!POST.c||mobile&&GSET.dres&&DRS.level>=2){
+  if(GSET.grade&&DRS.level<4)finish.render(S,c,tod,GSET.exp,DRS.level,solar);
   else R.render(S,c);
 
   return;
  }
  POST.rp.camera=c;if(POST.ssao)POST.ssao.camera=c;if(POST.dof){POST.dof.camera=c;POST.dof.uniforms.focus.value=chase?7:18;}
  if(POST.ai){const k=Handling.groundSpeed(st)*3.6;POST.ai.uniforms.damp.value=k>70?Math.min(.62,(k-70)/120):0;}
- if(POST.bl)POST.bl.strength=tod==2?.85:.45;const U=POST.fin.uniforms;U.uLight.value.set(+(tod===1),+(tod===2));U.uTone.value=GSET.tone;U.uExp.value=GSET.exp;U.uVig.value=GSET.vig?.32:0;U.uGrain.value=GSET.grain?.035:0;U.uT.value=(performance.now()%1e5)/1000;POST.c.render();}
+ if(POST.bl)POST.bl.strength=tod==2?.85:.45;const U=POST.fin.uniforms;U.solar.value.copy(solar);U.uLight.value.set(+(tod===1),+(tod===2));U.uTone.value=GSET.tone;U.uExp.value=GSET.exp;U.uVig.value=GSET.vig?.32:0;U.uGrain.value=GSET.grain?.035:0;U.uT.value=(performance.now()%1e5)/1000;POST.c.render();}
 // lens flare on the sun (day, clear)
 {const fl=(sz,f)=>{const cnv=cv(sz,sz,(g)=>{const gr=g.createRadialGradient(sz/2,sz/2,0,sz/2,sz/2,sz/2);f(gr);g.fillStyle=gr;g.fillRect(0,0,sz,sz);});const t=new THREE.CanvasTexture(cnv);return t;};
  if(THREE.Lensflare){const L=new THREE.Lensflare(),t0=fl(256,gr=>{gr.addColorStop(0,'rgba(255,250,235,1)');gr.addColorStop(.12,'rgba(255,240,200,.6)');gr.addColorStop(1,'rgba(255,220,160,0)');}),t1=fl(64,gr=>{gr.addColorStop(0,'rgba(160,200,255,.35)');gr.addColorStop(.7,'rgba(160,200,255,.12)');gr.addColorStop(1,'rgba(160,200,255,0)');});
@@ -2625,8 +2613,20 @@ function postTick(dt){POST.fr++;
   RacingView.distance(S.fog,viewCameras,goal,dt);
  }
  // fps
- if(GSET.fps){const t=performance.now();if(!POST.ft){POST.ft=t;POST.fc=0;}else POST.fc++;if(t-POST.ft>500){const e=document.getElementById('fpsC')||(()=>{const d=document.createElement('div');d.id='fpsC';d.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));z-index:70;white-space:nowrap;font:12px monospace;color:#9f9;background:rgba(0,0,0,.5);padding:2px 5px;border-radius:4px;pointer-events:none';document.body.appendChild(d);return d;})();{const u=document.getElementById('ui');const r=u&&u.getClientRects().length?u.getBoundingClientRect():null;e.style.right=(r?Math.max(6,innerWidth-r.left+8):6)+'px';}e.textContent=(POST.fc*1000/(t-POST.ft)).toFixed(0)+' FPS'+(GSET.dres?' · '+Math.round(DRS.f*100)+'%':'');POST.fc=0;POST.ft=t;}}
- else if(POST.ft){const e=document.getElementById('fpsC');if(e)e.remove();POST.ft=POST.fc=0;}}
+ if(GSET.fps){
+  const t=performance.now();
+  if(!POST.ft){POST.ft=t;POST.fc=0;}else POST.fc++;
+  if(t-POST.ft>500){
+   let e=POST.counter;
+   if(!e){e=POST.counter=document.createElement('div');e.id='fpsC';document.body.appendChild(e);}
+   e.textContent=(POST.fc*1000/(t-POST.ft)).toFixed(0)+' FPS · WebGL '+(R.capabilities.isWebGL2?'2':'1')+(GSET.dres?' · '+Math.round(DRS.f*100)+'%':'');
+   POST.fc=0;POST.ft=t;
+  }
+ }else{
+  if(POST.counter){POST.counter.remove();POST.counter=null;}
+  POST.ft=POST.fc=0;
+ }
+}
 function gsetApply(){if(DRS.tick(0,GSET.dres,false,mobile))applyBudget();fit();window.__recull=1;postBuild();MIR.forEach((o,i)=>{const sz=[[128,64],[256,128],[512,256]][GSET.mir].map(v=>mobile?v*.6|0:v);o.rt.setSize(sz[0],sz[1]);});if(typeof WX!='undefined'&&WX.L)try{weatherApply();}catch(e){}}
 // settings panel
 {const pn=document.createElement('div');pn.id='gfxP';pn.style.cssText='position:fixed;right:10px;top:50px;max-height:80vh;overflow:auto;width:270px;background:rgba(10,14,20,.92);color:#dfe8f0;border:1px solid #345;border-radius:12px;padding:10px;font:12px sans-serif;z-index:65;display:none;touch-action:pan-y';
@@ -2694,7 +2694,7 @@ setTimeout(gsetApply,0);
   };
  });
  const volumes=document.createElement('div');volumes.id='driveMix';ring.appendChild(volumes);
- for(const [key,title] of [['engine','Двигатель'],['tyres','Шины']]){
+ for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена']]){
   const label=document.createElement('label');label.className='driveVolume';
   const input=document.createElement('input'),value=document.createElement('span');
   input.type='range';input.min=0;input.max=100;input.step=5;
@@ -2729,7 +2729,7 @@ setTimeout(gsetApply,0);
 // free drive stops the car before spawning ordinary traffic around it.
 let previousDestination;
 function trialStop(){
- clearDrivingInput();Impacts.reset(st);st.coastTime=0;tyres.reset();repairCar();
+ clearDrivingInput();Impacts.reset(st);Powertrain.reset(st);tyres.reset();repairCar();
  Object.assign(st,{v:0,vl:0,vx:0,vz:0,r:0,afR:0,arR:0,beta:0,gs:0,along:0,alat:0,
    thr:0,brk:0,steer:0,frontAngle:0,rearAngle:0,cruise:0,g:0,shift:0,rpm:800,
    tc:0,abs:0,dsc:0,spin:0,lock:0,slip:0,launch:0,epb:false,held:true,pnT:0,

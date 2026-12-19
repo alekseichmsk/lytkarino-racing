@@ -44,3 +44,29 @@ test('mobile puddles limit refreshes and always restore the previous pass',()=>{
   fail=true;assert.throws(()=>update(4),/abort/);
   assert.equal(target,'main');assert.equal(renderer.shadowMap.needsUpdate,true);
 });
+
+test('solar rays follow the sky disc and switch off behind the camera, in storms and under load',()=>{
+  const rig=new THREE.Group(),eye=new THREE.PerspectiveCamera(54,2,.1,450);
+  rig.position.set(100,4,300);rig.add(eye);
+  const out=new THREE.Vector4();
+  eye.lookAt(20,40,240);
+  optics.sunPosition(out,eye,1,0,0,true);
+  assert.ok(Math.abs(out.x-.5)<1e-5&&Math.abs(out.y-.5)<1e-5&&out.z>0&&out.w===2);
+  for(const [time,weather,load] of [[2,0,0],[1,1,0],[1,0,1],[1,3,0]]){
+    optics.sunPosition(out,eye,time,weather,load,true);assert.equal(out.z,0);
+  }
+  eye.lookAt(180,4,360);
+  optics.sunPosition(out,eye,1,0,0,false);assert.equal(out.z,0);
+});
+
+test('phone wet pass downsizes in two steps and releases its buffer in dry weather',()=>{
+  const cam=new THREE.PerspectiveCamera(60,2,.1,300);
+  const sizes=[];
+  const renderer={getRenderTarget(){},setRenderTarget(t){if(t)sizes.push(t.width)},render(){},shadowMap:{}};
+  const U={waterMix:{},waterImage:{},waterVP:{value:new THREE.Matrix4()}};
+  const pass=optics.puddles(THREE,renderer,{},U,true);
+  for(let i=0;i<4;i++)pass.update(cam,2,1,true,i,false);
+  assert.deepEqual(sizes,[416,336,256]);assert.equal(U.waterMix.value,0);
+  pass.update(cam,0,1,true,1,false);assert.equal(U.waterImage.value,null);
+  pass.update(cam,2,1,true,0,false);assert.ok(U.waterImage.value);
+});
