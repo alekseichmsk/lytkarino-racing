@@ -1,13 +1,13 @@
 // Extra loads and failure states are separate from the planar tyre solver.
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   let leak=0,roll=0,omega=0,air=0,dy=0,heat=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
-   Object.assign(s,{free:false,lift:0,landing:null,kerbHits:null});
+   Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    leak=roll=omega=air=dy=heat=bag=0;
    wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0,bump:0,height:0,rate:0,load:1}));
@@ -31,13 +31,16 @@ const Touring=(()=>{
      const closing=a.v-(vy+vb*x-vp*z);
      const stop=Math.sign(stroke)*Math.max(0,Math.abs(stroke)-.092)*155000;
      const spring=39000*stroke+(closing>0?2950:4100)*closing+stop;
-     const radiusLoss=.093*a.flat;
+     const missing=!!(s.missing&(1<<i));
+     // A bare hub supports the car much lower than an inflated tyre.
+     const radiusLoss=missing?.183:.093*a.flat;
      const normal=free?0:Math.max(0,5935+215000*(surface+bump-radiusLoss-a.y)-1700*a.v);
-     a.load=normal/5935;
+     a.load=missing?0:normal/5935;
      const acc=(normal-5935-spring)/53;
      a.v+=h*acc;
      a.y+=h*a.v;
-     if(a.y<-.148){a.y=-.148;a.v=Math.max(0,a.v)}
+     const travel=missing?-.225:-.148;
+     if(a.y<travel){a.y=travel;a.v=Math.max(0,a.v)}
      force+=spring;torque-=z*spring;bank+=x*spring;
     }
     const az=free?0:(s.along||0),ax=free?0:(s.alat||0);
@@ -92,7 +95,7 @@ const Touring=(()=>{
    if(e.speed>15)s.slow=.74;
    if(e.speed>14&&Math.abs(x)>.52)wheels[(z<0?2:0)+(x<0?1:0)].puncture=true;
    if(front>.56&&e.speed>13){
-    s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
+    if(Math.abs(x)<.31)s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
    }
    if(Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){
     const lateral=Math.abs(side)*e.speed;
@@ -118,6 +121,11 @@ const Touring=(()=>{
    let front=0,rear=0;
    wheels.forEach((w,i)=>{
     const t=tyres[i],side=i%2?-1:1;
+    t.missing=!!(s.missing&(1<<i));
+    if(t.missing){
+     t.weight=0;
+     drag+=2340;pull+=side*(i<2?.059:.031);return;
+    }
     w.heat+=(Math.min(40,v+t.spin*14)*(.08+1.3*t.slip)-(w.heat-(wx>=3?0:20))*(wx?.19:.086))*dt;
     w.wear=sat(w.wear+dt*(v/180000+t.slip*(v+14*t.spin)/2900)*(wx>=3?.32:1));
     if(w.puncture||w.wear>=1)w.flat=sat(w.flat+dt*.64);
@@ -134,7 +142,7 @@ const Touring=(()=>{
    s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    heat=sat(heat+dt*leak*(.017+.059*s.thr)*(s.on?1:0));s.steam=leak+heat;
    s.dead=heat>=1;if(s.dead)s.on=false;
-   s.limit=(1+.12*c.power)*(1-heat*.86-leak*.12);
+   s.limit=(1+.12*c.power)*(1-heat*.86-leak*.12)*(s.missing?.44:1);
    bag=Math.max(0,bag-dt);s.bag=bag;
    tumble(dt);
   }
@@ -170,7 +178,7 @@ const Touring=(()=>{
  function create(T,{S,filmOptions,finish,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -510,9 +518,11 @@ const Touring=(()=>{
   field(1,'rubber','Шины',['Летние','Зимние','Шипы']);
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
   field(1,'power','Мотор',['Стандарт','+12%','+24%']);field(1,'pipe','Выпуск',['Штатный','Спорт','Трасса']);
+  field(2,'dayCycle','Смена суток',['Выкл','6 минут','18 минут']);
+  field(2,'showers','Переменный дождь',['Выкл','Вкл']);
   for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
   const hint=document.createElement('p');tabs[2].append(hint);
-  hint.textContent='При включённом трафике погоню вызовут скорость выше 100 км/ч в течение 2 секунд, проезд на красный или сильное ДТП. Скройтесь на 8 секунд или остановитесь рядом с патрулём на 3 секунды.';
+  hint.textContent='Переменный дождь действует только в тёплую погоду. В заездах на время условия фиксируются. При включённом трафике погоню вызовут скорость выше 100 км/ч в течение 2 секунд, проезд на красный или сильное ДТП. Скройтесь на 8 секунд или остановитесь рядом с патрулём на 3 секунды.';
   const net=tabs[3];
   net.innerHTML='<p>В одной сети обменяйтесь кодами лично. Ведущий создаёт приглашение. Второй игрок вставляет его и отправляет ответ. Ведущий вставляет ответ и завершает связь. Код может содержать сетевые адреса. Без сервера-посредника доступ между разными сетями ограничен.</p><textarea placeholder="Код соединения"></textarea>';
   const code=net.querySelector('textarea'),status=el('p','tourStatus',net);
@@ -568,7 +578,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){s.tyreF=s.tyreR=1;s.limit=s.free?0:1;s.rwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){if(!s.missing)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

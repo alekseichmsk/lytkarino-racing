@@ -16,7 +16,7 @@ const DriveEffects=(()=>{
       if(!root||force<.04)return;
       root.updateWorldMatrix(true,true);
       const base=new T.Matrix4().copy(body.matrixWorld).invert();
-      const end=Math.abs(nz)>.65,width=(end?.76:.59)+force*.52,depth=end?(nz>0?.255:.43):.23;
+      const end=Math.abs(nz)>.65,width=(end?.76:.59)+force*.52,depth=end?(nz>0?.34:.43):.305;
       root.traverse(mesh=>{
         if(!mesh.isMesh)return;
         const trim=/^Interior/.test(mesh.name);
@@ -37,7 +37,14 @@ const DriveEffects=(()=>{
           const push=Math.min(Math.max(0,depth-prior),force*depth*(1-d2)**1.4);
           if(push<.001)continue;
           p.x+=nx*push;p.z+=nz*push;
-          p.y+=push*(.14*Math.sin(across*17+dy*6)+.19*Math.sin(dy*15+along*7));
+          // Successive folds run across the crushed panel. Work in stock
+          // coordinates so seams shared by different materials stay aligned.
+          const fold=Math.sin(19*along+7*dy+across*4);
+          const buckle=push*force*(1-d2);
+          p.y+=push*(.14*Math.sin(across*17+dy*6)+.19*Math.sin(dy*15+along*7))
+             +buckle*(.21*fold+.195*Math.max(0,dy));
+          const flare=.16*buckle*Math.sin(across*11-dy*8);
+          p.x+=nz*flare;p.z-=nx*flare;
           p.applyMatrix4(inverse);dst.setXYZ(i,p.x,p.y,p.z);dirty=true;
         }
         if(dirty){
@@ -183,8 +190,16 @@ const DriveEffects=(()=>{
       time=1.12;duration=peak=fade=0;
       return true;
     }
+    let scrape=0;
     function tick(dt){
       flash.tick(dt);damage.tick(dt);
+      scrape=Math.max(0,scrape-dt);
+      if(st.missing&&!st.free&&scrape===0&&Math.hypot(st.vx,st.vz)>3){
+        const i=31-Math.clz32(st.missing),x=(i%2?-1:1)*.84,z=i<2?1.59:-1.38;
+        const sn=Math.sin(st.h),cs=Math.cos(st.h);
+        flash.burst(st.x+x*cs+z*sn,st.z-x*sn+z*cs,-sn,-cs,.26);
+        scrape=.16;
+      }
       cooldown-=dt;
       if(time>0&&(time-=dt)>0)return;
       const angle=Math.round(Math.abs(st.beta||0)*180/Math.PI);
@@ -283,7 +298,10 @@ const DriveEffects=(()=>{
       }
       const start=cursor;
       for(const w of tyres.wheels){
-        const {kind,x,z}=w,slip=kind===8?Math.max(.24,w.slip):w.slip;
+        if(w.missing){w.last=null;continue}
+        const {kind,x,z}=w;
+        const soil=kind===3||kind===4||kind===7;
+        const slip=kind===8?Math.max(.24,w.slip):soil?Math.max(kind===7?.44:.21,w.slip):w.slip;
         if(slip<.17){w.last=null;continue;}
         if(!w.last||w.last.kind!==kind){w.last={x,z,kind};continue;}
         const dx=x-w.last.x,dz=z-w.last.z,d=Math.hypot(dx,dz);

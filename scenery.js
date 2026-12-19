@@ -142,5 +142,84 @@ const RacingScenery = (() => {
       return size*size-retained*Math.max(0,size-Math.abs(dz));
     };
   }
-  return {vegetation,addRoads,radii,width,shapeTree,grassMask};
+  // Preserve the exact wrap-around placement of each blade. A blade may
+  // cross the wrap seam while this batch lives. Keep it if either possible
+  // world location is in grass. Only repack when the terrain mask shifts.
+  function grassBatch(mesh,radius){
+    const geometry=mesh.geometry,attr=geometry.attributes.aOff;
+    const source=attr.array.slice(),out=attr.array,period=radius*2;
+    let visible=attr.count;
+    function budget(factor){
+      geometry.instanceCount=Math.floor(visible*factor);
+      mesh.visible=geometry.instanceCount>0;
+    }
+    function pack(data,size,cell,x,z,ox,oz,travel,factor=1){
+      let used=0;
+      const margin=radius-travel-.002;
+      function grass(a,b){
+        const i=Math.floor((a-ox)/cell),j=Math.floor((b-oz)/cell);
+        return i>=0&&j>=0&&i<size&&j<size&&data[(i+size*j)*4]>0;
+      }
+      for(let i=0;i<source.length;i+=4){
+        const a=source[i]-period*Math.floor((source[i]-x+radius)/period);
+        const b=source[i+1]-period*Math.floor((source[i+1]-z+radius)/period);
+        const da=a-x,db=b-z;
+        if(!grass(a,b)){
+          const sx=Math.abs(da)>margin?-Math.sign(da)*period:0;
+          const sz=Math.abs(db)>margin?-Math.sign(db)*period:0;
+          if(!(sx&&grass(a+sx,b)||sz&&grass(a,b+sz)||sx&&sz&&grass(a+sx,b+sz)))continue;
+        }
+        for(let k=0;k<4;k++)out[used++]=source[i+k];
+      }
+      visible=used/4;
+      if(used){attr.updateRange.count=used;attr.needsUpdate=true}
+      budget(factor);
+      return visible;
+    }
+    return {pack,budget,capacity:source.length/4,get visible(){return visible}};
+  }
+
+  // The spare alpha channel is a 50 cm wheel-pressure field. Only update
+  // touched cells, sharing the grass permission data and its texture fetch.
+  function grassTracks(data,size,cell){
+    const live=new Map(),last=[];
+    let clock=0,next=0;
+    return function stamp(wheels,dt,ox,oz){
+      clock+=dt;
+      let dirty=false;
+      function index(i,j){
+        const x=i-Math.round(ox/cell),z=j-Math.round(oz/cell);
+        return x<0||x>=size||z<0||z>=size?-1:(x+size*z)*4;
+      }
+      if(clock>=next){
+        next=clock+.165;
+        for(const [key,p] of live){
+          const k=index(p.i,p.j),age=clock-p.t;
+          if(k<0||age>=12)live.delete(key);
+          if(k<0)continue;
+          const a=Math.round(255*Math.min(1,Math.max(0,(age-1.6)/10.4)));
+          if(data[k+3]!==a){data[k+3]=a;dirty=true}
+        }
+      }
+      for(let n=0;n<4;n++){
+        const w=wheels?.[n];
+        if(!w||w.missing||w.sf<3){last[n]=null;continue}
+        const p=last[n]||(last[n]={x:w.x,z:w.z});
+        const dx=w.x-p.x,dz=w.z-p.z,steps=Math.ceil(Math.hypot(dx,dz)/(cell*.45));
+        for(let m=steps>16?1:Math.max(1,steps);m;--m){
+          const f=steps>16||!steps?1:m/steps;
+          const i=Math.floor((p.x+dx*f)/cell),j=Math.floor((p.z+dz*f)/cell);
+          const k=index(i,j);
+          if(k<0||!data[k])continue;
+          const key=i*65536+j,old=live.get(key);
+          if(old)old.t=clock;
+          else live.set(key,{i,j,t:clock});
+          if(data[k+3]){data[k+3]=0;dirty=true}
+        }
+        p.x=w.x;p.z=w.z;
+      }
+      return dirty;
+    };
+  }
+  return {vegetation,addRoads,radii,width,shapeTree,grassMask,grassBatch,grassTracks};
 })();

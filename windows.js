@@ -134,7 +134,10 @@ const CityWindows = (() => {
           float tile=dot(floor(vUv),vec2(1.,17.));
           float roomSeed=fract(tile*.618034);
           vec3 phase=fract(vec3(.12,.45,.79)+roomSeed*(roomSeed+7.1));
-          vec3 light=rooms*smoothstep(vec3(.38),vec3(.63),phase);
+          // Stable thresholds let flats switch on independently at dusk.
+          vec3 start=vec3(.045)+.62*fract(phase*3.13);
+          vec3 light=rooms*smoothstep(vec3(.38),vec3(.63),phase)
+            *smoothstep(start,start+vec3(.17),vec3(emissive.r));
           vec3 cool=step(vec3(.78),fract(vec3(.07,.39,.71)+tile*.414214));
           float blue=dot(light,cool);
           float amber=dot(light,vec3(1.)-cool);
@@ -142,7 +145,7 @@ const CityWindows = (() => {
           totalEmissiveRadiance+=glass*pane*daylight;
         `);
       };
-      m.customProgramCacheKey=()=>'rooms-v2';
+      m.customProgramCacheKey=()=>'rooms-v3';
       lit.push(m);
     }
     for (const [name,m] of Object.entries(photo)) {

@@ -25,9 +25,10 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,last:null,weight:undefined});
+        kind:0,depth:0,sf:0,last:null,weight:undefined,missing:false});
     }
-    function update(st,weather,dt,materialAt,puddle){
+    function update(st,weather,dt,materialAt,puddle,poolScale){
+      const water=poolScale??(weather===2?1:weather===1?.57:0);
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
       const driving=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
         !st.hb&&!st.impactCut&&st.brk<.25&&st.thr>.05;
@@ -38,13 +39,13 @@ const Tyres=(()=>{
         const front=w.front,axle=w.axle,offset=w.offset;
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
-        const wet=weather===1||weather===2;
-        w.depth=wet&&sf<=1?puddle(w.x,w.z)*(weather===2?1:.57):0;
-        w.kind=surface(sf,weather,w.depth);
+        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
+        w.kind=surface(sf,water>.06?1:weather>=3?weather:0,w.depth);
         const delta=(front?st.frontAngle:st.rearAngle)||0,cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;
+        if(w.missing){w.rim=w.spin=w.spinSpeed=w.slip=0;w.last=null;continue}
         if(st.free){
           w.rim*=Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
           continue;

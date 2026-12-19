@@ -87,9 +87,9 @@ const BMW = (() => {
     geo.setIndex(index);
     const mat=new THREE.ShaderMaterial({
       transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,
-      uniforms:{lamps:L.lamps,turn:L.turn,night:U.streetLamps},
+      uniforms:{lamps:L.lamps,turn:L.turn,night:U.streetLamps,lampHealth:U.lampHealth},
       vertexShader:`
-        uniform vec4 lamps;
+        uniform vec4 lamps,lampHealth;
         uniform vec3 turn;
         uniform float night;
         varying vec2 q;
@@ -102,7 +102,8 @@ const BMW = (() => {
           light=position.z>0.?vec3(.66,.82,1.)*(.51*lamps.y+.09*lamps.x)
                              :vec3(1.,.06,.017)*(.29*lamps.z+.15*lamps.w);
           light+=flashing*vec3(.32,.125,.012);
-          light*=strength;
+          vec2 pair=position.z>0.?lampHealth.xy:lampHealth.zw;
+          light*=strength*(position.x>0.?pair.x:pair.y);
           q=uv;
           centre.xy+=uv*vec2(.36,.28);
           gl_Position=projectionMatrix*centre;
@@ -268,10 +269,10 @@ const BMW = (() => {
     const bind=o.matrixWorld.clone();
     RacingGraphics.patch(m,'x5-'+m.name,sh=>{
       sh.uniforms.lampBind={value:bind};
-      sh.uniforms.lamps=L.lamps;sh.uniforms.turn=L.turn;
+      sh.uniforms.lamps=L.lamps;sh.uniforms.turn=L.turn;sh.uniforms.lampHealth=U.lampHealth;
       sh.vertexShader='varying vec3 lampPoint;uniform mat4 lampBind;\n'+sh.vertexShader.replace(
         '#include <begin_vertex>', '#include <begin_vertex>\nlampPoint=(lampBind*vec4(position,1.)).xyz;');
-      sh.fragmentShader='varying vec3 lampPoint;uniform vec4 lamps;uniform vec3 turn;\n'+
+      sh.fragmentShader='varying vec3 lampPoint;uniform vec4 lamps,lampHealth;uniform vec3 turn;\n'+
         (lens?emitter:'')+sh.fragmentShader;
       const code=lens?optics:top?`
         // The two low red areas are passive reflectors, only the top strip brakes.
@@ -295,7 +296,20 @@ const BMW = (() => {
           outgoingLight+=vec3(.48,.67,1.)*totalEmissiveRadiance.b*.47*lamps.y;
         }
       `;
-      sh.fragmentShader=sh.fragmentShader.replace('#include <output_fragment>',code+'\n#include <output_fragment>');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <output_fragment>',code+`
+        // Cracked lenses absorb the LED and catch narrow highlights. Keep
+        // the centre high brake lamp and side mirror repeaters independent.
+        vec2 working=lampPoint.z>0.?lampHealth.xy:lampHealth.zw;
+        if(abs(lampPoint.z)>1.64&&abs(lampPoint.x)>.23&&lampPoint.y<1.46&&
+            (lampPoint.x>0.?working.x:working.y)<.5){
+          vec2 xy=vec2(abs(lampPoint.x)-.73,lampPoint.y-(lampPoint.z>0.?.904:1.074));
+          float r=length(xy),a=atan(xy.y,xy.x+.00001);
+          float seam=abs(sin(6.*a+sin(11.*a)*.19+sin(72.*r)*.24));
+          float cracks=(1.-smoothstep(.01,.12,seam))*(1.-smoothstep(.04,.31,r));
+          outgoingLight=vec3(.019,.024,.029)+cracks*vec3(.27,.29,.31);
+          diffuseColor.a=max(diffuseColor.a,.73);
+        }
+        #include <output_fragment>`);
     });
   }
 

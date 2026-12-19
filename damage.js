@@ -18,7 +18,12 @@ const CarDamage=(()=>{
     const corner=Math.abs(x)>.54;
     const wheel=(front||(!rear&&z>0)?0:2)+(x>=0?0:1);
     const severity=clamp((speed-6)/18,0,1);
-    return {window,side,wheel,bend:corner?severity:0,
+    const axle=wheel<2?1.59:-1.38;
+    const throughHub=corner&&Math.abs(z-axle)<.72&&Math.abs(nx)>.55;
+    const shear=throughHub&&speed>18||corner&&Math.abs(x)>.69&&Math.abs(nz)>.7&&speed>25;
+    const lampZone=(front||rear||Math.abs(z)>1.77)&&speed>10;
+    const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
+    return {window,side,wheel,shear,lampMask,hatch:rear&&speed>23&&Math.abs(x)<.79,bend:corner?severity:0,
       crack:speed>(front?10:7),shatter:!front&&speed>(rear?15:11),
       mirror:!front&&!rear&&z>-.7&&speed>7||front&&corner&&speed>23,
       hood:front&&speed>19};
@@ -77,7 +82,7 @@ const CarDamage=(()=>{
     const inCar=mesh=>local.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
     function dispose(group){
       group.removeFromParent();
-      group.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.map?.dispose();m.material.dispose();}
+      group.traverse(m=>{if(m.isMesh){m.geometry.dispose();if(!m.userData.sharedPlate)m.material.map?.dispose();m.material.dispose();}
         if(m.isInstancedMesh)m.dispose();});
     }
     // Select exterior triangles once in car space, independent of the camera
@@ -85,7 +90,10 @@ const CarDamage=(()=>{
     const panels=Object.create(pieces);
     function divide(){
       if(panels.nose)return;
-      for(const k of ['nose','tail','doorL','doorR','wingL','wingR'])panels[k]={};
+      for(const k of ['nose','tail','hatch','doorL','doorR','wingL','wingR'])panels[k]={};
+      // BMW.plate combines both plates in one four-triangle draw.
+      panels.nose.X5Registration=[4,[0,2]];
+      panels.hatch.X5Registration=[4,[2,4]];
       const v=new T.Vector3();
       model.root.traverse(m=>{
         if(!m.isMesh||!/^Body_/.test(m.name)||m.name==='Body_8')return;
@@ -105,6 +113,7 @@ const CarDamage=(()=>{
           let id;
           if(y>.16&&y<.85&&z>2.11)id='nose';
           else if(y>.16&&y<.76&&z< -2.08)id='tail';
+          else if(y>=.76&&y<1.78&&Math.abs(x)<.745&&z< -2.15+.52*Math.max(0,y-1.1))id='hatch';
           else if(Math.abs(x)>.81&&y>.31&&y<1.17){
             if(z>.87&&z<2.11)id='wing'+l;
             else if(z>-.38&&z<=.87)id='door'+l;
@@ -123,7 +132,7 @@ const CarDamage=(()=>{
           const src=shell.original(mesh),count=src.index.count/3;
           let hidden=null;
           for(const id of removed){
-            const part=panels[id][mesh.name];
+            const part=panels[id]?.[mesh.name];
             if(!part||part[0]!==count)continue;
             if(!hidden)hidden=new Uint8Array(count);
             const ranges=part[1];
@@ -149,13 +158,21 @@ const CarDamage=(()=>{
         const src=shell.original(m),idx=src.index;
         if(!idx||idx.count!==count*3)continue;
         const a=m.geometry.attributes.position,xyz=[],M=inCar(m);
+        const plate=name==='X5Registration',uv=plate?src.attributes.uv:null,coords=[];
         for(let k=0;k<ranges.length;k+=2){
           for(let i=3*ranges[k];i<3*ranges[k+1];i++){
-            p.fromBufferAttribute(a,idx.getX(i)).applyMatrix4(M);xyz.push(p.x,p.y,p.z);
+            const v=idx.getX(i);
+            p.fromBufferAttribute(a,v).applyMatrix4(M);xyz.push(p.x,p.y,p.z);
+            if(uv)coords.push(uv.getX(v),uv.getY(v));
           }
         }
         const g=new T.BufferGeometry();
         g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.computeVertexNormals();
+        if(uv){
+          g.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
+          const label=new T.Mesh(g,m.material.clone());
+          label.userData.sharedPlate=true;group.add(label);continue;
+        }
         const mat=new T.MeshStandardMaterial({color:m.material.color||0x1c242a,side:T.DoubleSide,
           roughness:.37,metalness:.46});
         group.add(new T.Mesh(g,mat));
@@ -187,19 +204,20 @@ const CarDamage=(()=>{
       if(removed.has(id))return;
       const group=extract(id);
       if(!group.children.length)return;
-      const hood=id==='hood',side=id==='left'?1:id==='right'?-1:0;
+      const hood=id==='hood',hatch=id==='hatch',side=id==='left'?1:id==='right'?-1:0;
       const center=new T.Box3().setFromObject(group).getCenter(new T.Vector3());
       group.children.forEach(m=>m.geometry.translate(-center.x,-center.y,-center.z));
       const c=Math.cos(st.h),s=Math.sin(st.h);
       group.position.set(st.x+c*center.x+s*center.z,center.y+.09,st.z-s*center.x+c*center.z);
       group.rotation.y=st.h;scene.add(group);
-      const lift=hood?4.8+Math.min(2,e.speed*.05):2.4;
+      const lift=hood?4.8+Math.min(2,e.speed*.05):hatch?4.7:2.4;
       const sideways=side?side*4.4:(e.cx>0?-1:1)*2.2;
       const vx=e.beforeX??st.vx,vz=e.beforeZ??st.vz;
       const tangent=vx*e.nz-vz*e.nx;
-      flying.push({group,hood,t:0,rest:false,
-        v:new T.Vector3(e.nz*tangent*.64+sideways*c+e.nx*2.1,lift,-e.nx*tangent*.64-sideways*s+e.nz*2.1),
-        axis:new T.Vector3(hood?-1:1,side*.6,hood?.29:side||.4).normalize(),omega:hood?5.3:12});
+      flying.push({group,hood,hatch,t:0,rest:false,
+        v:new T.Vector3(e.nz*tangent*.64+sideways*c+(hatch?-3.8*s:e.nx*2.1),lift,
+          -e.nx*tangent*.64-sideways*s+(hatch?-3.8*c:e.nz*2.1)),
+        axis:new T.Vector3(hood?-1:1,side*.6,hood?.29:side||.4).normalize(),omega:hood?5.3:hatch?6.6:12});
       removed.add(id);
       if(hood)bay=engineBay();
       else if(side){
@@ -207,6 +225,64 @@ const CarDamage=(()=>{
         if(mirror)mirror.mesh.visible=false;
       }
       sound('metal',.83);
+    }
+    // Keep the caliper at the car. A detached rim and tyre borrow only the
+    // immutable resources of the spinning assembly, never the live transform.
+    function shedWheel(i,e){
+      const w=model.wheels?.[i],bit=1<<i;
+      if(!w||st.missing&bit)return;
+      const side=i%2?-1:1,group=new T.Group();
+      group.name='Detached_wheel'+i;
+      w.g.updateWorldMatrix(true,true);
+      w.g.matrixWorld.decompose(group.position,group.quaternion,group.scale);
+      group.scale.y=1;
+      const tyre=w.sp.clone(true);
+      tyre.visible=true;group.add(tyre);scene.add(group);
+      w.sp.visible=false;st.missing=(st.missing||0)|bit;removed.add('wheel'+i);
+      const sn=Math.sin(st.h),cs=Math.cos(st.h);
+      const vx=e.beforeX??st.vx,vz=e.beforeZ??st.vz;
+      const inward=Math.min(0,vx*e.nx+vz*e.nz);
+      const v=new T.Vector3((vx-inward*e.nx)*.74+side*cs*3+e.nx*2.7,
+        Math.min(5,1.5+e.speed*.077),(vz-inward*e.nz)*.74-side*sn*3+e.nz*2.7);
+      // Keep the wheel outside the torn arch even during a glancing blow.
+      const outward=side*(v.x*cs-v.z*sn);
+      if(outward<3.8){v.x+=side*cs*(3.8-outward);v.z-=side*sn*(3.8-outward)}
+      // The assembly rolls around its axle. Tilt and friction eventually
+      // settle it on the tyre wall, with a different contact radius.
+      const yaw=Math.atan2(v.x,v.z);
+      const heading=yaw+(Math.cos(yaw-st.h)<0?Math.PI:0);
+      const spin=(vx*sn+vz*cs)/.377;
+      flying.push({group,wheel:true,side,v,t:0,rest:false,yaw:st.h,heading,
+        spin,angle:0,lean:.04});
+      sound('metal',.92);
+    }
+    function rollWheel(a,dt){
+      const {group:o,v}=a;
+      const n=Math.max(1,Math.ceil(dt*120)),h=dt/n;
+      for(let j=0;j<n&&!a.rest;j++){
+        const yawError=a.heading-a.yaw;
+        a.yaw+=Math.atan2(Math.sin(yawError),Math.cos(yawError))*(1-Math.exp(-h*7));
+        const forward=v.x*Math.sin(a.yaw)+v.z*Math.cos(a.yaw);
+        const speed=Math.hypot(v.x,v.z);
+        a.lean=Math.min(Math.PI*.5,a.lean+h*(.12+1.6/(1+speed*.28)+a.lean*.78));
+        const bottom=.075+.377*Math.cos(a.lean)+.145*Math.sin(a.lean);
+        const x=o.position.x+v.x*h,z=o.position.z+v.z*h;
+        if(model.blocked?.(x,z)){
+          if(model.blocked(x,o.position.z))v.x*=-.33;else v.z*=-.33;
+          a.heading=Math.atan2(v.x,v.z);
+        }else{o.position.x=x;o.position.z=z}
+        v.y-=9.81*h;o.position.y+=v.y*h;
+        if(o.position.y<=bottom){
+          o.position.y=bottom;
+          if(v.y<0)v.y=v.y< -1.05?-v.y*.39:0;
+          const drag=Math.exp(-h*(.32+Math.pow(Math.sin(a.lean),3)*3.9));
+          v.x*=drag;v.z*=drag;
+          a.spin+=(forward/.377-a.spin)*(1-Math.exp(-h*10));
+          if(speed<.14&&a.lean>=Math.PI*.5&&v.y===0)a.rest=true;
+        }
+        a.angle+=a.spin*h;
+      }
+      o.rotation.set(a.angle,a.yaw,a.side*a.lean,'YZX');
     }
     function chip(center,side){
       if(!glass){
@@ -264,11 +340,21 @@ const CarDamage=(()=>{
       body.updateWorldMatrix(true,true);
       const d=outcome(x,z,nx,nz,e.speed);
       const oldSize=removed.size;
+      if(d.shear)shedWheel(d.wheel,e);
+      const broken=d.lampMask&~(st.brokenLamps||0);
+      if(broken){
+        st.brokenLamps=(st.brokenLamps||0)|broken;
+        st.dark=(st.brokenLamps&3)===3;
+        const side=broken&5?1:-1;
+        chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
+        sound('glass',.54);
+      }
       if(d.bend)bends[d.wheel]=Math.min(1,bends[d.wheel]+d.bend);
       if(e.speed>18&&model.root.getObjectByName('Body_4')){
         divide();
         const side=x>0?'L':'R';
         if(Math.abs(nz)>.65)detach(nz<0?'nose':'tail',e);
+        if(d.hatch)detach('hatch',e);
         if(Math.abs(x)>.58&&z>.86)detach('wing'+side,e);
         if(Math.abs(nx)>.68&&z>-.45&&z<.9&&e.speed>21)detach('door'+side,e);
       }
@@ -285,14 +371,17 @@ const CarDamage=(()=>{
         const a=flying[i],o=a.group;a.t+=dt;
         if(a.t>9){o.visible=false;continue;}
         if(a.rest)continue;
+        if(a.wheel){rollWheel(a,dt);continue}
         a.v.y-=9.81*dt;o.position.addScaledVector(a.v,dt);
         o.rotateOnAxis(a.axis,a.omega*dt);a.v.multiplyScalar(Math.exp(-.31*dt));
         const q=o.quaternion;
-        const bottom=a.hood?.18+.79*Math.abs(2*(q.x*q.y+q.z*q.w))+.71*Math.abs(2*(q.y*q.z-q.x*q.w)):a.group.name.startsWith('Detached_door')?.49:.17;
+        const bottom=a.hood?.18+.79*Math.abs(2*(q.x*q.y+q.z*q.w))+.71*Math.abs(2*(q.y*q.z-q.x*q.w)):
+          a.hatch?.21+.73*Math.abs(2*(q.x*q.y+q.z*q.w))+.49*Math.abs(1-2*(q.x*q.x+q.z*q.z)):
+          a.group.name.startsWith('Detached_door')?.49:.17;
         if(o.position.y<bottom&&a.v.y<0){
           o.position.y=bottom;a.v.y*=-.26;a.v.x*=.74;a.v.z*=.74;a.omega*=.55;
-          if(a.v.y<.52){a.rest=true;if(a.hood){
-            const up=new T.Vector3(0,1,0).applyQuaternion(o.quaternion);
+          if(a.v.y<.52){a.rest=true;if(a.hood||a.hatch){
+            const up=(a.hatch?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).applyQuaternion(o.quaternion);
             o.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(up,new T.Vector3(0,up.y<0?-1:1,0)));
             o.position.y=.24;
           }}
@@ -312,7 +401,9 @@ const CarDamage=(()=>{
     }
     function repair(){
       pending.length=0;
-      for(const {group} of flying)dispose(group);
+      for(const a of flying)if(a.wheel)a.group.removeFromParent();else dispose(a.group);
+      for(const w of model.wheels||[])w.sp.visible=true;
+      st.missing=st.brokenLamps=0;st.dark=false;
       for(const {group} of cracked.values())dispose(group);
       if(glass)dispose(glass);if(bay)dispose(bay);
       glass=bay=null;cracked.clear();flying.length=0;

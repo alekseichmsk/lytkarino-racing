@@ -33,16 +33,46 @@ const CityWeather=(()=>{
     const level=(pools[c+a]*(1-t)+pools[c+b]*t)*(1-k)+(pools[d+a]*(1-t)+pools[d+b]*t)*k;
     return smooth((level/255-.57)/.28);
   }
-  function contact(st,w,surface,sin,cos){
-    const base=grip(w,surface,st.road,st.x,st.z);
+  // Each leg starts with a hold and ends with a smooth transition. Manual
+  // selections restart only their own leg. Snow and ice always stay manual.
+  function cycle(){
+    const stages=[0,1,2,1];
+    function channel(hold){
+      let phase=0;
+      const out={mode:-1,value:0};
+      return function advance(dt,current,seconds){
+        if(!seconds||out.mode!==current)phase=current;
+        if(!seconds){out.value=out.mode=current;return out}
+        phase=(phase+Math.max(0,dt)/seconds)%4;
+        const i=Math.floor(phase),a=stages[i],b=stages[(i+1)%4];
+        const k=smooth((phase-i-hold)/(1-hold));
+        out.mode=k<.5?a:b;
+        out.value=a+(b-a)*k;
+        return out;
+      };
+    }
+    const time=channel(.36),rainfall=channel(.65),sample={};
+    return function tick(dt,tod,w,rate,showers){
+      sample.sky=time(dt,tod,rate===1?90:rate===2?270:0);
+      sample.cloud=rainfall(dt,w,showers&&w<3?50:0);
+      return sample;
+    };
+  }
+  function depthScale(level){
+    return level<=1?.57*level:.57+.43*(level-1);
+  }
+  function contact(st,w,surface,sin,cos,rainLevel){
+    const level=w>=3?0:rainLevel??w;
+    const base=w>=3?grip(w,surface,st.road,st.x,st.z):
+      surface[0]+(surface[1]-surface[0])*(level<=1?.75*level:.75+.25*(level-1));
     st.water=st.waterPull=st.splitF=st.splitR=st.snowDrag=st.waterDrag=0;
     st.slippery=0;
-    if(!w||!st.road){
+    if((!level&&w<3)||!st.road){
       st.grip=st.gripFront=st.gripRear=base;
       if(w===3)st.snowDrag=940;
       return;
     }
-    const rainScale=w===2?1:w===1?.57:0;
+    const rainScale=depthScale(level);
     const kmh=Math.hypot(st.v||0,st.vl||0)*3.6;
     const hydro=smooth((kmh-32)/75);
     function tyre(d,side){
@@ -176,5 +206,5 @@ const CityWeather=(()=>{
     }
     return {tick,flakes,tread};
   }
-  return {names,rain,speed,ice,grip,pools,puddle,contact,winter};
+  return {names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
 })();

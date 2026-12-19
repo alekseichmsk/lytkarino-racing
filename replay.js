@@ -83,8 +83,10 @@ const CrashReplay=(()=>{
       for(const a of damage.flying)if(a.group.visible)shards.set(a.group,pose(a.group));
       const sparks=fx.sparks;
       const frame={t,p:pose(car),b:pose(body),ax:XM.axles&&pose(XM.axles),heading:s.h,rev:damage.revision,
-        wheels:WH.map(w=>[pose(w.g),w.g.scale.clone(),w.sp.rotation.x]),
-        shadow:pose(shadow),shards,soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
+        wheels:WH.map(w=>[pose(w.g),w.g.scale.clone(),w.sp.rotation.x,w.sp.visible]),
+        shadow:pose(shadow),shards,health:street.lampHealth.value.clone(),
+        beamStrength:street.beamStrength.value,lamps:XM.L?.lamps.value.clone(),turn:XM.L?.turn.value.clone(),
+        soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
         kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking})=>({x,z,h,id,bus,badge,police,indicator,braking})),
         sparks:sparks.visible?sparks.geometry.attributes.position.array.slice(0,sparks.geometry.drawRange.count*3):null,
         cracks:Array.from(damage.cracked.keys()),bay:damage.removed.has('hood')};
@@ -107,11 +109,13 @@ const CrashReplay=(()=>{
       put(car,a.p,b.p,k);put(body,a.b,b.b,k);
       if(a.ax&&b.ax)put(XM.axles,a.ax,b.ax,k);
       put(shadow,a.shadow,b.shadow,k);
+      street.lampHealth.value.copy(a.health);street.beamStrength.value=a.beamStrength;
+      if(a.lamps&&XM.L){XM.L.lamps.value.copy(a.lamps);XM.L.turn.value.copy(a.turn)}
       street.soiling.value.lerpVectors(a.soil,b.soil,k);
       wind.value=mix(a.wind,b.wind,k);
-      a.wheels.forEach(([p,scale,spin],i)=>{
+      a.wheels.forEach(([p,scale,spin,visible],i)=>{
         const w=WH[i],[bp,bs,br]=b.wheels[i];
-        put(w.g,p,bp,k);w.g.scale.lerpVectors(scale,bs,k);w.sp.rotation.x=mix(spin,br,k);
+        put(w.g,p,bp,k);w.g.scale.lerpVectors(scale,bs,k);w.sp.rotation.x=mix(spin,br,k);w.sp.visible=visible;
       });
       const dmg=fx.damage;
       for(const {group} of dmg.flying){

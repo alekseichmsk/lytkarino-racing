@@ -274,19 +274,20 @@ const RacingGraphics = (() => {
       } else if (kind === 'canopy') {
         // The close meshes and the distant atlas use the same colour curve.
         // Height and per-instance variation are computed once per vertex.
-        sh.vertexShader = 'varying vec3 leafLight;\n' + sh.vertexShader.replace(
+        sh.vertexShader = 'varying vec4 leafLight;\n' + sh.vertexShader.replace(
           '#include <fog_vertex>', `
             #include <fog_vertex>
-            leafLight = vec3(-1.,0.,.5);
+            leafLight = vec4(-1.,0.,.5,0.);
             #ifdef USE_INSTANCING
               vec2 foot = instanceMatrix[3].xz;
               float h = ${mat.userData.atlas ? 'uv.y' : 'position.y*.085'};
               float side = ${mat.userData.atlas ?
                 '(uv.x-.5)*dot(normalize(cameraPosition.xz-foot+vec2(.0001)),vec2(.6,-.8))' :
                 'dot(mat3(instanceMatrix)*position.xyz,vec3(-.8,0.,-.6))*.095'};
-              leafLight = vec3(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))),clamp(.5+side,0.,1.));
+              leafLight = vec4(clamp(h,0.,1.),fract(dot(foot,vec2(.313,.217))),clamp(.5+side,0.,1.),
+                clamp(dot(normalize(-mvPosition.xyz),mat3(viewMatrix)*vec3(.69,-.48,.52)),0.,1.));
             #endif`);
-        sh.fragmentShader = 'varying vec3 leafLight;\n' + sh.fragmentShader;
+        sh.fragmentShader = 'varying vec4 leafLight;\n' + sh.fragmentShader;
         code = mat.userData.prebaked ? `
           // The Cycles atlas already contains self-shadowing and translucency.
           // Relight that detail using the street palette, not a flat quad normal.
@@ -309,6 +310,17 @@ const RacingGraphics = (() => {
           }
         `;
         code+=`
+          if(leafLight.x>=0.){
+            // Transmission peaks on the sun-facing crown rim, leaving
+            // cooler, dense foliage in the shaded interior.
+            float crown=leafLight.x;
+            float rim=smoothstep(.55,1.,leafLight.z)*smoothstep(.15,.83,crown);
+            float back=smoothstep(.22,.96,leafLight.w);
+            float leaf=clamp((diffuseColor.g-diffuseColor.r)*9.+.38,.0,1.);
+            vec3 moss=mix(vec3(.71,.81,.97),vec3(1.05,1.02,.91),smoothstep(.16,.71,crown));
+            outgoingLight*=mix(moss,vec3(1.17,1.07,.83),rim*.45);
+            outgoingLight+=vec3(.33,.31,.095)*rim*leaf*cityFill*(.25+.75*back);
+          }
           if(winter>.5 && leafLight.x>=0.){
             float dust=dot(diffuseColor.rgb,vec3(.25,.6,.15));
             float frost=smoothstep(.025,.29,dust+leafLight.x*.16-.025);
@@ -344,6 +356,12 @@ const RacingGraphics = (() => {
           colour*=mix(vec3(1.),sunTone,cityFill)*(1.-shadow*.54);
           float sconce=area.g*streetLamps*(1.-smoothstep(1.,10.,abs(wallPoint.y-5.)));
           colour+=vec3(1.,.59,.26)*sconce*(.09+.16*bounce);
+          float surfaceNoise=fract(dot(floor(wallPoint.xz*.25),vec2(.293,.173)));
+          float baseDirt=1.-smoothstep(.08,1.1+surfaceNoise*.53,wallPoint.y);
+          colour*=mix(vec3(1.),vec3(.68,.655,.625),baseDirt);
+          // Local spill from the lit glass into adjacent masonry.
+          float glow=dot(totalEmissiveRadiance,vec3(.3,.55,.15));
+          colour+=vec3(1.,.74,.47)*min(.24,glow*.19);
           outgoingLight=colour+totalEmissiveRadiance*.81+vec3(.014,.024,.046)*(1.-cityFill);
         `;
       }
@@ -454,9 +472,54 @@ const RacingGraphics = (() => {
     return {texture,paint};
   }
 
-  // One local light mask, shared by all road surfaces. Red = sun occlusion,
-  // green = lamp pools, blue = contact shadows. Texels stay aligned to world
-  // coordinates. Repaint on a cell change, not on camera movement or rotation.
+  // Tileable asphalt distress in one lookup. Red is a recessed fracture,
+  // green is the lit edge, blue is the old repair compound. Cosmetic only.
+  function asphaltWear(mobile){
+    const n=mobile?512:1024;
+    let seed=412981;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const canvas=stamp(n,g=>{
+      const tile=21;
+      g.fillStyle='#000';g.fillRect(0,0,n,n);g.scale(n/tile,n/tile);
+      g.globalCompositeOperation='lighter';g.lineCap='round';g.lineJoin='round';
+      function fracture(x,z,angle,length,level){
+        const points=[[x,z]];
+        let dir=angle;
+        for(let l=0;l<length;l+=.11){
+          dir+=.65*(angle-dir)+(random()-.5)*1.44;
+          x+=Math.cos(dir)*.11;z+=Math.sin(dir)*.11;
+          points.push([x,z]);
+          if(level&&l>.28&&random()<.075)
+            fracture(x,z,dir+(random()<.5?1:-1)*1.04,length*(.13+.25*random()),level-1);
+        }
+        const w=.009+level*.009;
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+          if((i||j)&&!points.some(([x,z])=>x+i*tile>-.1&&z+j*tile>-.1&&x+i*tile<tile+.1&&z+j*tile<tile+.1))continue;
+          for(const [color,width,d] of [['#410000',w*2.7,0],['#009e00',w*.83,.018],['#c00000',w,0]]){
+            g.beginPath();g.strokeStyle=color;g.lineWidth=width;
+            for(const [a,b] of points)g.lineTo(a+i*tile+d,b+j*tile+d);
+            g.stroke();
+          }
+        }
+      }
+      for(let j=0;j<20;j++)fracture(random()*tile,random()*tile,random()*6.28,1+random()*3.8,j<9?2:1);
+      for(let i=0;i<5;i++){
+        g.save();g.translate(2+random()*17,2+random()*17);g.rotate(random()*6.28);
+        g.beginPath();
+        const scale=.25+random()*.66;
+        for(let k=0;k<32;k++){
+          const a=k*Math.PI/16,r=scale*(.72+random()*.39);
+          g.lineTo(r*Math.cos(a),r*.63*Math.sin(a));
+        }
+        g.closePath();g.lineWidth=.033;g.strokeStyle='#940000';g.stroke();
+        g.fillStyle='#0000a2';g.fill();g.restore();
+      }
+    });
+    const map=new THREE.CanvasTexture(canvas);
+    map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    map.anisotropy=mobile?2:4;return map;
+  }
+
   // Tile channels carry fine sand, soft clumps and elongated runoff.
   // Generated once. Vehicle-local coordinates keep the pattern fixed to the paint.
   function grimeTexture(){
@@ -470,6 +533,9 @@ const RacingGraphics = (() => {
     map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
     map.needsUpdate=true;return map;
   }
+  // One local light mask, shared by all road surfaces. Red = sun occlusion,
+  // green = lamp pools, blue = contact shadows. Texels stay aligned to world
+  // coordinates. Repaint on a cell change, not on camera movement or rotation.
   function streetLight(buildings, lamps, parked, groups, mobile, shadowMaps, roads=[]) {
     const size = mobile ? 512 : 1024, span = 160;
     const block=blockMap();
@@ -484,7 +550,7 @@ const RacingGraphics = (() => {
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
-      beamStrength:{value:0},
+      beamStrength:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
       streetMap: {value:map}, streetOrigin: {value:new THREE.Vector2()},
       streetSun: {value:0}, streetLamps: {value:0}
@@ -682,7 +748,7 @@ const RacingGraphics = (() => {
             uniform mat4 waterVP;
             uniform float waterMix,rainClock;
             uniform vec4 beamPose;
-            uniform float beamStrength;
+            uniform float beamStrength;uniform vec4 lampHealth;
           ` : ''}
         `+sh.fragmentShader.replace('#include <output_fragment>',`
           vec2 tileUV=(streetCoord-streetOrigin)/${span}.;
@@ -778,7 +844,8 @@ const RacingGraphics = (() => {
               float spread=abs(across)/max(1.,1.+.23*along);
               float beam=(1.-smoothstep(.37,1.38,spread))*smoothstep(2.,5.,along)
                 *(1.-smoothstep(6.,31.*beamStrength,along));
-              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*(.29+diffuseColor.rgb*.94);
+              float reach=mix(lampHealth.x,lampHealth.y,smoothstep(-1.9,1.9,across));
+              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*reach*(.29+diffuseColor.rgb*.94);
             }
           ` : ''}
           outgoingLight*=1.-mask.b*.57;
@@ -829,7 +896,7 @@ const RacingGraphics = (() => {
   }
 
   // The same quad carries dry light spill and longer reflections on wet roads.
-  function tailPool(car) {
+  function tailPool(car,U) {
     function imprint(wet){
       return new THREE.CanvasTexture(stamp(128,g=>{
         let seed=57;
@@ -859,6 +926,11 @@ const RacingGraphics = (() => {
     const m=new THREE.Mesh(new THREE.PlaneGeometry(4,7).rotateX(-Math.PI/2),
       new THREE.MeshBasicMaterial({map:dry,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
     m.visible=false;
+    m.material.onBeforeCompile=sh=>{
+      sh.uniforms.lampHealth=U?.lampHealth||{value:new THREE.Vector4(1,1,1,1)};
+      sh.fragmentShader='uniform vec4 lampHealth;\n'+sh.fragmentShader.replace('#include <output_fragment>',
+        'outgoingLight*=mix(lampHealth.w,lampHealth.z,smoothstep(.43,.57,vUv.x));\n#include <output_fragment>');
+    };
     m.userData.cabM=true;
     m.position.set(0,.09,-2.85);
     m.renderOrder=4;
@@ -916,5 +988,5 @@ const RacingGraphics = (() => {
     car.add(m);
     return m;
   }
-  return {governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool};
+  return {asphaltWear,governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool};
 })();
