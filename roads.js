@@ -95,16 +95,18 @@ const RoadSpace=(()=>{
   function suspension(grid,road){
     const wheels=[[1.45,.8],[1.45,-.8],[-1.5,.8],[-1.5,-.8]];
     let cooldown=0;
+    const wait=[0,0,0,0];
     return function tick(st,dt){
       const s=Math.sin(st.h),c=Math.cos(st.h);
       st.bmp=(st.bmp||0)*Math.max(0,1-dt*9);
       cooldown-=dt;
       let impact=0;
-      for(const w of wheels){
+      for(let i=0;i<4;i++){
+        const w=wheels[i];wait[i]-=dt;
         const ax=w[2],az=w[3];
         const x=w[2]=st.x+s*w[0]+c*w[1],z=w[3]=st.z+c*w[0]-s*w[1];
         const dx=x-ax,dz=z-az;
-        if(ax===undefined||cooldown>0||dx*dx+dz*dz>25||dx*dx+dz*dz<1e-8)continue;
+        if(ax===undefined||wait[i]>0||st.free||dx*dx+dz*dz>25||dx*dx+dz*dz<1e-8)continue;
         const list=grid[Math.floor(x/20)+','+Math.floor(z/20)];
         if(!list)continue;
         for(const [a,b] of list){
@@ -115,10 +117,14 @@ const RoadSpace=(()=>{
           if(t<=0||t>1||u<0||u>1)continue;
           if(road.covers(ax,az)&&road.covers(x,z))continue;
           const speed=Math.abs(den)/(Math.hypot(ex,ez)*Math.max(.001,dt));
-          if(speed>impact){impact=speed;st.kerb={impact,i:wheels.indexOf(w)};}
+          if(speed>.1){
+            const hits=st.kerbHits||(st.kerbHits=[0,0,0,0]);
+            hits[i]=Math.max(hits[i],speed);wait[i]=.085;
+            impact=Math.max(impact,speed);
+          }
         }
       }
-      if(impact>.1){
+      if(impact>.1&&cooldown<=0){
         cooldown=.22;
         st.bmp=Math.min(.085,st.bmp+.017+impact*.0035);
         // Keep the suspension kick when a single tyre grazes the edge.

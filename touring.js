@@ -6,9 +6,85 @@ const Touring=(()=>{
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   let leak=0,roll=0,omega=0,air=0,dy=0,heat=0,bag=0;
   function repair(){
+   flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
+   Object.assign(s,{free:false,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    leak=roll=omega=air=dy=heat=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0,bump:0,height:0,rate:0,load:1}));
+  }
+  // Suspension states are displacements from static equilibrium in metres.
+  // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
+  const ride={y:0,pitch:0,bank:0};
+  let vy=0,vp=0,vb=0,flight=0,elapsed=0;
+  function vertical(dt,speed,tyres){
+   const count=Math.ceil(dt*240),h=dt/count;
+   for(let j=0;j<count;j++){
+    const free=flight>0||Math.cos(roll)<.86;
+    let force=0,torque=0,bank=0;
+    for(let i=0;i<4;i++){
+     const a=wheels[i],t=tyres[i],x=(i%2?-1:1)*.84,z=i<2?1.59:-1.38;
+     const ground=(t.sf>1?.026:t.sf===1?.008:.0015)*sat(speed/5);
+     const surface=ground*(.71*Math.sin((t.x||0)*1.6+(t.z||0)*1.41)+.29*Math.sin((t.z||0)*4.78-(t.x||0)*3.31));
+     const bump=a.bump>0?a.height*Math.sin(Math.PI*a.bump):0;
+     a.bump=Math.max(0,a.bump-h*a.rate);
+     const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z);
+     const closing=a.v-(vy+vb*x-vp*z);
+     const stop=Math.sign(stroke)*Math.max(0,Math.abs(stroke)-.092)*155000;
+     const spring=39000*stroke+(closing>0?2950:4100)*closing+stop;
+     const radiusLoss=.093*a.flat;
+     const normal=free?0:Math.max(0,5935+215000*(surface+bump-radiusLoss-a.y)-1700*a.v);
+     a.load=normal/5935;
+     const acc=(normal-5935-spring)/53;
+     a.v+=h*acc;
+     a.y+=h*a.v;
+     if(a.y<-.148){a.y=-.148;a.v=Math.max(0,a.v)}
+     force+=spring;torque-=z*spring;bank+=x*spring;
+    }
+    const az=free?0:(s.along||0),ax=free?0:(s.alat||0);
+    // Anti-roll bars couple the two sides. Brake dive is positive pitch.
+    vy+=h*(force/2208+(free?9.81:0));
+    vp+=h*(torque-2208*.55*az-15400*ride.pitch)/4500;
+    vb+=h*(bank+2208*.56*ax-60000*ride.bank-4900*vb)/1420;
+    ride.y=Math.min(.11,Math.max(-.12,ride.y+h*vy));
+    ride.pitch=Math.max(-.073,Math.min(.073,ride.pitch+h*vp));
+    ride.bank=Math.max(-.104,Math.min(.104,ride.bank+h*vb));
+    if(free){vy=vp=vb=0;ride.y*=1-8*h;ride.pitch*=1-8*h;ride.bank*=1-8*h}
+   }
+  }
+  function launch(spin,lift){
+   if(flight>0||Math.abs(roll)>.1)return;
+   omega=spin;dy=lift;flight=1;elapsed=0;
+  }
+  function tumble(dt){
+   const n=Math.ceil(dt*180),h=dt/n;
+   for(let j=0;j<n&&flight;j++){
+    elapsed+=h;
+    if(flight===1){
+     roll+=omega*h;dy-=9.81*h;air+=dy*h;
+     if(air>0)continue;
+     air=0;
+     const normal=Math.abs(dy),impact=normal+Math.abs(omega)*.59;
+     if(impact>3){
+      s.landing={energy:impact,roof:Math.cos(roll)<-.46,side:Math.sign(Math.sin(roll)),angle:roll};
+      for(const a of wheels)a.v+=Math.min(1.7,normal*.32);
+     }
+     omega*=.56;
+     if(normal>2.1){dy=normal*.23;continue}
+     dy=0;flight=2;
+    }
+    // Rock about the supporting edge, losing energy until a roof or
+    // wheel contact comes to rest. No steering torques on the roof.
+    const goal=Math.round(roll/Math.PI)*Math.PI;
+    omega+=h*((goal-roll)*32-omega*6.2);roll+=omega*h;
+    if((Math.abs(omega)<.085&&Math.abs(roll-goal)<.018)||elapsed>4){
+     omega=0;roll=goal%(2*Math.PI);flight=0;
+    }
+   }
+   const co=Math.cos(roll),si=Math.abs(Math.sin(roll));
+   s.air=air;s.roll=roll;s.free=air>0||co<.86;
+   // Vertical extent of wheels, rocker and roof in a rolled section.
+   s.lift=air+Math.max(0,.84*si,.99*si-.19*co,.76*si-1.77*co);
+   if(s.free)s.limit=0;
   }
   function crash(e){
    const sn=Math.sin(s.h),cs=Math.cos(s.h),front=-(e.nx*sn+e.nz*cs),side=e.nx*cs-e.nz*sn;
@@ -18,13 +94,27 @@ const Touring=(()=>{
    if(front>.56&&e.speed>13){
     s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
    }
-   if(Math.abs(side)>.69&&e.speed>18&&Math.abs(roll)<.1){
-    omega=-Math.sign(side)*Math.min(9,e.speed*.28);dy=3.5;
+   if(Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){
+    const lateral=Math.abs(side)*e.speed;
+    const spin=Math.min(9.1,4.55+(lateral-15)*.21);
+    launch(-Math.sign(side)*spin,Math.min(4.05,2.38+.09*(lateral-15)));
    }
   }
   function step(dt,v,wx,tyres){
    let drag=0,pull=0;const summer=[1,.95,.93,.65,.57],winter=[.93,.98,.98,1.27,1.15],stud=[.86,.92,.89,1.17,1.52];
    const base=([summer,winter,stud][c.rubber]?.[wx]||1)*(1+c.size*(wx===0?.022:-.018));
+   const hits=s.kerbHits;
+   for(let i=0;i<4;i++){
+    const impact=hits?.[i]||(s.kerb?.i===i?s.kerb.impact:0);
+    if(!impact||s.free)continue;
+    const a=wheels[i];
+    a.bump=1;a.height=Math.min(.112,.044+impact*.004);a.rate=Math.min(16,6+impact*.76);
+    if(impact>16&&Math.abs(s.vl)>12&&!s.road&&!flight){
+     launch(Math.sign(s.vl)*5.7,2.9);s.rollover=true;
+    }
+   }
+   s.kerb=null;if(hits)hits.fill(0);
+   vertical(dt,v,tyres);
    let front=0,rear=0;
    wheels.forEach((w,i)=>{
     const t=tyres[i],side=i%2?-1:1;
@@ -33,10 +123,12 @@ const Touring=(()=>{
     if(w.puncture||w.wear>=1)w.flat=sat(w.flat+dt*.64);
     drag+=w.flat*1450;pull+=w.flat*side*(i<2?.038:.014);
     const grip=base*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
-    if(i<2)front+=grip*.5;else rear+=grip*.5;
-    const rough=t.sf>1?.043:t.sf===1?.014:.003;
-    const road=rough*Math.sin((t.x||0)*1.7+(t.z||0)*2.3+i)*sat(v/7)-.094*w.flat;
-    w.v+=dt*(225*(road-w.y)-21*w.v);w.y+=dt*w.v;
+    // Axle weight transfer is already present in the planar solver.
+    // Use the relative load within each pair for wheelspin and grip.
+    const pair=wheels[i^1],average=(w.load+pair.load)*.5;
+    t.weight=w.load/Math.max(.05,average);
+    const adhesion=grip*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
+    if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
    s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;
    s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
@@ -44,26 +136,21 @@ const Touring=(()=>{
    s.dead=heat>=1;if(s.dead)s.on=false;
    s.limit=(1+.12*c.power)*(1-heat*.86-leak*.12);
    bag=Math.max(0,bag-dt);s.bag=bag;
-   if(s.kerb){
-    const {i,impact}=s.kerb;s.kerb=null;
-    wheels[i].v+=Math.min(2,impact*.19);
-    if(impact>16&&Math.abs(s.vl)>12&&Math.abs(roll)<.05&&!s.road){
-     omega=Math.sign(s.vl)*5.7;dy=2.9;s.rollover=true;
-    }
-   }
-   if(omega||roll){
-    dy-=9.81*dt;air+=dy*dt;roll+=omega*dt;
-    if(air<=0){
-     air=0;dy=dy<-.9?-dy*.32:0;
-     const goal=Math.round(roll/Math.PI)*Math.PI;
-     omega+=dt*((goal-roll)*24-omega*5);
-     if(Math.abs(omega)<.11&&Math.abs(roll-goal)<.03){omega=0;roll=goal%(2*Math.PI);}
-    }
-    if(Math.cos(roll)<.2){s.limit=0;s.extraDrag+=15500;}
-   }
-   s.air=air;s.roll=roll;
+   tumble(dt);
   }
-  repair();return {repair,crash,step,wheels};
+  repair();return {repair,crash,step,wheels,ride};
+ }
+ function soil(mask,wheels,weather,speed,dt){
+  const rain=weather===1||weather===2;
+  mask.z=sat(mask.z+dt*(rain?.43:-.036));
+  if(speed<.5)return;
+  for(let i=0;i<4;i++){
+   const w=wheels[i],key=i%2?'y':'x',loose=w.sf>1;
+   const rate=loose?(rain?.005:.0018):weather>=3?.00032:rain?.00012:.000012;
+   const gain=dt*speed*rate*(1+.87*w.spin+1.1*w.depth)*.5;
+   mask[key]=sat(mask[key]+gain);
+   mask.w+=(Number(weather>=3)-mask.w)*sat(gain*4);
+  }
  }
  function sprint(){
   let elapsed=0,dist=0,prev=0,start100=null;
@@ -80,13 +167,13 @@ const Touring=(()=>{
   }
   return {tick,times,get distance(){return dist}};
  }
- function create(T,{S,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
+ function create(T,{S,filmOptions,finish,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
   for(const [k,min,max] of [['size',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
-  watch.textContent='▶ 10 с';watch.hidden=bag.hidden=hud.hidden=true;
+  watch.hidden=bag.hidden=hud.hidden=true;
   const box=new T.BoxGeometry(),mat=new T.MeshBasicMaterial({color:0xffbc46,transparent:true,opacity:.68});
   const goal=new T.Group();S.add(goal);goal.visible=false;
   function block(parent,x,y,z,w,h,l,m=mat){
@@ -96,9 +183,9 @@ const Touring=(()=>{
    block(goal,sign*1.35,.09,0,.1,.02,5.8);block(goal,0,.09,sign*2.9,2.7,.02,.1);
   }
   const pin=new T.Mesh(new T.OctahedronGeometry(.48),mat);goal.add(pin);
-  let mode=0,score=0,combo=0,hold=0,task='',run=sprint(),clock=0,dirty=0,ready=false,stage=0,notice='',until=0;
+  let mode=0,score=0,combo=0,hold=0,task='',run=sprint(),clock=0,ready=false,stage=0,notice='',until=0;
   const names=['Свободная езда','Дрифт','Шашки','Драг · 402 м','Такси','Парковка','АЗС','Мойка','Сервис','Заезд вдвоём'];
-  const paints=[],brown=new T.Color(0x71533a),color=new T.Color();
+  const paints=[],color=new T.Color();
   function apply(){
    paints.length=0;
    for(const root of [XM.root,XM.cab,XM.axles])root?.traverse(o=>{
@@ -114,7 +201,7 @@ const Touring=(()=>{
    }
    color.set(c.paint);coat();
   }
-  function coat(){for(const m of paints){m.color.copy(color).lerp(brown,dirty*.68);m.roughness=.275+.55*dirty}}
+  function coat(){for(const m of paints){m.color.copy(color);m.roughness=.275}}
   function say(t){notice=t;until=clock+3}
   const spots=graph.edges.filter(e=>e.len>18&&e.width>=7);
   // Service bays are mission props. Check both corners against roads and buildings.
@@ -238,7 +325,7 @@ const Touring=(()=>{
      if(mode===4&&!stage){stage=1;if(!place(4))start(0)}
      else{
       const done=mode;
-      if(done===6)fuel=1;if(done===7){dirty=0;coat()}if(done===8)repairCar();
+      if(done===6)fuel=1;if(done===7)finish.set(0,0,1,0);if(done===8)repairCar();
       start(0);say(['','','','','Пассажир доставлен','Припарковано','Полный бак','Кузов вымыт','Машина восстановлена'][done]);
      }
     }
@@ -246,85 +333,38 @@ const Touring=(()=>{
    const msg=clock<until?notice:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':'';
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
-  // Fixed-size pose history. Playback uses a separate camera and never rewinds gameplay.
-  const frames=[],camera=new T.PerspectiveCamera(55,1,.08,700);
-  let view=0,playing=false,at=0,was=false,next=0,accident=-100,save;
-  function pose(o){return [o.position.clone(),o.quaternion.clone(),o.visible]}
-  function put(o,p){o.position.copy(p[0]);o.quaternion.copy(p[1]);o.visible=p[2]}
-  function capture(){
-   return {t:clock,p:pose(car),b:pose(body),w:WH.map(o=>[pose(o.g),o.g.scale.clone(),o.sp.rotation.x]),
-    debris:new Map(window.__G.damage.flying.map(a=>[a.group,pose(a.group)])),
-    traffic:traffic.cars.map(a=>[a,a.x,a.z,a.h])};
-  }
-  function restorePose(f){
-   put(car,f.p);put(body,f.b);
-   f.w.forEach(([p,scale,angle],i)=>{const o=WH[i];put(o.g,p);o.g.scale.copy(scale);o.sp.rotation.x=angle});
-   for(const [o] of save.debris){const p=f.debris.get(o);if(p)put(o,p);else o.visible=false}
-   for(const [a,x,z,h] of f.traffic){a.x=x;a.z=z;a.h=h;a.sin=Math.sin(h);a.cos=Math.cos(h)}
-   for(const [o,stock,damaged] of save.meshes)o.geometry=f.t<firstHit?stock:damaged;
-   for(const [o,visible] of save.extras)o.visible=f.t>=firstHit&&visible;
-  }
-  let firstHit=Infinity;
-  function record(){
-   if(clock<next||!ready)return;
-   next=clock+.049;
-   frames.push(capture());
-   while(clock-frames[0].t>10)frames.shift();
-  }
-  const angle=el('button','tourAngle');angle.hidden=true;angle.textContent='Камера ↻';angle.onclick=()=>view=(view+1)%3;
-  function stop(){
-   if(!playing)return;
-   restorePose(save);save=null;
-   setChase(was);playing=false;angle.hidden=true;watch.textContent='▶ 10 с';clearDrivingInput();
-  }
-  watch.onclick=()=>{
-   if(playing)return stop();
-   if(!frames.length||window.__PLY?.foot||trial.active)return;
-   was=chasing();setChase(true);clearDrivingInput();
-   save=capture();save.t=Infinity;save.meshes=[];
-   const dmg=window.__G.damage;
-   XM.root?.traverse(o=>{
-    if(o.isMesh&&dmg.original(o)!==o.geometry)save.meshes.push([o,dmg.original(o),o.geometry]);
-   });
-   save.extras=[car.getObjectByName('EngineBay'),vapor,...Array.from(dmg.cracked.values(),q=>q.group)].filter(Boolean).map(o=>[o,o.visible]);
-   playing=true;at=frames[0].t;angle.hidden=false;watch.textContent='■ Стоп';
-  };
-  function playback(dt){
-   at+=dt*(Math.abs(at-accident)<.65?.32:1);
-   const f=frames.find(q=>q.t>=at);
-   if(!f){stop();return}
-   restorePose(f);body.visible=true;
-   const h=view===0?at*.47:view===1?Math.PI*.5:0;
-   camera.position.set(Math.sin(h)*8,view===2?17:2.6,Math.cos(h)*8).add(car.position);
-   camera.lookAt(car.position.x,1,car.position.z);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-   RENDER(camera);
-  }
+  const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});
   function repair(){
-   stop();if(s.dead)s.on=true;mech.repair();frames.length=0;watch.hidden=bag.hidden=true;accident=-100;firstHit=Infinity;
+   film.reset();if(s.dead)s.on=true;mech.repair();bag.hidden=true;
    car.rotation.set(0,s.h,0);if(fuel<.01)fuel=.1;
   }
   function impact(e){
    if(e.speed<3.5)return;
-   mech.crash(e);accident=clock;firstHit=Math.min(firstHit,clock+.00001);watch.hidden=false;
+   mech.crash(e);if(!trial.active)film.impact(clock,e);
    if(mode===1||mode===2){combo=score=0;say('Столкновение · счёт сброшен')}
-   if(s.roll||Math.abs(e.nx*Math.cos(s.h)-e.nz*Math.sin(s.h))>.69&&e.speed>18)setChase(true);
+   if(s.roll||Math.abs(e.nx*Math.cos(s.h)-e.nz*Math.sin(s.h))>.69&&e.speed>17.5)setChase(true);
   }
   // Wheel hubs remain grounded while the sprung mass moves above them.
   function mount(){
    if(!XM.ready||!XM.axles)return;
-   let bounce=0;
+
    WH.forEach((w,i)=>{
     const a=mech.wheels[i];if(!a)return;
     w.baseY??=w.g.position.y;
     w.g.position.y=w.baseY+a.y;
     w.g.scale.set(1+c.size*.08,1-a.flat*.24,1);
-    bounce+=a.y*.25;
+
    });
-   const lift=c.height*.01+bounce;
-   body.position.y+=lift;XM.axles.position.y-=lift;
+   const ride=mech.ride;
+   body.rotation.set(ride.pitch,0,ride.bank);
+   body.position.set(0,-.61,0).applyQuaternion(body.quaternion);
+   body.position.y+=.61+c.height*.01+ride.y;
+   XM.axles.quaternion.copy(body.quaternion).invert();
+   XM.axles.position.copy(body.position).negate().applyQuaternion(XM.axles.quaternion);
   }
   const leaves=new T.InstancedMesh(new T.PlaneGeometry(.11,.06),new T.MeshLambertMaterial({side:T.DoubleSide}),140);
   const vapor=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xf2f6ff,transparent:true,opacity:.105,depthWrite:false}),16);
+  filmOptions.fx.transient.push(vapor);
   const ripple=new T.InstancedMesh(new T.RingGeometry(.94,1,16).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xb7d7ee,transparent:true,opacity:.34}),16);
   for(const o of [leaves,vapor,ripple]){o.frustumCulled=false;o.visible=false;S.add(o)}
   const dummy=new T.Object3D(),rings=[];
@@ -404,16 +444,15 @@ const Touring=(()=>{
    clock+=dt;construction();customer(dt);
    if(goal.visible&&wash.visible){wash.position.z=Math.sin(clock*3)*1.75;for(const brush of wash.children)brush.rotation.y=clock*8}
    const speed=Math.hypot(s.vx,s.vz);
-   if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
-   watch.hidden=accident<0||clock-accident>10||!!window.__PLY?.foot;
-   if(s.on)fuel=Math.max(0,fuel-dt*(.00002+.00031*s.thr));
-   if(speed>1){dirty=sat(dirty+dt*speed*(s.road?WX.w?.00014:.000016:.0008));coat()}
    if(s.rollover){s.rollover=false;setChase(true);window.__tourRoll?.()}
-   if(s.roll||s.air){
-    car.rotation.set(0,s.h,s.roll,'YXZ');
-    car.position.y+=s.air+.91*(1-Math.cos(s.roll))+.28*Math.abs(Math.sin(s.roll));
-   }else car.rotation.set(0,s.h,0,'YXZ');
-   bag.hidden=!s.bag||chasing();atmosphere(dt);record();play(dt,speed);peer.tick();
+   car.rotation.set(0,s.h,s.roll,'YXZ');
+   car.position.y+=s.lift;
+   if(s.landing){landing(s.landing);s.landing=null}
+   if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
+   watch.hidden=!film.available||!!window.__PLY?.foot;
+   if(s.on)fuel=Math.max(0,fuel-dt*(.00002+.00031*s.thr));
+   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
+   bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
   }
   function startTrial(){mode=0;goal.visible=false}
   // Direct two-player session. ICE candidates travel only in the invitation.
@@ -521,13 +560,13 @@ const Touring=(()=>{
   button(net,names[9],()=>{if(peer.ch?.readyState==='open'){start(9);panel.close()}else status.textContent='Сначала установите соединение'});
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
-   stop();clearDrivingInput();readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
+   film.stop();clearDrivingInput();readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
    panel.showModal();
   }
-  return {open,start,impact,mount,tick,repair,playback,mech,c,peer,get mode(){return mode},
-   get playing(){return playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
+  return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
+   get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=.28;if(trial.active){s.tyreF=s.tyreR=s.limit=1;s.rwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){s.tyreF=s.tyreR=1;s.limit=s.free?0:1;s.rwd=false}}};
  }
- return {vehicle,sprint,create,presets};
+ return {vehicle,sprint,create,presets,soil};
 })();

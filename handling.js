@@ -45,6 +45,17 @@ const Handling=(()=>{
 
   function integrate(st,dt,u,v,drive,handbrake,surface,mass){
     const speed=Math.hypot(u,v), fast=ramp(speed,12,27);
+    if(st.free){
+      // Conserve world-space velocity through yaw. Only body contact
+      // dissipates horizontal momentum when no tyre supports the car.
+      const factor=st.air>0?1:Math.max(0,1-dt*6.1/Math.max(.01,speed));
+      st.r*=Math.exp(-dt*(st.air>0?.11:2.5));
+      const turn=st.yawStep=st.r*dt,cs=Math.cos(turn),sn=Math.sin(turn);
+      st.v=(u*cs+v*sn)*factor;st.vl=(v*cs-u*sn)*factor;
+      st.demandF=st.demandR=st.afR=st.arR=st.along=st.alat=st.slip=st.slide=st.beta=0;
+      st.lock=st.tc=st.abs=st.dsc=0;
+      return;
+    }
     const lockAngle=steeringLock(speed);
     const rackInput=st.steer*(1-.065*fast*(1-st.steer*st.steer));
     // A tug disengages drive to the rear wheels. When the lever is released,
@@ -80,7 +91,7 @@ const Handling=(()=>{
     const mode=modes[st.mode],split=st.rwd?1:blend(st.mode===2&&st.thr>.75?.75:.6,.9,slide);
     // Axles can straddle a patch of polished ice. Grip falls quickly and
     // builds back gradually, keeping ABS and traction control independent.
-    const targetF=(st.gripFront??st.grip)*.98*(st.tyreF||1),targetR=(st.gripRear??st.grip)*.98*(st.tyreR||1);
+    const targetF=(st.gripFront??st.grip)*.98*Math.max(.025,st.tyreF??1),targetR=(st.gripRear??st.grip)*.98*Math.max(.025,st.tyreR??1);
     const oldF=st.muF??targetF,oldR=st.muR??targetR;
     const down=1-Math.exp(-dt*(14+water*14)),up=1-Math.exp(-dt*(6-2.6*slick));
     const muF=st.muF=blend(oldF,targetF,targetF<oldF?down:up);

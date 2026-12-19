@@ -249,6 +249,16 @@ const CarDamage=(()=>{
       g.setAttribute('uv',uv);m.material.dispose();m.material=fracture(T,level,impact);
       m.renderOrder=9;car.add(group);cracked.set(id,{group,level});sound('glass',.52);
     }
+    function roof(strength,side){
+      if(!model.root)return;
+      body.updateWorldMatrix(true,true);
+      const old=cracked.get('front');
+      if(old){dispose(old.group);cracked.delete('front')}
+      pane('front',2,.5-side*.28,false);
+      if(strength>.52)pane(side>0?'rightGlass':'leftGlass',2,.5,true);
+      if(strength>.79)pane('back',2,.5,true);
+      refresh();
+    }
     function hit(e,x,z,nx,nz){
       if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
       body.updateWorldMatrix(true,true);
@@ -273,7 +283,7 @@ const CarDamage=(()=>{
       if(model.ready&&model.root)while(pending.length)hit(...pending.shift());
       for(let i=flying.length-1;i>=0;i--){
         const a=flying[i],o=a.group;a.t+=dt;
-        if(a.t>9){dispose(o);flying.splice(i,1);continue;}
+        if(a.t>9){o.visible=false;continue;}
         if(a.rest)continue;
         a.v.y-=9.81*dt;o.position.addScaledVector(a.v,dt);
         o.rotateOnAxis(a.axis,a.omega*dt);a.v.multiplyScalar(Math.exp(-.31*dt));
@@ -311,7 +321,7 @@ const CarDamage=(()=>{
       }
       removed.clear();bends.fill(0);st.pull=st.bendDrag=0;
     }
-    return {hit,tick,repair,bends,removed,cracked,flying,original:shell.original};
+    return {hit,roof,tick,repair,bends,removed,cracked,flying,original:shell.original};
   }
   return {create,pieces,outcome};
 })();

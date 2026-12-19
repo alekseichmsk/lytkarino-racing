@@ -144,6 +144,13 @@ const RacingGraphics = (() => {
           uniform vec4 beamPose;
           uniform float streetLamps;
         ` + sh.fragmentShader;
+        if(kind==='paint'){
+          sh.uniforms.carInverse=uniforms.carInverse;
+          sh.uniforms.soiling=uniforms.soiling;sh.uniforms.grimeMap=uniforms.grimeMap;
+          sh.vertexShader='uniform mat4 carInverse; varying vec3 paintLocal;\n'+sh.vertexShader.replace(
+            '#include <project_vertex>', 'paintLocal=(carInverse*vec4(panelPosition,1.)).xyz;\n#include <project_vertex>');
+          sh.fragmentShader='uniform vec4 soiling; uniform sampler2D grimeMap; varying vec3 paintLocal;\n'+sh.fragmentShader;
+        }
         const finish = {
           paint:`
             // Pigment in the base coat, broad metallic highlights and a
@@ -151,18 +158,41 @@ const RacingGraphics = (() => {
             vec3 coat = outgoingLight * vec3(.65,.77,.83);
             coat /= (1. + coat*.92);
             float sill = smoothstep(.22,1.04,panelPosition.y);
-            vec3 pigment = vec3(.011,.034,.081)*(.38+.62*cityFill);
+            vec3 pigment = diffuseColor.rgb*.61*(.38+.62*cityFill);
             coat += pigment*(.44+.72*sill+.63*rim);
             coat += reflection*(vec3(.17,.205,.242)+.61*fresnel)*mix(.69,1.,sill);
             vec3 solarRay=normalize(vec3(-.8,mix(.67,.36,step(.1,streetLamps)),-.6));
             float glint=max(0.,dot(ray,solarRay));
             coat+=vec3(1.,.84,.64)*cityFill*sky*(.35*pow(glint,46.)+1.85*pow(glint,480.));
-            outgoingLight = coat*(.77+.23*sill);`,
+            outgoingLight = coat*(.77+.23*sill);
+            if(dot(soiling.xyz,vec3(1.))>.001){
+              vec3 panel=paintLocal;
+              float back=1.-smoothstep(-2.39,-1.7,panel.z);
+              float side=smoothstep(.57,.93,abs(panel.x));
+              float wheel=min(abs(panel.z-1.59),abs(panel.z+1.38));
+              vec2 dirtUV=vec2(panel.x+panel.z*.81,panel.y+panel.z*.087);
+              vec4 sand=texture2D(grimeMap,dirtUV*.97);
+              float clay=texture2D(grimeMap,dirtUV*.144).g;
+              float run=texture2D(grimeMap,dirtUV*vec2(.55,.085)).b;
+              float load=mix(soiling.y,soiling.x,smoothstep(-.55,.55,panel.x));
+              float arch=side*(1.-smoothstep(.31,1.04,wheel));
+              float line=.12+.46*load+.22*arch+.22*back+.13*(run-.5)+.22*(clay-.5);
+              float mask=1.-smoothstep(line-.12,line+.33,panel.y);
+              float spray=smoothstep(.68,.95,sand.r*.77+clay*.39+run*.12);
+              float dust=clamp(load*(mask*.92+spray*(.4+arch+.47*back)+.12*back),0.,.95);
+              vec3 soil=mix(vec3(.079,.045,.026),vec3(.32,.23,.139),sand.g*.6+clay*.4);
+              soil=mix(soil,vec3(.49,.54,.56),soiling.w);
+              float film=soiling.z;
+              float beads=smoothstep(.78,.97,sand.b)*film;
+              outgoingLight+=reflection*film*(.105+.32*beads);
+              outgoingLight=mix(outgoingLight,soil*(.22+.78*cityFill)*(1.-.32*film),dust);
+            }
+`,
           glass:`
             float rear = 1.-step(-.37,dot(offset.xz,beamPose.zw));
             vec3 tint = mix(vec3(.036,.068,.091),vec3(.009,.018,.029),rear);
             outgoingLight = tint+reflection*(.52+.19*fresnel)+min(outgoingLight*.13,vec3(.11));
-            diffuseColor.a = min(.97,.22+.48*rear+.5*rim*rim+.12*sky);`,
+            diffuseColor.a = clamp(.22+.48*rear+.5*rim*rim+.12*sky+(opacity-.24)*.73,.11,.985);`,
           brightwork:`
             float silver = smoothstep(.042,.49,diffuseColor.r);
             float polished = mix(.063,.53,silver);
@@ -204,6 +234,13 @@ const RacingGraphics = (() => {
         ` + finish[kind];
       } else if (kind === 'walnut' || kind === 'hide' || kind === 'console') {
         // Wide reflections from the side windows roll over the moving wheel.
+        if(kind==='paint'){
+          sh.uniforms.carInverse=uniforms.carInverse;
+          sh.uniforms.soiling=uniforms.soiling;sh.uniforms.grimeMap=uniforms.grimeMap;
+          sh.vertexShader='uniform mat4 carInverse; varying vec3 paintLocal;\n'+sh.vertexShader.replace(
+            '#include <project_vertex>', 'paintLocal=(carInverse*vec4(panelPosition,1.)).xyz;\n#include <project_vertex>');
+          sh.fragmentShader='uniform vec4 soiling; uniform sampler2D grimeMap; varying vec3 paintLocal;\n'+sh.fragmentShader;
+        }
         const finish = {
           walnut:`
             vec3 grain = sqrt(max(outgoingLight,vec3(0.)));
@@ -420,6 +457,19 @@ const RacingGraphics = (() => {
   // One local light mask, shared by all road surfaces. Red = sun occlusion,
   // green = lamp pools, blue = contact shadows. Texels stay aligned to world
   // coordinates. Repaint on a cell change, not on camera movement or rotation.
+  // Tile channels carry fine sand, soft clumps and elongated runoff.
+  // Generated once. Vehicle-local coordinates keep the pattern fixed to the paint.
+  function grimeTexture(){
+    const n=128,bytes=new Uint8Array(n*n*4);
+    let seed=547;
+    for(let i=0;i<bytes.length;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;bytes[i]=seed>>>24;
+    }
+    const map=new THREE.DataTexture(bytes,n,n);
+    map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
+    map.needsUpdate=true;return map;
+  }
   function streetLight(buildings, lamps, parked, groups, mobile, shadowMaps, roads=[]) {
     const size = mobile ? 512 : 1024, span = 160;
     const block=blockMap();
@@ -430,6 +480,7 @@ const RacingGraphics = (() => {
     map.minFilter = THREE.LinearFilter;
     map.flipY = false;
     const U = {
+      soiling:{value:new THREE.Vector4(0,0,0,0)},grimeMap:{value:grimeTexture()},carInverse:{value:new THREE.Matrix4()},rainClock:{value:0},
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
@@ -629,7 +680,7 @@ const RacingGraphics = (() => {
             uniform sampler2D cityBlock;
             uniform sampler2D waterImage;
             uniform mat4 waterVP;
-            uniform float waterMix;
+            uniform float waterMix,rainClock;
             uniform vec4 beamPose;
             uniform float beamStrength;
           ` : ''}
@@ -682,6 +733,16 @@ const RacingGraphics = (() => {
               float grazing = 1.-inversesqrt(1.+dot(slope,slope));
               float grit = clamp((aRough-.77)*3.7,-.52,.52);
               vec2 ripple = vec2(an-.5,grit);
+              // Rain rings disturb only the close, deep puddles.
+              if(aPud>.15 && dot(viewRay,viewRay)<625. && winter<.5){
+                vec2 cell=streetCoord*2.35;
+                vec3 r=texture2D(uNzA,(floor(cell)+.5)/64.).rgb;
+                vec2 d=fract(cell)-.5-(r.xy-.5)*.49;
+                float age=fract(r.z+rainClock*(.86+.44*r.y));
+                float crest=length(d)-age*.29;
+                float ring=(1.-smoothstep(.0,.032,abs(crest)))*(1.-age)*aPud;
+                ripple+=d*ring*5.;
+              }
               vec2 lo = tileUV+(slope*(2.7+grit*2.1)+ripple*.95)/160.;
               vec2 hi = tileUV+(slope*(6.9+grit*6.2)+ripple*1.28)/160.;
               vec3 low = texture2D(cityBlock,lo).rgb;
@@ -702,7 +763,7 @@ const RacingGraphics = (() => {
                 vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
                 vec2 border=abs(uv-.5);
                 detail=(1.-smoothstep(.42,.5,max(border.x,border.y)))*step(.0,clip.w);
-                float blur=clamp(.67-aPud*.63+grit*.6,.08,.92);
+                float blur=clamp(.74-aPud*.72+grit*.47,.065,.84);
                 vec2 warp=ripple*vec2(.012,.054)*blur;
                 vec3 reflected=texture2D(waterImage,uv+warp,blur*1.45).rgb;
                 wash=mix(wash,reflected*1.14,detail);

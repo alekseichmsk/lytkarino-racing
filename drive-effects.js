@@ -50,11 +50,41 @@ const DriveEffects=(()=>{
         }
       });
     }
+    // Work in the unrolled body frame. Compress the upper shell, pillars
+    // and glazing together without moving the sills or the wheel anchors.
+    function roof(root,body,side,power){
+      if(!root)return;
+      root.updateWorldMatrix(true,true);
+      const base=body.matrixWorld.clone().invert();
+      root.traverse(mesh=>{
+        if(!mesh.isMesh||!/^Body/.test(mesh.name))return;
+        const stock=(changes.get(mesh)||mesh.geometry).attributes.position;
+        const src=mesh.geometry.attributes.position;
+        matrix.multiplyMatrices(base,mesh.matrixWorld);inverse.copy(matrix).invert();
+        let dst;
+        for(let i=0;i<stock.count;i++){
+          original.fromBufferAttribute(stock,i).applyMatrix4(matrix);
+          if(original.y<=1.08)continue;
+          p.fromBufferAttribute(src,i).applyMatrix4(matrix);
+          const roof=Math.min(1,(original.y-1.08)/.61);
+          const weight=Math.max(.15,.72-side*.31*original.x);
+          const crush=Math.min(.325*roof,original.y-p.y+power*roof*weight*(.27+.045*Math.cos(5*original.z)));
+          p.y=original.y-crush;p.x=original.x+side*.22*crush;
+          p.applyMatrix4(inverse);
+          if(!dst)dst=privateGeometry(mesh).attributes.position;
+          dst.setXYZ(i,p.x,p.y,p.z);
+        }
+        if(dst){
+          dst.needsUpdate=true;mesh.geometry.deleteAttribute('normal');
+          mesh.geometry.computeVertexNormals();mesh.geometry.boundingSphere=null;mesh.geometry.boundingBox=null;
+        }
+      });
+    }
     function repair(){
       for(const [mesh,stock] of changes){mesh.geometry.dispose();mesh.geometry=stock;}
       changes.clear();
     }
-    return {dent,repair,privateGeometry,original:m=>changes.get(m)||m.geometry,get damaged(){return changes.size>0;}};
+    return {dent,roof,repair,privateGeometry,original:m=>changes.get(m)||m.geometry,get damaged(){return changes.size>0;}};
   }
 
   // One short-lived dynamic draw for all fragments. No per-impact meshes.
@@ -88,7 +118,7 @@ const DriveEffects=(()=>{
       }
       geo.setDrawRange(0,i/3);pos.needsUpdate=true;lines.visible=i>0;
     }
-    return {burst,tick,clear(){lines.visible=false;}};
+    return {lines,burst,tick,clear(){lines.visible=false;}};
   }
   function create(T,scene,model,body,st,mirrors,sound,restore){
     const shell=panels(T),flash=sparks(T,scene);
@@ -107,6 +137,33 @@ const DriveEffects=(()=>{
       if(label.textContent!==text)label.textContent=text;
       if(label.className!==kind)label.className=kind;
     }
+    // Keep at most three intermediate damage states, only when another
+    // impact actually changes the mesh. Static geometry is never copied.
+    const history=damage.history=[];
+    let revision=damage.revision=0;
+    function change(){
+      if(revision){
+        const geometries=new Map();
+        model.root?.traverse(o=>{
+          if(o.isMesh&&shell.original(o)!==o.geometry)geometries.set(o,o.geometry.clone());
+        });
+        history.push({revision,geometries});
+        if(history.length>3)history.shift().geometries.forEach(g=>g.dispose());
+      }
+      damage.revision=++revision;
+    }
+    function landing({roof,side,energy}){
+      const k=Math.min(1,energy/7);
+      if(roof){
+        change();
+        for(const root of [model.root,model.cab])shell.roof(root,body,side,k);
+        damage.roof(k,side);
+        dirty=true;button.hidden=false;
+        message('Удар крышей','impact');time=1.1;
+      }
+      if(roof||Math.cos(st.roll)<.75)flash.burst(st.x,.1+st.z,Math.cos(st.h)*side,-Math.sin(st.h)*side,k);
+      sound('crash',k*.8);
+    }
     function hit(e){
       if(cooldown>0&&e.speed<previous*1.35)return false;
       cooldown=.19;previous=e.speed;
@@ -115,6 +172,7 @@ const DriveEffects=(()=>{
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
+        change();
         shell.dent(model.root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
         damage.hit(e,x,z,nx,nz);
         dirty=true;button.hidden=false;
@@ -142,10 +200,12 @@ const DriveEffects=(()=>{
     }
     function repair(){
       if(dirty)window.__PLY?.clearDoor?.();
+      for(const h of history)h.geometries.forEach(g=>g.dispose());
+      revision=damage.revision=history.length=0;
       damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
       time=cooldown=duration=peak=fade=0;message('','');
     }
-    return {tick,hit,repair,damage,get damaged(){return dirty;}};
+    return {tick,hit,landing,repair,damage,sparks:flash.lines,transient:[],get damaged(){return dirty;}};
   }
   // Billboard all dry tyre puffs in one instanced draw. No texture fetch
   // and no separate sprite materials, sorting or draw calls per wheel.

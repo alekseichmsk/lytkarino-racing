@@ -25,7 +25,7 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,last:null});
+        kind:0,depth:0,sf:0,last:null,weight:undefined});
     }
     function update(st,weather,dt,materialAt,puddle){
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
@@ -45,6 +45,10 @@ const Tyres=(()=>{
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;
+        if(st.free){
+          w.rim*=Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
+          continue;
+        }
         const locked=front?!!st.lock:!!st.hb;
         // Load ratio comes from the same axle force budget as the handling
         // model, before the traction controller caps torque. Resolve the
@@ -52,7 +56,7 @@ const Tyres=(()=>{
         const budget=(front?st.demandF:st.demandR)||0;
         const split=(front?st.splitF:st.splitR)||0;
         const grip=Math.max(.14,(front?st.muF:st.muR)??st.grip??1);
-        const bias=Math.max(.52,1+w.side*(split*.5/grip-(st.alat||0)*.023));
+        const bias=Math.max(.28,(w.weight??(1-w.side*(st.alat||0)*.023))+w.side*split*.5/grip);
         const use=budget/bias;
         const slide=front?0:(st.slide||0)*st.thr;
         const requested=driving&&!locked?Math.max(ramp(use,.87,1.65),slide*.9):0;

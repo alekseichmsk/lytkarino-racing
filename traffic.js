@@ -83,6 +83,42 @@ const CityTraffic=(()=>{
     return {nx,nz,depth};
   }
 
+  // Light bits correspond to the three lenses, top to bottom. Both axes
+  // have a clearance interval followed by red + amber for the next queue.
+  function phase(light,axis,time){
+    const t=((time+light.off+axis*14)%28+28)%28;
+    if(t<10)return 4;
+    if(t<12.5)return 2;
+    if(t>=27.1)return 3;
+    return 1;
+  }
+  const nose=a=>a.bus===1?3.2:a.bus===2?2.59:2.16;
+  function approach(lights,x,z,heading,time,a){
+    const sin=Math.sin(heading),cos=Math.cos(heading);
+    let next=null,distance=Infinity;
+    for(const light of lights){
+      const dx=light.x-x,dz=light.z-z;
+      if(Math.abs(dx)>64||Math.abs(dz)>64)continue;
+      for(const h of light.heads){
+        if(h.ux*sin+h.uz*cos<.84)continue;
+        const ahead=dx*h.ux+dz*h.uz,across=dx*h.uz-dz*h.ux;
+        if(across<-.55||across>h.w*.5+.7||ahead<1||ahead>62)continue;
+        const gap=ahead-h.line-nose(a);
+        if(gap<distance){distance=gap;next=h}
+      }
+    }
+    a.approach=next;
+    if(!next){a.commit=null;return Infinity}
+    if(a.commit!==next)a.commit=null;
+    const lamps=phase(next.light,next.ax,time);
+    // Once across the line, clear the actual junction even if red appears.
+    if(distance<-.08||lamps===2&&a.v>1&&distance<a.v*.3+a.v*a.v/8.4){
+      a.commit=next;
+    }
+    if(a.commit||lamps===4)return Infinity;
+    const left=Math.max(0,distance-.56);
+    return Math.min(Math.sqrt(6.6*left),left*1.75);
+  }
   function create(graph,mobile,signalSpeed=()=>Infinity,occupied=()=>false){
     const cars=[],stats={active:0,limit:0,visible:0};
     let roadSpeed=1;
@@ -115,6 +151,8 @@ const CityTraffic=(()=>{
           target:cruise,braking:false,wait:0};
         pose(a);
         if(a.id%8===3){a.bus=a.id%16===3?1:2;a.cruise*=.83;a.stopAt=tick.now+9;}
+        const permitted=signalSpeed(a.x,a.z,a.h,tick.now,a);
+        a.target=a.v=Math.min(permitted,a.v);
         cars.push(a);
       }
     }
@@ -124,7 +162,8 @@ const CityTraffic=(()=>{
       let target=a.cruise*roadSpeed;
       if(!next)target=Math.min(target,Math.sqrt(Math.max(0,7*(remaining-3))));
       else if(remaining<15&&e.ux*next.ux+e.uz*next.uz<.84)target=Math.min(target,5+remaining*.32);
-      target=Math.min(target,signalSpeed(x,z,a.h,t));
+      const signal=signalSpeed(x,z,a.h,t,a);
+      target=Math.min(target,signal);
       function follow(b,player){
         const dx=b.x-x,dz=b.z-z,dist=dx*sin+dz*cos;
         if(dist<=0||dist>27)return;
@@ -133,8 +172,9 @@ const CityTraffic=(()=>{
         const dot=sin*bs+cos*bc;
         if(side<2){
           const speed=Math.max(0,b.v*dot);
-          const safe=(dist-(player?6.6:6)-(1-roadSpeed)*9)*.82;
-          target=Math.min(target,Math.max(0,Math.min(safe+speed,(dist-5)*1.6)));
+          const gap=dist-nose(a)-(player?2.45:nose(b));
+          const safe=(gap-1.6-(1-roadSpeed)*a.v*.42)*.82;
+          target=Math.min(target,Math.max(0,Math.min(safe+speed,(gap-.64)*1.6)));
         }else if(Math.abs(dot)<.62&&side<16&&dist<17){
           // Give priority to the closer crossing vehicle and break ties by ID.
           const other=-dx*bs-dz*bc;
@@ -149,12 +189,21 @@ const CityTraffic=(()=>{
         target=0;if(a.wait>3)a.stopAt=t+20;
       }
       // A passing lane is available only on wide, straight approaches.
-      if(!a.bus&&!e.closed&&e.width>=13&&remaining>42&&target+2<a.cruise*roadSpeed&&
+      if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<a.cruise*roadSpeed&&
          cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&b.v>2)){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
       }
-      a.wantLane=e.closed?0:a.passUntil>t&&remaining>13?3:0;
+      // Do not cut back across the vehicle being passed. Check the
+      // return lane again as its relative speed changes.
+      const returnBlocked=a.lane>1.8&&remaining>14&&cars.some(b=>b!==a&&b.e===e&&
+        Math.abs(b.s-a.s)<nose(a)+nose(b)+2.3&&(b.lane||0)<1);
+      const change=e.closed?0:returnBlocked||a.passUntil>t&&remaining>13?Math.min(3,e.width*.5-e.off-1.22):0;
+      if(change!==a.wantLane){a.wantLane=change;a.changeAt=t+.38}
+      if(a.v<.16&&target>1&&!a.reactUntil)a.reactUntil=t+.2+(a.id%4)*.048;
+      if(target<.1)a.reactUntil=0;
+      if(t<a.reactUntil)target=0;
+      if(a.v>1)a.reactUntil=0;
       const turn=next&&remaining<14?next.ux*e.uz-next.uz*e.ux:0;
       a.indicator=Math.abs(a.wantLane-(a.lane||0))>.3?Math.sign((a.lane||0)-a.wantLane):Math.abs(turn)>.27?Math.sign(turn):0;
       a.target=target;
@@ -216,7 +265,7 @@ const CityTraffic=(()=>{
         a.v+=clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
         const lane=a.lane||0;
-        a.lane=lane+clamp((a.wantLane||0)-lane,-dt*1.65,dt*1.65);
+        a.lane=lane+(t<a.changeAt||a.v<.25?0:clamp((a.wantLane||0)-lane,-dt*1.65,dt*1.65));
         a.s+=a.v*dt;
         while(a.s>=a.e.len&&a.next){
           a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=choose(a.e);
@@ -257,12 +306,12 @@ const CityTraffic=(()=>{
         if(hit)collide(st,a,hit,notify);
       }
     }
-    return {tick,cars,resolve,stats};
+    return {tick,cars,resolve,stats,get clock(){return tick.now}};
   }
 
   // Reuse the four 1k-triangle meshes already decoded for the car parks.
   // Render the visible subset in at most seven draws, including lights and shadows.
-  function display(scene,sim,variants,lighting,lightPower=()=>1){
+  function display(scene,sim,variants,lighting,lightPower=()=>1,rain=()=>0){
     const T=THREE;
     function pool(g,m,n){
       const o=new T.InstancedMesh(g,m,n);
@@ -339,9 +388,9 @@ const CityTraffic=(()=>{
     scene.onBeforeRender=function(renderer,world,camera,...args){
       previous.call(this,renderer,world,camera,...args);
       for(const o of all)o.count=0;
-      const tickLight=performance.now()%740<370,night=lighting(),power=lightPower();
+      const tickLight=((sim.filmTime??sim.clock??0)*1000)%740<370,night=lighting(),power=lightPower(),wet=rain()*.5;
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      for(const a of sim.cars){
+      for(const a of sim.playback||sim.cars){
         sphere.center.set(a.x,.8,a.z);
         if(!frustum.intersectsSphere(sphere))continue;
         const idx=a.id%variants.length,body=a.bus?buses:bodies[idx];
@@ -353,12 +402,12 @@ const CityTraffic=(()=>{
         for(let front=0;front<2;front++){
           if(!night&&!a.braking&&!front&&!a.indicator)continue;
           if(night&&camera.layers.isEnabled(0)){
-            const len=front?6.8:-3.5;
+            const len=(front?6.8:-3.5)+(front?1:-1)*(wet*1.6+nose(a)-2.16);
             m.makeRotationY(a.h+(front?0:Math.PI))
-              .scale(scale.set(front?6:3.6,1,front?10:3.4))
+              .scale(scale.set(front?6-wet:3.6-wet*.65,1,(front?10:3.4)+wet*3.2))
               .setPosition(a.x+len*a.sin,.085,a.z+len*a.cos);
             col.setRGB(front?.16:.23,front?.18:.012,front?.19:.006);
-            col.multiplyScalar(power*(front||a.braking?1:.42));
+            col.multiplyScalar(power*(front||a.braking?1:.42)*(1+wet*1.35));
             spill.setColorAt(spill.count,col);
             spill.setMatrixAt(spill.count++,m);
           }
@@ -385,5 +434,5 @@ const CityTraffic=(()=>{
       sim.stats.visible=shadow.count;
     };
   }
-  return {network,create,display,contact};
+  return {network,create,display,contact,phase,approach};
 })();
