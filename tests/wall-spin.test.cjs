@@ -6,18 +6,18 @@ const {runInNewContext}=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
 const clock=runInNewContext(read('simulation-clock')+'\nSimulationClock');
-const modules=['impacts','handling','tyres','touring','weather','car-care','vehicle-fluids','powertrain','drive-effects'].map(read).join('\n');
+const modules=['impacts','handling','tyres','touring','weather','snowpack','car-care','vehicle-fluids','powertrain','drive-effects'].map(read).join('\n');
 // Run the game's actual pedal, drivetrain, collision and tyre update order.
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0}={}){
+function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
   const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
   const noop=()=>{},impacts=[];
-  const ctx={st,T:inputs,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
+  const ctx={st,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
     swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>road,
     SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
@@ -25,6 +25,11 @@ function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,r
   const run=runInNewContext(modules+'\n'+step+`
     const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{},fluidStains={contact(){}};
     const tyres=Tyres.create(),c={...Touring.presets,drive:frontDrive?2:rwd?1:0},mech=Touring.vehicle(st,c);
+    if(rubber!=null)c.rubber=rubber;
+    if(withSnow){
+      const field=Snowpack.field(()=>true);field.advance(15);
+      pack.field=field;pack.contact=field.contact;
+    }
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
     ({step,tyres,DriveEffects,Impacts})`,ctx);
   function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
@@ -167,4 +172,39 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.ok(bridge.st.on&&bridge.st.fordDepth===0&&bridge.st.v>0);
  assert.ok(!ford.st.on&&ford.st.mechanics.hydrolock&&ford.st.fordDepth===1);
  assert.match(ford.st.driveWarning,/Гидроудар/);
+});
+
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0}={}){
+  const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber});
+  const {st,inputs}=car;
+  Object.assign(st,{x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
+  inputs.brk=brake;inputs.steer=turn;
+  let distance=0,loss=0,ticks=0;
+  for(;ticks<1800;ticks++){
+    const v=Math.hypot(st.v,st.vl);
+    if(v<.1)break;
+    car.step(1/60);
+    distance+=(v+Math.hypot(st.v,st.vl))/120;
+    if(ticks===5)loss=speed-3.6*st.v;
+  }
+  return {distance,loss,ticks,st};
+}
+test('60 km/h on the game pedal: seasonal tyres, standing water and ice remain distinct',()=>{
+  const stops=[0,1,2,3,4].map(w=>roadStop(w));
+  const d=stops.map(x=>x.distance);
+  assert.ok(d[0]>13&&d[0]<16&&d[1]>d[0]+1&&d[2]>d[1]+1);
+  assert.ok(d[3]>d[2]+4&&d[3]<33&&d[4]>d[3]+8&&d[4]<55);
+  assert.deepEqual(stops.map(r=>r.st.rubber),[0,0,0,1,2]);
+  assert.ok(stops.every(r=>r.ticks<1800&&Math.abs(r.st.h-Math.PI)<.04));
+  assert.ok(roadStop(3,{rubber:0}).distance>d[3]*1.3);
+  assert.ok(roadStop(4,{rubber:0}).distance>d[4]*1.7);
+  console.log('60 km/h game stops (m)',d.map(v=>v.toFixed(2)).join(' '));
+});
+test('crossing from full throttle to braking cuts drive immediately, small corrections retain grip',()=>{
+  for(const w of [0,2,3,4]){
+    const coast=roadStop(w),hard=roadStop(w,{throttle:1}),turn=roadStop(w,{turn:.13});
+    assert.ok(hard.loss>=coast.loss-.05&&hard.distance<coast.distance+.25);
+    assert.ok(turn.distance<coast.distance*1.16&&Math.abs(turn.st.h-Math.PI)>.05);
+  }
+  assert.ok(roadStop(0,{brake:.2}).distance>roadStop(0).distance*2);
 });

@@ -51,7 +51,7 @@ const Handling=(()=>{
   const brakeEfficiency=t=>1-.82*ramp(t,350,670);
   function resetBrakes(st){
     st.roadAngles=null;st.shaftReaction=0;
-    st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
+    st.brakeBias=rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
       temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
@@ -78,7 +78,8 @@ const Handling=(()=>{
     if(st.on&&st.absOn&&st.brk>.42&&rise>dt*4.8&&speed>7)st.basTime=.34;
     else st.basTime=st.brk<.35?0:Math.max(0,st.basTime-dt);
     st.bas=st.basTime>0;
-    st.masterPressure=Math.min(1,st.brk*(st.bas?1.45:1))*(.33+.67*st.booster);
+    const request=st.bas?1.45*st.brk:st.brk*(.63+.37*st.brk);
+    st.masterPressure=Math.min(1,request)*(.33+.67*st.booster);
     st.vaporLock=false;
     for(let i=0;i<4;i++){
       const b=st.brakes[i],water=st.wheelWater?.[i]??st.water??0;
@@ -124,8 +125,8 @@ const Handling=(()=>{
     const a=left*(1+skew)*(st.competition?1:st.casings?.[i]?.adhesion??1);
     const b=right*(1-skew)*(st.competition?1:st.casings?.[i+1]?.adhesion??1);
     const share=a/Math.max(.0001,a+b);
-    const requested=st.masterPressure*rotors.pedal*(front?rotors.bias:1-rotors.bias)*.5;
-    const reserve=front?.99-.28*turn:.94-.43*turn;
+    const requested=st.masterPressure*rotors.pedal*(front?st.brakeBias:1-st.brakeBias)*.5;
+    const reserve=front?.997-.25*turn:.977-.41*turn;
     for(let j=i;j<i+2;j++){
       const r=st.brakes[j],cap=limit*(j===i?share:1-share);
       const pressure=((j===0||j===3?st.fluidBrakeA:st.fluidBrakeB)??1)*r.fluidFactor;
@@ -230,6 +231,11 @@ const Handling=(()=>{
     return {steer:turn?-Math.sign(x)*turn*(.68+.32*turn):0,gas:clamp(pad.buttons[7]?.value||0,0,1),
       brake:clamp(pad.buttons[6]?.value||0,0,1),hand:!!pad.buttons[0]?.pressed};
   }
+  function touchBrake(y){
+    // Bottom edge = feather the brakes, centre = firm stop. Keep a
+    // generous top target for an emergency stop with a thumb.
+    return y<0?.11*ramp(y,-.16,0):.11+.89*ramp(y,0,.68);
+  }
   function pedal(value,mode){
     const t=clamp(value,0,1);
     return t+(mode===2?.42:mode===0?-.38:0)*t*(1-t);
@@ -298,7 +304,7 @@ const Handling=(()=>{
     // builds back gradually, keeping ABS and traction control independent.
     const targetF=(st.gripFront??st.grip)*.98*Math.max(.025,st.tyreF??1),targetR=(st.gripRear??st.grip)*.98*Math.max(.025,st.tyreR??1);
     const oldF=st.muF??targetF,oldR=st.muR??targetR;
-    const down=1-Math.exp(-dt*(14+water*14)),up=1-Math.exp(-dt*(6-2.6*slick));
+    const down=1-Math.exp(-dt*(14+water*14)),up=1-Math.exp(-dt*(8-2.6*slick));
     const muF=st.muF=blend(oldF,targetF,targetF<oldF?down:up);
     const muR=st.muR=blend(oldR,targetR,targetR<oldR?down:up);
     const mu=(muF+muR)*.5;
@@ -371,7 +377,13 @@ const Handling=(()=>{
         const cap=limF*(1-.38*slick*ramp(Math.abs(delta),0,.05));
         if(fxF>cap){if(!st.fwd)fxR+=fxF-cap;fxF=cap;}
       }
-      const turn=Math.max(ramp(Math.abs(delta),.003,.06),ramp(Math.abs(beta),.01,.06));
+      // Allocate pressure using the live axle loads. Retain mechanical
+      // bias when ABS is disabled or a speed sensor has failed.
+      st.brakeBias=st.absOn&&!st.absFault?clamp(zF/(zF+zR)+.035,.43,.74):rotors.bias;
+      // Reserve lateral grip for actual cornering demand. A small wheel
+      // correction at parking speed must not shed a third of the brakes.
+      const curve=speed*speed*Math.abs(Math.tan(delta)-Math.tan(rearDelta))/wheelbase;
+      const turn=Math.max(ramp(curve/Math.max(.5,mu*g),.12,1.02),ramp(Math.abs(beta),.01,.06));
       const travel=Math.abs(u)>.12?h*Math.abs(u):0;
       axleBrake(st,0,zF,limF,turn,travel,false);
       axleBrake(st,2,zR,limR,turn,travel,handbrake);
@@ -507,5 +519,5 @@ const Handling=(()=>{
     st.alat=groundSpeed(st)>1?ay:0;
     st.slip=slip*(st.road?1:.5);
   }
-  return {controller,pedal,resetBrakes,groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
+  return {controller,touchBrake,pedal,resetBrakes,groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
 })();

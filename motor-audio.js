@@ -106,24 +106,45 @@ const MotorAudio=(()=>{
     const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
     const passing=layer(exterior,'bandpass',375,.7);
-    // Reuse a pair of irregular, overlapping impact trains. A stud hits
-    // metal-hard pavement once per tread pass, snow grains break in clumps.
-    function textureLoop(stud){
+    // Short metal impulses belong only to studs on hard pavement.
+    function studTexture(){
       const buf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=buf.getChannelData(0);
       for(let pos=0;pos<d.length;){
-        const dur=ac.sampleRate*(stud?.003+rand()*.004:.011+rand()*.022);
-        const amp=(.2+rand()*.8)*(stud?.49:.72),freq=(stud?2800:580)*(.63+rand()*.84);
+        const dur=ac.sampleRate*(.003+rand()*.004);
+        const amp=(.2+rand()*.8)*.49,freq=2800*(.63+rand()*.84);
         for(let j=0;j<dur;j++){
           const phase=j/dur,ring=Math.sin(6.283*freq*j/ac.sampleRate);
-          d[(pos+j)%d.length]+=amp*(1-phase)**3*((rand()-.5)*1.3+ring*(stud?.76:.27));
+          d[(pos+j)%d.length]+=amp*(1-phase)**3*((rand()-.5)*1.3+ring*.76);
         }
-        pos+=Math.max(1,Math.floor(ac.sampleRate*(.2+rand()*1.6)/(stud?640:137)));
+        pos+=Math.max(1,Math.floor(ac.sampleRate*(.2+rand()*1.6)/640));
       }
+      return loop(buf);
+    }
+    function loop(buf){
       const src=ac.createBufferSource(),g=gain(rubber);
       src.buffer=buf;src.loop=true;src.connect(g);src.start();
       return {rate:src.playbackRate,g:g.gain};
     }
-    const studs=textureLoop(true),flakes=textureLoop(false);
+    function snowTexture(){
+      // A continuous bed of overlapping soft compressions. Smooth both
+      // edges and wrap each envelope so the loop has no attack seam.
+      const rate=ac.sampleRate,n=rate*4;
+      const buf=ac.createBuffer(1,n,rate),d=buf.getChannelData(0);
+      const low=1-Math.exp(-2*Math.PI*840/rate),bass=1-Math.exp(-2*Math.PI*165/rate);
+      for(let pos=0;pos<n;){
+        const count=Math.ceil(rate*(.088+rand()*.15)),volume=(.22+.3*rand())*Math.sqrt(rate/48000);
+        let x=0,y=0,z=0;
+        for(let i=0;i<count;i++){
+          x+=low*(rand()*2-1-x);y+=low*(x-y);z+=bass*(y-z);
+          const t=i/count;
+          d[(pos+i)%n]+=volume*(y-z)*16*t*t*(1-t)*(1-t);
+        }
+        pos+=Math.ceil(rate*(.022+rand()*.038));
+      }
+      return loop(buf);
+    }
+    const studs=studTexture(),powderBed=snowTexture();
+    const sweep=layer(rubber,'bandpass',900,1.08);
     // Transients have a finite lifetime. Rate limiting runs on simulation
     // time so a 120 Hz display never doubles the number of stone impacts.
     function burst(fq,q,dur,vol,to=exterior,t=ac.currentTime){
@@ -251,17 +272,17 @@ const MotorAudio=(()=>{
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));
       const dry=h[0]+h[1]*.81,wet=a1[5]+a1[6]+a1[7],loose=a1[2]+a1[3]+a1[4];
       const sprayLevel=wet*motion*.045+wheels.wet*motion*.15+(h[5]+h[6])* .13+h[7]*.045;
-      const grain=h[2]+.6*h[3]+.18*h[4]+.34*h[7]+.31*h[8]+.19*h[9];
+      const grain=h[2]+.6*h[3]+.18*h[4]+.34*h[7]+.19*h[9];
       const whine=dry+.1*h[5]+.04*h[6]+.18*h[9];
       set(rolling.g,motion*(.195-.07*loose-.09*a1[8]+.05*a1[1]));
       set(rolling.f,195+Math.min(sp,52)*11+wet*320+loose*170);
       set(howl.g,whine*1.04);set(howl.f,710+405*whine+sp*5+37*Math.sin(clock*27)+22*Math.sin(clock*54));
-      set(hiss.g,.19*dry+.14*h[1]+.25*h[4]+.12*h[9]+.17*h[8]+.05*a1[4]*motion);
+      set(hiss.g,.19*dry+.14*h[1]+.25*h[4]+.12*h[9]+.05*a1[4]*motion);
       set(hiss.f,1440+sp*14+2150*a1[9]+390*a1[4]-700*a1[8]);
-      set(crunch.g,grain*.32+.08*motion*(loose+a1[8])+.19*h[7]);
-      set(crunch.f,410+1090*a1[2]+470*a1[3]+130*a1[8]+75*Math.sin(19*clock));
+      set(crunch.g,grain*.32+.08*motion*loose+.19*h[7]);
+      set(crunch.f,410+1090*a1[2]+470*a1[3]+75*Math.sin(19*clock));
       set(spray.g,sprayLevel,.032);set(spray.f,1250+765*motion);
-      set(grit.g,.04*a1[1]*motion+.22*h[9]+.14*h[8]+.14*h[2]);
+      set(grit.g,.04*a1[1]*motion+.22*h[9]+.14*h[2]);
       set(grit.f,610+2070*a1[9]+445*a1[2]+116*Math.sin(clock*28));
       set(wind.g,.133*clamp(sp*sp/1700)*(inside?.64:1));set(wind.f,325+sp*12,.1);
       // Studs follow wheel rotation, even in a burnout. A locked wheel
@@ -275,11 +296,16 @@ const MotorAudio=(()=>{
       }
       set(studs.g,st.studs ? .38*clamp(studSpeed/7):0,.023);
       set(studs.rate,.39+Math.min(1.7,studSpeed*.055));
-      const powder=clamp((st.snowDepth||0)/.115),snowSpeed=clamp(sp/6)*a1[8];
-      set(flakes.g,(.23+.21*powder)*snowSpeed+.43*h[8]);
-      set(flakes.rate,.52+Math.min(1.3,sp*.047)+h[8]*.32);
-      set(snow.g,snowSpeed*(.21+.32*powder)+.28*h[8]);
-      set(snow.f,185+sp*8+155*powder);
+      // Powder absorbs sharp transients. Compact ruts sound firmer,
+      // with a separate soft swish when the tread slides sideways.
+      const powder=clamp((st.snowDepth||0)/.115);
+      const roll=clamp(sp/4)*a1[8],slip=h[8],pace=clamp(sp/28);
+      set(powderBed.g,roll*(.21+.23*powder)+.16*slip,.095);
+      set(powderBed.rate,.63+.53*pace+.12*slip-.08*powder,.12);
+      set(snow.g,roll*(.29+.13*pace+.18*powder)+.17*slip,.09);
+      set(snow.f,155+185*pace+66*(1-powder),.11);
+      set(sweep.g,(roll*(.025+.069*pace)+.17*slip)*(1-.36*powder),.075);
+      set(sweep.f,710+620*pace+325*slip-201*powder,.1);
       if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
       lastPit=pit;
       for(const car of traffic){
@@ -311,9 +337,9 @@ const MotorAudio=(()=>{
         burst(wx.peak?290:175,1.6,.114,.51,wipers,t);
         burst(1020+dryGlass*475,2,.072,.15,wipers,t+.009);
       }
-      const granular=grain+.25*motion*(loose+a1[8]+a1[1])+.4*wheels.wet*motion;
+      const granular=grain+.25*motion*(loose+a1[1])+.4*wheels.wet*motion;
       if(granular>.01&&(bits-=dt)<=0){
-        const pitch=a1[9]>.3?3300:a1[2]>.3?1660:a1[8]>.3?690:a1[1]>.3?270:420;
+        const pitch=a1[9]>.3?3300:a1[2]>.3?1660:a1[1]>.3?270:420;
         burst(pitch*(.84+rand()*.83),1.4,.033+rand()*.045,.055+.17*granular,rubber,t);
         bits=(.03+.057*rand())/Math.max(.35,granular);
       }

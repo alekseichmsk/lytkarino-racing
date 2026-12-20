@@ -13,7 +13,14 @@ const CityWeather=(()=>{
   function grip(w,surface,onRoad,x,z){
     if(w===3)return onRoad?.475-.106*ice(x,z):.31*surface[0]+.07;
     if(w===4)return onRoad?.315-.176*ice(x,z):.265*surface[0]+.065;
-    return surface[0]+(surface[1]-surface[0])*(w===2?1:w===1?.75:0);
+    return wetGrip(surface,onRoad,rain(w));
+  }
+  // A damp road retains texture. Deep local water is handled separately
+  // at each tyre, so a shower does not feel like a continuous puddle.
+  function wetGrip(surface,onRoad,level){
+    const fraction=onRoad?(level<=1?.43*level:.43+.35*(level-1)):
+      (level<=1?.75*level:.75+.25*(level-1));
+    return surface[0]+(surface[1]-surface[0])*fraction;
   }
   // One repeatable 128 m depth tile. Its bytes occupy the existing
   // asphalt texture's unused alpha channel. Match WebGL linear sampling,
@@ -76,7 +83,7 @@ const CityWeather=(()=>{
   function contact(st,w,surface,sin,cos,rainLevel,pool,glaze){
     const level=w>=3?0:rainLevel??w;
     const base=w>=3?grip(w,surface,st.road,st.x,st.z):
-      surface[0]+(surface[1]-surface[0])*(level<=1?.75*level:.75+.25*(level-1));
+      wetGrip(surface,st.road,level);
     st.water=st.waterPull=st.splitF=st.splitR=st.snowDrag=st.waterDrag=0;
     st.slippery=0;
     const water=st.wheelWater??=new Float32Array(4);
@@ -104,12 +111,12 @@ const CityWeather=(()=>{
       const t=st.competition?null:st.casings?.[i];
       const drainage=t?Math.max(.5,Math.min(1.35,Math.sqrt(Math.max(.2,t.pressure/2.4))*
         (.68+.32*t.tread)*Math.pow(Math.max(.2,t.load),.12)/Math.sqrt(t.width))):1;
-      const hydro=smooth((kmh/drainage-32)/75);
+      const hydro=smooth((kmh/drainage-39)/73);
       water[i]=depth;lift[i]=depth*hydro;
       hydraulic+=.25*lift[i];
       st.water+=.25*depth;
       st.waterPull+=.25*lift[i]*Math.sign(side);
-      return traction*(1-depth*(.06+.64*hydro));
+      return traction*(1-depth*(.035+.59*hydro));
     }
     const fl=tyre(1.45,.838),fr=tyre(1.45,-.838),rl=tyre(-1.525,.851),rr=tyre(-1.525,-.851);
     st.splitF=fl-fr;st.splitR=rl-rr;

@@ -21,7 +21,7 @@ async function fixture(fail=false){
   const ac={currentTime:0,sampleRate:24000,destination:node(),createGain:node,createChannelMerger:node,
     createDelay:node,createBiquadFilter:node,createDynamicsCompressor:node,createPeriodicWave:node,
     createOscillator:node,createBufferSource(){const src=node();sources.push(src);return src;},
-    createBuffer:(n,size)=>({getChannelData:()=>new Float32Array(size)}),
+    createBuffer:(n,size)=>{const data=new Float32Array(size);return {getChannelData:()=>data}},
     decodeAudioData(bytes){
       assert.equal(bytes.toString('ascii',0,4),'RIFF');
       assert.equal(bytes.readUInt32LE(24),24000);
@@ -91,4 +91,24 @@ test('turbo lift releases once and splash events are bounded across four tyres',
   assert.ok(wet>lifted);
   for(let i=0;i<3;i++)a.splash(.03,14,false);
   assert.equal(sources.length,wet);
+});
+test('snow is a smooth looping bed, with no gravel bursts or stud clicks on powder',async()=>{
+ const {st,wx,tick,sources}=await fixture(true);
+ const bed=sources.find(a=>a.loop&&a.buffer.getChannelData(0).length===24000*4);
+ assert.ok(bed);
+ const pcm=bed.buffer.getChannelData(0);
+ let energy=0,delta=0;
+ for(let i=0;i<pcm.length;i++){
+  energy+=pcm[i]**2;
+  delta+=(pcm[i]-pcm[(i+1)%pcm.length])**2;
+ }
+ assert.ok(energy>1&&delta/energy<.12);
+ wx.w=3;st.studs=true;st.snowDepth=.02;tick();
+ assert.equal(bed.to.gain.value,0);
+ const n=sources.length;st.v=15;tick();
+ const firm=bed.to.gain.value;assert.ok(firm>0);
+ st.snowDepth=.12;
+ for(let i=0;i<150;i++)tick();
+ assert.ok(bed.to.gain.value>firm);assert.equal(sources.length,n);
+ st.v=0;tick();assert.equal(bed.to.gain.value,0);
 });

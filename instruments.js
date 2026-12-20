@@ -15,7 +15,7 @@ const VehicleInstruments=(()=>{
   for(const [heading,labels] of [
    ['Двигатель',['Момент','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
-   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Диски, °C','Шины, °C','Шины, бар']],
+   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар']],
    ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Глубина воды']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
@@ -59,6 +59,8 @@ const VehicleInstruments=(()=>{
    put(rows['Полуоси'],d.axles.map(x=>Math.round(100*(1-x))).join(' / ')+'%',d.axles.some(x=>x>0));
    put(rows['Интеркулер'],pct(1-d.intercooler),d.intercooler>.35);
    const four=(a,key,n=0)=>a?.map(b=>b[key]?.toFixed(n)??'—').join(' / ')||'—';
+   put(rows['Комплект'],['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные'][s.rubber]||'—');
+   put(rows['Ход, мм'],s.casings?.map(a=>Math.round(1000*(a.stroke||0))).join(' / ')||'—');
    put(rows['Диски, °C'],four(s.brakes,'temperature'),!!s.vaporLock);
    put(rows['Шины, °C'],four(s.casings,'heat'));
    put(rows['Шины, бар'],four(s.casings,'pressure',1));

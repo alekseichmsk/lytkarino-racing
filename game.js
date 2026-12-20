@@ -1852,7 +1852,7 @@ if(mobile||Q.includes('touch')){const tc=document.getElementById('tc');tc.classL
  const swEnd=e=>{if(find(e,sid)){sid=null;swHeld=false;}};sw.addEventListener('touchend',swEnd);sw.addEventListener('touchcancel',swEnd);
  window.__swg=swg;
  [['gasP','gas'],['brkP','brk']].forEach(([id,k])=>{const el=document.getElementById(id),bar=el.querySelector('i');let pid=null;
-  const upd=t=>{const r=el.getBoundingClientRect();const y=1-(t.clientY-r.top)/r.height;const v=k==='brk'?Math.max(0,Math.min(1,.7+y*.6)):Math.max(.35,Math.min(1,y+.15));T[k]=v;bar.style.height=(v*100)+'%';};
+  const upd=t=>{const r=el.getBoundingClientRect();const y=1-(t.clientY-r.top)/r.height;const v=k==='brk'?Handling.touchBrake(y):Math.max(.35,Math.min(1,y+.15));T[k]=v;bar.style.height=(v*100)+'%';};
   el.addEventListener('touchstart',e=>{e.preventDefault();if(pid!==null)return;audioInit();const t=e.changedTouches[0];pid=t.identifier;upd(t);},{passive:false});
   el.addEventListener('touchmove',e=>{e.preventDefault();const t=find(e,pid);if(t)upd(t);},{passive:false});
   const release=()=>{pid=null;T[k]=0;bar.style.height='0';};
@@ -2062,8 +2062,14 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(st.autohold&&Handling.groundSpeed(st)<.3&&brkIn>.3&&st.sel!=='P')st.held=true;if(thrIn>.1){st.held=false;if(st.sel==='D'||st.sel==='R')st.epb=false;}
  st.impactCut=Math.max(0,(st.impactCut||0)-dt);
  if(!st.on||st.impactCut>0||(st.crank||0)>.35)thrIn=0;
- const wantT=Handling.pedal(thrIn,st.mode),wantB=(st.launch==1)?1:brkIn;
- const MODE=Handling.modes[st.mode];st.thr+=(wantT-st.thr)*Math.min(1,dt*MODE.thr*(wantT>st.thr&&!(st.slide>.08)?1/(1+Math.abs(st.steer)*.4+Math.abs(st.beta||0)*3):1));st.brk+=(wantB-st.brk)*Math.min(1,dt*(wantB>st.brk?16:10));
+ const wantB=st.launch===1?1:brkIn;
+ // Clear residual throttle when crossing straight from gas to brake.
+ // Preserve launch control and the deliberate gas + handbrake gesture.
+ const override=!st.launch&&!hb&&brkIn>.08;
+ const wantT=Handling.pedal(thrIn,st.mode)*(override?Math.max(0,1-(brkIn-.08)/.32):1);
+ const MODE=Handling.modes[st.mode];st.thr+=(wantT-st.thr)*Math.min(1,dt*MODE.thr*(wantT>st.thr&&!(st.slide>.08)?1/(1+Math.abs(st.steer)*.4+Math.abs(st.beta||0)*3):1));
+ st.brk+=(wantB-st.brk)*(1-Math.exp(-dt*(wantB>st.brk?34:20)));
+ if(override)st.thr=Math.min(st.thr,Math.max(0,1-(brkIn-.08)/.32));
  // A filtered pedal release must not restart a stopped car.
  if(!wantT&&Math.hypot(vf,vl)<.13)st.thr=0;
  st.steer=Handling.rack(st.steer,stIn,Handling.groundSpeed(st),MODE,dt);
