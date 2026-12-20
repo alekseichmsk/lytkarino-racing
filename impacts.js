@@ -2,19 +2,72 @@
 // towards local +X. Contact points are offsets from the BMW's centre.
 const Impacts=(()=>{
   const X=.97,Z=2.45,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+  // Game tuning, not crash-test ratings. Mass (kg) and relative stiffness
+  // of the front, side and rear. Match the actual mesh chosen by CityFleet.
+  const body=(model,mass,front,side,rear)=>({model,mass,front,side,rear});
+  const bmw=body('BMW X5',2420,1.16,.96,1.06);
+  const vaz=body('ВАЗ Жигули',1050,.72,.54,.62);
+  const ambulance=body('Ambulance',3300,1.12,.81,.89);
+  const fleet=[
+    body('NormalCar1',1210,.86,.69,.74),body('NormalCar2',1570,1.04,.87,.93),
+    body('SUV',2060,1.12,.94,1.03),body('SportsCar',1350,1.02,.79,.92),
+    body('SportsCar2',1640,1.14,.91,1.04),body('Taxi',1460,.97,.77,.85),
+    body('Cop',1710,1.09,.91,.96),body('van',2630,1.06,.78,.88),
+    body('Bus',8150,1.41,1.16,1.31)
+  ];
+  function profile(a){
+    if(!a)return bmw;
+    if(a.ambulance)return ambulance;
+    if(typeof CityFleet!=='undefined'){
+      const i=Array.isArray(a)?CityFleet.parked(a).kind:CityFleet.model(a);
+      return fleet[i]||vaz;
+    }
+    return a.bus?fleet[a.bus===1?8:7]:a.badge?fleet[6]:fleet[0];
+  }
+  function stiffness(p,h,nx,nz){
+    const f=nx*Math.sin(h)+nz*Math.cos(h);
+    return p.side+((f<0?p.front:p.rear)-p.side)*f*f;
+  }
+  const restitution=s=>s<1.6?0:.035+.12*Math.exp(-s/8);
+  // Two yielding panels in series carry the same force. The softer panel
+  // absorbs more work. The equivalent speed drives local damage only.
+  function crush(a,b,h1,h2,nx,nz,speed,impulse){
+    const k1=stiffness(a,h1,nx,nz),k2=b?stiffness(b,h2,-nx,-nz):0;
+    const energy=.5*impulse*speed*(1-restitution(speed));
+    const share=b?k2/(k1+k2):1;
+    return {energy,damageSpeed:Math.sqrt(2*energy*share/(a.mass*k1)),
+      otherDamage:b?Math.sqrt(2*energy*(1-share)/(b.mass*k2)):0};
+  }
+  // Store local contact and inward displacement. Replacing the vector keeps
+  // earlier replay frames immutable. Keep the strongest dent per instance.
+  function dent(a,x,z,nx,nz,speed){
+    if(speed<=2.5)return;
+    const bay=Array.isArray(a),h=bay?a[2]:a.h,c=Math.cos(h),s=Math.sin(h);
+    const dx=x-(bay?a[0]:a.x),dz=z-(bay?a[1]:a.z);
+    const old=a.dent,depth=old?Math.hypot(old[2],old[3]):0;
+    const u=dx*c-dz*s,v=dx*s+dz*c;
+    let d=.58*(1-Math.exp(-(speed-2.5)/17));
+    if(old&&Math.hypot(old[0]-u,old[1]-v)<.85)d=Math.min(.62,Math.hypot(depth,d));
+    if(d<=depth)return;
+    a.dent=[u,v,(nx*c-nz*s)*d,(nx*s+nz*c)*d];
+    if(bay&&a[7]){
+      const [im,i]=a[7],attr=im.geometry.attributes.crush;
+      if(attr){attr.setXYZW(i,...a.dent);attr.needsUpdate=true;}
+    }
+  }
   function sync(st){
     const c=Math.cos(st.h),s=Math.sin(st.h);
     st.v=st.vx*s+st.vz*c;st.vl=st.vx*c-st.vz*s;
     st.beta=Math.hypot(st.v,st.vl)>4?Math.atan2(st.vl,Math.abs(st.v)):0;
   }
-  function offset(st,nx,nz,x,z,spanX=0,spanZ=0){
+  function offset(st,nx,nz,x,z,spanX=0,spanZ=0,halfX=X,halfZ=Z){
     const c=Math.cos(st.h),s=Math.sin(st.h);
     const u=nx*c-nz*s,v=nx*s+nz*c;
     // A flat overlap acts through its midpoint. Do not select one of the
     // corners arbitrarily on a square hit or it will spin a stationary car.
     const support=(d,p,w,r)=>Math.abs(d)>.035?-Math.sign(d)*r:
       clamp((Math.max(-r,p-w)+Math.min(r,p+w))*.5,-r,r);
-    const a=support(u,c*x-s*z,spanX,X),b=support(v,s*x+c*z,spanZ,Z);
+    const a=support(u,c*x-s*z,spanX,halfX),b=support(v,s*x+c*z,spanZ,halfZ);
     return {cx:a*c+b*s,cz:b*c-a*s};
   }
   // SAT against a finite barrier, including its end caps. Check the two
@@ -56,7 +109,7 @@ const Impacts=(()=>{
             const a=p[k],b=p[(k+1)%p.length];
             if(Math.min(a[0],b[0])>x+r||Math.max(a[0],b[0])<x-r||
                Math.min(a[1],b[1])>z+r||Math.max(a[1],b[1])<z-r)continue;
-            edges.push({a,b,kind:parked.has(p)?'parked':'building'});
+            edges.push({a,b,kind:parked.has(p)?'parked':'building',bay:parked.get?.(p)});
           }
         }
       }
@@ -74,10 +127,10 @@ const Impacts=(()=>{
     const arm=cz*nx-cx*nz;
     const speed=-(dx*nx+dz*nz+r*arm);
     if(speed<=0)return 0;
-    const bounce=speed<1.6?0:other?.23:kind==='parked'?.12:.17;
+    const target=other||hit.bay,p=target?profile(target):null,bounce=restitution(speed);
     // Impulse divided by player mass. Bounded spin keeps corner hits
     // steerable. Compensate for the cap so the contact really separates.
-    const invMass=other?(other.massRatio||1.26):0;
+    const invMass=other?bmw.mass/p.mass:0;
     const impulse=(1+bounce)*speed/(1+invMass+arm*arm*.36);
     st.r=clamp(r+impulse*arm*.36,-1.95,1.95);
     const j=((1+bounce)*speed-(st.r-r)*arm)/(1+invMass);
@@ -91,9 +144,32 @@ const Impacts=(()=>{
         st.slide=st.catchTime=st.driftSide=st.afR=st.arR=st.spin=st.slip=0;
         st.impactCut=clamp(j*.018,.08,.37);st.thr=0;st.launch=0;
       }
-      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ});
+      // Parked cars stay on the static street grid. Use the free-car
+      // impulse for panel work and leave the support reaction out of it.
+      const workImpulse=hit.bay?bmw.mass*(1+bounce)*speed/(1+bmw.mass/p.mass+arm*arm*.36):j*bmw.mass;
+      const damage=crush(bmw,p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
+      if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
+      const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
+      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,...damage,
+        deltaV:j,model:p?.model,mass:p?.mass,initiated:beforeX*nx+beforeZ*nz<-.8,
+        tearAllowed:peak>31&&speed>31});
     }
     return j*invMass;
   }
-  return {strike,segment,nearby,offset,sync,reset};
+  // AI cars follow a lane, so retain the longitudinal part of each impulse.
+  function pair(a,b,hit){
+    const {nx,nz}=hit,pa=profile(a),pb=profile(b);
+    const da=nx*a.sin+nz*a.cos,db=nx*b.sin+nz*b.cos;
+    const speed=b.v*db-a.v*da;
+    if(speed<1.5)return;
+    const impulse=(1+restitution(speed))*speed/(1/pa.mass+1/pb.mass);
+    const damage=crush(pa,pb,a.h,b.h,nx,nz,speed,impulse);
+    const x=a.x+hit.cx,z=a.z+hit.cz;
+    dent(a,x,z,nx,nz,damage.damageSpeed);
+    dent(b,x,z,-nx,-nz,damage.otherDamage);
+    a.v+=da*impulse/pa.mass;
+    b.v-=db*impulse/pb.mass;
+    return {speed,x,z,...damage};
+  }
+  return {strike,segment,nearby,offset,sync,reset,profile,pair};
 })();

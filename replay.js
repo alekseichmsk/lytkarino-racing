@@ -87,7 +87,7 @@ const CrashReplay=(()=>{
         shadow:pose(shadow),shards,health:street.lampHealth.value.clone(),
         beamStrength:street.beamStrength.value,lamps:XM.L?.lamps.value.clone(),turn:XM.L?.turn.value.clone(),
         soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
-        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking,travel})=>({x,z,h,id,bus,badge,police,indicator,braking,travel})),
+        kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,badge,police,indicator,braking,travel,dent})=>({x,z,h,id,bus,badge,police,indicator,braking,travel,dent})),
         sparks:sparks.visible?sparks.geometry.attributes.position.array.slice(0,sparks.geometry.drawRange.count*3):null,
         cracks:Array.from(damage.cracked.keys()),bay:damage.removed.has('hood')};
       return frame;
@@ -102,7 +102,7 @@ const CrashReplay=(()=>{
     let prevRev=0;
     function impact(t,e){
       const side=e.cx*Math.cos(s.h)-e.cz*Math.sin(s.h);
-      tape.impact(t,s.h,side>=0?1:-1,e.speed*3.6);
+      tape.impact(t,s.h,side>=0?1:-1,(e.closingSpeed??e.speed)*3.6);
       watch.hidden=false;
     }
     function restore(a,b,k){

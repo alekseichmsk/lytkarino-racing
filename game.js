@@ -1194,7 +1194,7 @@ if(THREE.GLTFLoader){
   if(V.length){
    const kit={geometry,parking:PCAR.L,mobile,budget:()=>DRS.level,snow:street.U.parkSnow,wet:street.U.soiling};
    CityTraffic.display(S,traffic,V,()=>tod!==0||WX.w!==0,()=>tod===2?1:tod===1?.6:.24,()=>CityWeather.rain(WX.w),kit);
-   for(const [,g,m] of V)Snowpack.parkMaterial(m,street.U.parkSnow,street.U.soiling);
+   for(const [,g,m] of V)CityFleet.panelMaterial(Snowpack.parkMaterial(m,street.U.parkSnow,street.U.soiling));
    trafficReady=true;
   }
   const by={};PCAR.L.forEach((c,i)=>{
@@ -1202,7 +1202,7 @@ if(THREE.GLTFLoader){
    const k=Math.floor(c[0]/250)+','+Math.floor(c[1]/250)+','+(c[3]%V.length);
    (by[k]||(by[k]=[])).push(i);
   });const M=new THREE.Matrix4();
-  Object.entries(by).forEach(([k,ix])=>{const v=V[+k.split(',')[2]];const im=new THREE.InstancedMesh(v[1],v[2],ix.length);let cx=0,cz=0;ix.forEach((i,j)=>{const c=PCAR.L[i];M.makeRotationY(c[2]);M.setPosition(c[0],.02,c[1]);im.setMatrixAt(j,M);cx+=c[0];cz+=c[1];c[7]=[im,j];});
+  Object.entries(by).forEach(([k,ix])=>{const v=V[+k.split(',')[2]];const im=new THREE.InstancedMesh(CityFleet.shell(THREE,v[1],ix.length),v[2],ix.length);let cx=0,cz=0;ix.forEach((i,j)=>{const c=PCAR.L[i];M.makeRotationY(c[2]);M.setPosition(c[0],.02,c[1]);im.setMatrixAt(j,M);cx+=c[0];cz+=c[1];c[7]=[im,j];if(c.dent)im.geometry.attributes.crush.setXYZW(j,...c.dent);});
    im.castShadow=!mobile&&GSET.shadow>0;im.receiveShadow=true;im.userData.c=[cx/ix.length,cz/ix.length];im.userData.noSplit=1;im.userData.cd=(mobile?120:180)*GSET.dist;im.userData.cd0=(mobile?120:180);im.visible=Math.hypot(im.userData.c[0]-st.x,im.userData.c[1]-st.z)<(mobile?170:240);S.add(im);FURNCH.push(im);PCAR.ch.push(im);});
   if(PCAR.cl)PCAR.clear(...PCAR.cl);console.log('ZHIGULI chunks',PCAR.ch.length);},undefined,e=>console.log('zhiguli load fail',e));}
 // remove parked cars around the player spawn (and their colliders)
@@ -1270,6 +1270,10 @@ function at(r,c,s,off){s=Math.max(0,Math.min(c[c.length-1]-.01,s));let i=0;while
 const longR=major.map(r=>({r,c:path(r)})).filter(o=>o.c[o.c.length-1]>120);
 const graphTour=CityTraffic.network(major,window.SOSM?.ow);
 const traffic=CityTraffic.create(graphTour,mobile,signalSpeed,hit);
+traffic.onCrash=({x,z,speed})=>{
+ const volume=Math.min(1,speed/17)*Math.max(0,1-Math.hypot(x-st.x,z-st.z)/63);
+ if(volume>.04)sfx('crash',volume*.75);
+};
 window.__traffic=traffic;
 const patrol=traffic.patrol=Pursuit.create(graphTour,LIGHTS,traffic,hit,CityTraffic.phase);
 const pursuitHud=Pursuit.hud(patrol.state),patrolAudio=Pursuit.siren();
@@ -1736,11 +1740,13 @@ const start=JSON.parse(JSON.stringify(st));
 const SURF=[[1,.75,0,0,0],[.9,.65,.08,.1,.012],[.7,.6,.45,.35,.03],[.65,.4,.7,.6,.035],[.55,.35,1,1,.025]];const SURFN=['asphalt','plitka','gravel','dirt','grass'];window.__SURF=SURF;
 function segD(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz||1;let t=((x-a[0])*dx+(z-a[1])*dz)/L;t=Math.max(0,Math.min(1,t));const px=a[0]+dx*t,pz=a[1]+dz*t;return[Math.hypot(x-px,z-pz),px,pz];}
 function onRoad(x,z){return roads.covers(x,z,.8);}
-const parkedShapes=new WeakSet(PCAR.L.map(car=>car[4]));
+const parkedShapes=new WeakMap(PCAR.L.map(car=>[car[4],car]));
 const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,repairCar);
 function reportImpact(e){
- if(!driveFx.hit(e))return;window.__tour?.impact(e);patrol.crash(e);
- const k=Math.min(1,.17+e.speed/23);
+ const damage={...e,speed:e.damageSpeed??e.speed,closingSpeed:e.speed};
+ if(!driveFx.hit(damage))return;
+ window.__tour?.impact(damage);patrol.crash(e);
+ const k=Math.min(1,.17+damage.speed/23);
  COLX.shk=Math.max(COLX.shk,k);
  sfx('crash',k);
  if(e.kind==='traffic'||e.kind==='parked'||e.kind==='wall')sfx('metal',k*.77);
@@ -2007,7 +2013,7 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pointerdown',()=>{if(!AU||AU.ac.state!=='running')audioInit();},true);
 if(/audtest/.test(Q))setTimeout(()=>{audioInit();setTimeout(()=>console.log('TEST audio',!!AU,AU&&AU.LP.map(l=>!!l.src).join(','),'boost',AU&&AU.boost.toFixed(2)),2500);},300);
 // ---------- arcade-sim driving ----------
-const DYNO=Q.includes('dyno');const MASS=2420;
+const DYNO=Q.includes('dyno');const MASS=Impacts.profile().mass;
 function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(swHeld||swAng||swTick.angle)swTick(dt);
  let thrIn=(K.KeyW||K.ArrowUp)?1:T.gas,brkIn=(K.KeyS||K.ArrowDown)?1:T.brk,stIn=(K.KeyA||K.ArrowLeft?1:0)-((K.KeyD&&!K.ShiftLeft&&!K.ShiftRight)||K.ArrowRight?1:0)-T.steer,hb=(K.Space||T.hb)?1:0;
@@ -2052,7 +2058,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   if(DYNO)continue;
   for(const edge of edges){
    const contact=Impacts.segment(st,edge.a,edge.b);
-   if(contact)Impacts.strike(st,contact,edge.kind,reportImpact);
+   if(contact){contact.bay=edge.bay;Impacts.strike(st,contact,edge.kind,reportImpact);}
   }
   COLX.resolve(h);traffic.resolve(st,reportImpact);
  }
@@ -3272,7 +3278,7 @@ const AMB={q:[],st:'idle',t:0};window.__AMB=AMB;
   V.x+=fx*V.v*dt;V.z+=fz*V.v*dt;return (stopD!==undefined&&rem<stopD&&V.v<.4)||(ri>=route.length-2&&rem<3);};
  const collide=()=>{
   if(DYNO)return;
-  V.sin=Math.sin(V.h);V.cos=Math.cos(V.h);V.massRatio=.73;
+  V.sin=Math.sin(V.h);V.cos=Math.cos(V.h);V.ambulance=true;
   const h=CityTraffic.contact(st.x,st.z,st.h,V,1.05,2.75);
   if(!h)return;
   const c=Math.cos(st.h),s=Math.sin(st.h),u=Math.abs(c*V.cos+s*V.sin),v=Math.abs(c*V.sin-s*V.cos);

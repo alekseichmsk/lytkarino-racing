@@ -12,7 +12,8 @@ const CarDamage=(()=>{
     front:{Body_8:[626,[107,190,270,326]]},back:{Body_8:[626,[0,106]]}
   };
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-  function outcome(x,z,nx,nz,speed){
+  function outcome(x,z,nx,nz,speed,allowed=true){
+    const tear=allowed&&speed>30;
     const front=nz<-.65,rear=nz>.65,side=x>=0?'left':'right';
     const window=front?'front':rear?'back':side+(z<-.32?'Back':'Glass');
     const corner=Math.abs(x)>.54;
@@ -20,13 +21,13 @@ const CarDamage=(()=>{
     const severity=clamp((speed-6)/18,0,1);
     const axle=wheel<2?1.59:-1.38;
     const throughHub=corner&&Math.abs(z-axle)<.72&&Math.abs(nx)>.55;
-    const shear=throughHub&&speed>18||corner&&Math.abs(x)>.69&&Math.abs(nz)>.7&&speed>25;
+    const shear=tear&&(throughHub&&speed>33||corner&&Math.abs(x)>.69&&Math.abs(nz)>.7&&speed>38);
     const lampZone=(front||rear||Math.abs(z)>1.77)&&speed>10;
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
-    return {window,side,wheel,shear,lampMask,hatch:rear&&speed>23&&Math.abs(x)<.79,bend:corner?severity:0,
-      crack:speed>(front?10:7),shatter:!front&&speed>(rear?15:11),
-      mirror:!front&&!rear&&z>-.7&&speed>7||front&&corner&&speed>23,
-      hood:front&&speed>19};
+    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,bend:corner?severity:0,
+      crack:speed>(front?10:7),shatter:tear&&!front,
+      mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
+      hood:tear&&front&&speed>34};
   }
   // Reproject cracks onto the curved stock glazing rather than drawing a
   // screen overlay. The same pane stays in place in both camera views.
@@ -338,7 +339,7 @@ const CarDamage=(()=>{
     function hit(e,x,z,nx,nz){
       if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
       body.updateWorldMatrix(true,true);
-      const d=outcome(x,z,nx,nz,e.speed);
+      const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed);
       const oldSize=removed.size;
       if(d.shear)shedWheel(d.wheel,e);
       const broken=d.lampMask&~(st.brokenLamps||0);
@@ -346,17 +347,17 @@ const CarDamage=(()=>{
         st.brokenLamps=(st.brokenLamps||0)|broken;
         st.dark=(st.brokenLamps&3)===3;
         const side=broken&5?1:-1;
-        chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
+        if(d.tear)chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
         sound('glass',.54);
       }
       if(d.bend)bends[d.wheel]=Math.min(1,bends[d.wheel]+d.bend);
-      if(e.speed>18&&model.root.getObjectByName('Body_4')){
+      if(d.tear&&model.root.getObjectByName('Body_4')){
         divide();
         const side=x>0?'L':'R';
         if(Math.abs(nz)>.65)detach(nz<0?'nose':'tail',e);
         if(d.hatch)detach('hatch',e);
         if(Math.abs(x)>.58&&z>.86)detach('wing'+side,e);
-        if(Math.abs(nx)>.68&&z>-.45&&z<.9&&e.speed>21)detach('door'+side,e);
+        if(Math.abs(nx)>.68&&z>-.45&&z<.9&&e.speed>36)detach('door'+side,e);
       }
       if(d.hood)detach('hood',e);
       if(d.mirror)detach(d.side,e);

@@ -26,13 +26,13 @@ test('removable triangles match the shipped compressed X5 and do not intersect o
 test('damage respects direction, contact location and normal speed',()=>{
   const small=damage.outcome(0,2.45,0,-1,4);
   assert.ok(!small.crack&&!small.hood&&!small.mirror&&!small.bend);
-  const front=damage.outcome(.8,2.45,0,-1,26);
+  const front=damage.outcome(.8,2.45,0,-1,42);
   assert.ok(front.hood&&front.mirror&&front.crack&&!front.shatter&&front.bend===1);
   assert.equal(front.wheel,0);assert.equal(front.window,'front');
-  const side=damage.outcome(-.97,.3,1,0,15);
+  const side=damage.outcome(-.97,.3,1,0,34);
   assert.equal(side.wheel,1);assert.equal(side.window,'rightGlass');
   assert.ok(side.shatter&&side.mirror&&!side.hood);
-  const rear=damage.outcome(-.78,-2.45,0,1,18);
+  const rear=damage.outcome(-.78,-2.45,0,1,33);
   assert.ok(!rear.hood&&!rear.mirror&&rear.shatter);
   assert.equal(rear.wheel,3);assert.equal(rear.window,'back');
 });
@@ -51,7 +51,7 @@ test('a mirror and side pane separate in both views and can be restored repeated
   const d=damage.create(T,scene,{root,cab,ready:true},body,st,shell,()=>mirrors,()=>{});
   const source=root.getObjectByName('Body_8').geometry;
   for(let repeat=0;repeat<3;repeat++){
-    d.hit({speed:17,nx:-1,nz:0},.97,.4,-1,0);
+    d.hit({speed:34,nx:-1,nz:0},.97,.4,-1,0);
     assert.ok(d.bends[0]>0&&st.pull>0&&st.bendDrag>0&&!mirrors[1].mesh.visible);
     for(const view of [root,cab]){
       const g=view.getObjectByName('Body_8').geometry;
@@ -60,7 +60,7 @@ test('a mirror and side pane separate in both views and can be restored repeated
     assert.equal(d.flying.length,1);
     const start=d.flying[0].group.position.clone();d.tick(.05);
     assert.ok(start.distanceTo(d.flying[0].group.position)>.05);
-    d.hit({speed:17,nx:-1,nz:0},.97,.4,-1,0);
+    d.hit({speed:34,nx:-1,nz:0},.97,.4,-1,0);
     assert.equal(d.flying.length,1);
     if(repeat===1)for(let i=0;i<600;i++)d.tick(1/60);
     d.repair();shell.repair();

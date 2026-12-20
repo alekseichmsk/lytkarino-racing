@@ -18,6 +18,31 @@ const CityFleet=(()=>{
     const seed=(Math.imul(Math.round(c[0]*10),73856093)^Math.imul(Math.round(c[1]*10),19349663))>>>0;
     return {seed,kind:flow[seed%flow.length]};
   }
+  const intact=[0,0,0,0];
+  // One extra instance attribute, no per-car mesh or material copies.
+  const deform=`
+    if(dot(crush.zw,crush.zw)>0.){
+      float radius=length(position.xz-crush.xy);
+      float panel=(1.-smoothstep(.16,1.48,radius))*smoothstep(.09,.46,position.y);
+      float buckle=panel*length(crush.zw);
+      transformed.xz+=crush.zw*panel*(.92+.08*sin(position.y*23.));
+      transformed.y+=buckle*(.12*sin(position.y*16.+radius*5.)-.13*position.y);
+    }
+  `;
+  function shell(T,g,count){
+    const copy=new T.BufferGeometry();
+    for(const [name,a] of Object.entries(g.attributes))copy.setAttribute(name,a);
+    copy.setIndex(g.index);
+    copy.setAttribute('crush',new T.InstancedBufferAttribute(new Float32Array(count*4),4).setUsage(T.DynamicDrawUsage));
+    return copy;
+  }
+  function panelMaterial(mat){
+    RacingGraphics.patch(mat,'trafficDent',sh=>{
+      sh.vertexShader='attribute vec4 crush;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n'+deform);
+    });
+    return mat;
+  }
   function unpack(T,scene){
     const geometry=[];
     scene.updateMatrixWorld(true);
@@ -83,6 +108,7 @@ const CityFleet=(()=>{
         attribute vec2 fleetPart;
         attribute vec4 signalState;
         attribute vec2 snowState;
+        attribute vec4 crush;
         uniform vec4 axles;
         uniform vec3 label;
         varying vec3 plateUV;
@@ -111,7 +137,7 @@ const CityFleet=(()=>{
         }
         if(role==6.)vColor*=.64+.32*sin(205.*position.y);
         emission=vec3(0.);
-        bool blink=signalState.z*position.x>.001;
+        bool blink=abs(signalState.z)>1.5||signalState.z*position.x>.001;
         if(signalState.y>=0.){
           float beams=step(.8,signalState.y);
           if(role==5.)emission=vec3(.88,.93,1.)*beams;
@@ -124,6 +150,7 @@ const CityFleet=(()=>{
       `).replace('#include <beginnormal_vertex>','vec3 objectNormal=spinN;')
         .replace('#include <begin_vertex>',`
           vec3 transformed=local;
+          if(fleetPart.y<.5){${deform}}
           if(role<2.5||role==7.||role==8.){
             float snow=smoothstep(.24,.91,spinN.y)*smoothstep(.36,.79,position.y)*snowState.x;
             float frost=role==1.?snowState.y*.45:0.;
@@ -172,6 +199,7 @@ const CityFleet=(()=>{
     const numbers=numberPlates(T);
     const meshes=geometry.map((g,i)=>{
       const a=new T.InstancedBufferAttribute(new Float32Array(4*counts[i]),4);
+      g.setAttribute('crush',new T.InstancedBufferAttribute(new Float32Array(4*counts[i]),4).setUsage(T.DynamicDrawUsage));
       g.setAttribute('signalState',a.setUsage(T.DynamicDrawUsage));
       g.setAttribute('snowState',new T.InstancedBufferAttribute(new Float32Array(2*counts[i]),2).setUsage(T.DynamicDrawUsage));
       const o=pool(g,material(T,g.userData,i===6?word:null,numbers,wet),counts[i]);
@@ -180,10 +208,11 @@ const CityFleet=(()=>{
       return o;
     });
     const mat=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),2.65),color=new T.Color();
-    function draw(i,seed,m,travel,night,turn,stop,snow=0,ice=0){
+    function draw(i,seed,m,travel,night,turn,stop,snow=0,ice=0,dent=intact){
       const obj=meshes[i],slot=obj.count++;
       const paint=i===5?0xf9aa1d:i===6?0xe1e6e9:i===7?0xd4d7da:i===8?0xf9bd29:paints[seed%paints.length];
       obj.setMatrixAt(slot,m);obj.setColorAt(slot,color.setHex(paint));
+      obj.geometry.attributes.crush.setXYZW(slot,...dent);
       obj.geometry.attributes.snowState.setXY(slot,snow,ice);
       obj.geometry.attributes.signalState.setXYZW(slot,travel,night+(night<0?-1:1)*(seed%8)/16,turn,stop);
     }
@@ -199,7 +228,7 @@ const CityFleet=(()=>{
           sphere.center.set(c[0],.72,c[1]);
           if(!frustum.intersectsSphere(sphere))continue;
           mat.makeRotationY(c[2]).setPosition(c[0],.02,c[1]);
-          draw(kind,seed,mat,0,-1,0,0,snow,snow*.62);
+          draw(kind,seed,mat,0,-1,0,0,snow,snow*.62,c.dent);
           mat.setPosition(c[0],.033,c[1]);
           shadow.setMatrixAt(shadow.count++,mat);count++;
         }
@@ -208,12 +237,12 @@ const CityFleet=(()=>{
     }
     function upload(){
       for(const o of meshes)if(o.count){
-        for(const a of [o.instanceColor,o.geometry.attributes.signalState,o.geometry.attributes.snowState]){
+        for(const a of [o.instanceColor,o.geometry.attributes.crush,o.geometry.attributes.signalState,o.geometry.attributes.snowState]){
           a.updateRange.count=o.count*a.itemSize;a.needsUpdate=true;
         }
       }
     }
     return {meshes,draw,park,upload};
   }
-  return {types,unpack,create,parked,model};
+  return {types,unpack,create,parked,model,shell,panelMaterial,intact};
 })();

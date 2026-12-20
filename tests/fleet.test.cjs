@@ -66,3 +66,16 @@ test('traffic and parking share batches, respect cleared spaces, camera and repl
  eye.rotation.y=Math.PI;tick();assert.equal(sim.stats.visible,0);
  assert.ok(scene.children.every(m=>!m.visible));
 });
+
+test('a dent stays with its car when replay or culling reuses a draw slot',async()=>{
+ const geometry=await models(),pool=(g,m,n)=>new T.InstancedMesh(g,m,n);
+ const fleet=F.create(T,geometry,[],pool,null,true,{value:new T.Vector4()});
+ const mesh=fleet.meshes[0],m=new T.Matrix4(),crush=mesh.geometry.attributes.crush;
+ mesh.count=0;
+ fleet.draw(0,1,m,0,0,2,1,0,0,[.5,2,0,-.25]);
+ assert.deepEqual([...crush.array.slice(0,4)],[.5,2,0,-.25]);
+ assert.equal(mesh.geometry.attributes.signalState.getZ(0),2);
+ mesh.count=0;
+ fleet.draw(0,2,m,0,0,0,0);
+ assert.deepEqual([...crush.array.slice(0,4)],[0,0,0,0]);
+});

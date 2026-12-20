@@ -65,10 +65,11 @@ const CityTraffic=(()=>{
 
   // Separating axes for the two actual vehicle rectangles. Adjacent lanes
   // are closer than the old 3.4 m circle, particularly on six-metre roads.
-  function contact(x,z,h,a,width=.9,length=2.1){
+  function contact(x,z,h,a,width=.9,length=2.1,first){
     if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
     const dx=x-a.x,dz=z-a.z;
-    if(dx*dx+dz*dz>(length>2.1?(length>2.5?43:33):26))return null;
+    const w=first?.bus?1.09:.97,l=first?.bus?nose(first):2.44;
+    if(dx*dx+dz*dz>(length+l+.6)**2)return null;
     const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
     const cos=Math.abs(c*C+s*S),sin=Math.abs(c*S-s*C);
     let depth=Infinity,nx=0,nz=0;
@@ -78,8 +79,8 @@ const CityTraffic=(()=>{
       if(k<depth){depth=k;const sign=d<0?-1:1;nx=ax*sign;nz=az*sign;}
       return true;
     }
-    if(!axis(c,-s,.97+width*cos+length*sin)||!axis(s,c,2.44+length*cos+width*sin)||
-       !axis(C,-S,width+.97*cos+2.44*sin)||!axis(S,C,length+2.44*cos+.97*sin))return null;
+    if(!axis(c,-s,w+width*cos+length*sin)||!axis(s,c,l+length*cos+width*sin)||
+       !axis(C,-S,width+w*cos+l*sin)||!axis(S,C,length+l*cos+w*sin))return null;
     return {nx,nz,depth};
   }
 
@@ -120,7 +121,7 @@ const CityTraffic=(()=>{
     return Math.min(Math.sqrt(6.6*left),left*1.75);
   }
   function create(graph,mobile,signalSpeed=()=>Infinity,occupied=()=>false){
-    const cars=[],sim={},stats={active:0,limit:0,visible:0};
+    const cars=[],sim={},stats={active:0,limit:0,visible:0,incidents:0,queued:0};
     let roadSpeed=1;
     let seed=7501,serial=0,refresh=0,decision=0,lastX=Infinity,lastZ=Infinity;
     const rng=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -151,6 +152,9 @@ const CityTraffic=(()=>{
           target:cruise,braking:false,wait:0};
         pose(a);
         if(a.id%8===3){a.bus=a.id%16===3?1:2;a.cruise*=.83;a.stopAt=tick.now+9;}
+        if(sim.pursuit&&!a.bus&&!a.e.closed&&!cars.some(b=>b.badge)){
+          a.badge=true;a.cruise=12;
+        }
         const permitted=signalSpeed(a.x,a.z,a.h,tick.now,a);
         a.target=a.v=Math.min(permitted,a.v);
         cars.push(a);
@@ -159,6 +163,11 @@ const CityTraffic=(()=>{
     function plan(a,st,t){
       const {x,z,sin,cos,e,next}=a;
       const remaining=e.len-a.s;
+      a.queued=false;
+      if(t<a.hazardUntil){
+        a.target=0;a.indicator=2;a.passUntil=0;
+        return;
+      }
       let target=a.police?(32+sim.patrol.state.heat*3)*Math.max(.69,roadSpeed):a.cruise*roadSpeed;
       if(!next)target=Math.min(target,Math.sqrt(Math.max(0,7*(remaining-3))));
       else if(remaining<15&&e.ux*next.ux+e.uz*next.uz<.84)target=Math.min(target,5+remaining*.32);
@@ -173,14 +182,18 @@ const CityTraffic=(()=>{
           if(Math.abs(dx*cos-dz*sin)<7&&dist>=-3&&dist<64)
             target=Math.min(target,Math.sqrt(Math.max(0,14*(dist-7.5))));
         }
-        if(dist<=0||dist>(a.police?58:27))return;
+        const wreck=!player&&t<b.hazardUntil;
+        if(dist<=0||dist>(a.police?58:wreck?42:27))return;
         const side=Math.abs(dx*cos-dz*sin);
         const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
         const dot=sin*bs+cos*bc;
-        if(side<2){
+        if(wreck&&side<5)target=Math.min(target,5.5+dist*.21);
+        if(side<(b.bus||a.bus?2.24:2)){
           const speed=Math.max(0,b.v*dot);
           const gap=dist-nose(a)-(player?2.45:nose(b));
-          const safe=(gap-1.6-(1-roadSpeed)*a.v*.42)*.82;
+          const margin=(a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
+          const safe=(gap-margin-(1-roadSpeed)*a.v*.42)*.82;
+          if(!player&&b.v<1&&gap<8)a.queued=true;
           if(a.police&&player){
             target=Math.min(target,Math.max(0,speed+(gap-2.8)*.9));
             return;
@@ -201,7 +214,7 @@ const CityTraffic=(()=>{
       }
       // A passing lane is available only on wide, straight approaches.
       if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
-         cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&b.v>2)){
+         cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&(b.v>2||t<b.hazardUntil))){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
       }
@@ -224,16 +237,31 @@ const CityTraffic=(()=>{
     // an existing overlap caused by a player collision.
     function blocked(a,st,x,z,h){
       const carAngle=a.h,dx=a.x-st.x,dz=a.z-st.z;
-      if(dx*dx+dz*dz<43&&contact(st.x,st.z,st.h,a)&&
-         dx*dx+dz*dz<(x-st.x)**2+(z-st.z)**2)return true;
+      if(dx*dx+dz*dz<43&&dx*dx+dz*dz<(x-st.x)**2+(z-st.z)**2){
+        const hit=contact(st.x,st.z,st.h,a);
+        if(hit)return {hit};
+      }
       for(const b of cars){
         if(b===a)continue;
         const d=(a.x-b.x)**2+(a.z-b.z)**2;
         if(d>58)continue;
-        const hit=contact(a.x,a.z,carAngle,b);
-        if(hit&&hit.depth>(contact(x,z,h,b)?.depth||0))return true;
+        const hit=contact(a.x,a.z,carAngle,b,.9,2.1,a);
+        if(hit&&hit.depth>(contact(x,z,h,b,.9,2.1,a)?.depth||0))return {hit,b};
       }
       return false;
+    }
+    function stopAfterCrash(a,severity){
+      a.target=0;a.braking=true;
+      if(severity<2.5)return;
+      a.indicator=2;
+      a.hazardUntil=Math.max(a.hazardUntil||0,(tick.now||0)+clamp(1+severity*.42,2.4,9));
+    }
+    function contactPoint(a,b,hit,firstAI=false){
+      const c=Math.cos(a.h),s=Math.sin(a.h);
+      const u=Math.abs(c*b.cos+s*b.sin),v=Math.abs(c*b.sin-s*b.cos);
+      const w=b.bus?1.09:.9,l=nose(b);
+      Object.assign(hit,Impacts.offset(a,hit.nx,hit.nz,b.x-a.x,b.z-a.z,w*u+l*v,w*v+l*u,
+        firstAI?(a.bus?1.09:.9):.97,firstAI?nose(a):2.45));
     }
     function tick(st,dt,t,level,far,density=1,speed=1,notify){
       roadSpeed=speed;tick.now=t;
@@ -242,7 +270,7 @@ const CityTraffic=(()=>{
       const fresh=Math.hypot(st.x-lastX,st.z-lastZ)>80||!stats.limit;
       lastX=st.x;lastZ=st.z;stats.limit=limit;
       if(fresh||!limit){cars.length=0;refresh=decision=0;}
-      if(!limit){sim.patrol?.tick(st,dt,t,false);stats.active=stats.visible=0;return;}
+      if(!limit){sim.patrol?.tick(st,dt,t,false);stats.active=stats.visible=stats.queued=0;return;}
       sim.patrol?.tick(st,dt,t,!!sim.pursuit);
       const capacity=sim.patrol?.state.heat?Math.min(32,limit+cars.reduce((n,a)=>n+(a.police?1:0),0)):limit;
       // When the user lowers the density, retire the most distant cars
@@ -269,50 +297,73 @@ const CityTraffic=(()=>{
       }
       if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
       for(const a of cars){
+        if(t<a.hazardUntil)a.target=0;
         if(a.kick){
           a.kick.t+=dt;
           if(a.kick.t<.62)a.target=0;
           if(a.kick.t>1.8)a.kick=null;
         }
         a.braking=a.target<a.v-.45||a.v<.35;
-        a.v+=a.police?clamp(a.target-a.v,-9*dt,5.9*dt):clamp(a.target-a.v,-7.2*dt,2.7*dt);
+        // A lighter vehicle can be pushed backwards. Brake that motion
+        // before re-engaging drive, without teleporting to the previous road.
+        if(a.v<0)a.v=Math.min(0,a.v+8*dt);
+        else a.v+=a.police?clamp(a.target-a.v,-9*dt,5.9*dt):clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
         const lane=a.lane||0;
         a.lane=lane+(t<a.changeAt||a.v<.25?0:clamp((a.wantLane||0)-lane,-dt*1.65,dt*1.65));
         a.s+=a.v*dt;
+        if(a.s<0){a.s=0;a.v=0;}
         while(a.s>=a.e.len&&a.next){
           a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):choose(a.e);
         }
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
         pose(a);
-        if((a.v||a.lane!==lane)&&blocked(a,st,x,z,h)){
-          // AI approaching a player between two planning updates. A real
-          // overlap must transfer momentum even when the player is still.
-          const hit=notify&&contact(st.x,st.z,st.h,a);
-          if(hit)collide(st,a,hit,notify);
+        const obstacle=(a.v||a.lane!==lane||a.kick)&&blocked(a,st,x,z,h);
+        if(obstacle){
+          const {b,hit}=obstacle;
+          // Accept the collision impulse but never commit an overlapping
+          // route position. Light contacts just stop the approaching driver.
+          let impact;
+          if(b&&typeof Impacts!=='undefined'){
+            contactPoint(a,b,hit,true);
+            impact=Impacts.pair(a,b,hit);
+            if(impact){
+              stopAfterCrash(a,impact.damageSpeed);
+              stopAfterCrash(b,impact.otherDamage);
+              if(impact.speed>4){
+                stats.incidents++;
+                sim.onCrash?.(impact);
+              }
+            }
+          }else if(!b&&notify)impact=collide(st,a,hit,notify);
           a.lane=lane;a.s=s;a.e=e;a.prev=prev;a.next=next;
-          a.target=a.v=0;a.braking=true;
+          if(!impact)a.v=0;
+          a.target=0;a.braking=true;
           pose(a);
         }
         a.travel=(a.travel||0)+a.v*dt;
-        a.wait=a.v<.2?a.wait+dt:0;
+        a.wait=Math.abs(a.v)<.2?a.wait+dt:0;
       }
       stats.active=cars.length;
+      stats.queued=cars.reduce((n,a)=>n+(a.queued&&a.v<1?1:0),0);
     }
     function collide(st,a,hit,notify){
-      const {nx,nz}=hit,dx=a.x-st.x,dz=a.z-st.z,c=Math.cos(st.h),s=Math.sin(st.h);
-      const u=Math.abs(c*a.cos+s*a.sin),v=Math.abs(c*a.sin-s*a.cos);
-      Object.assign(hit,Impacts.offset(st,nx,nz,dx,dz,.9*u+2.1*v,.9*v+2.1*u));
-      const kick=Impacts.strike(st,hit,'traffic',notify,a);
+      const {nx,nz}=hit,dx=a.x-st.x,dz=a.z-st.z;
+      contactPoint(st,a,hit);
+      const kick=Impacts.strike(st,hit,'traffic',event=>{
+        stopAfterCrash(a,event.otherDamage);
+        notify?.(event);
+      },a);
       if(!kick)return;
       const along=-(a.sin*nx+a.cos*nz)*kick;
-      const speed=clamp(a.v+along,0,24),change=speed-a.v;
+      const speed=clamp(a.v+along,-32,42),change=speed-a.v;
       a.v=speed;a.target=0;a.braking=true;
       if(kick>1.2){
         const torque=(hit.cx-dx)*nz-(hit.cz-dz)*nx;
-        a.kick={t:0,x:clamp(-nx*kick-change*a.sin,-13,13),
-          z:clamp(-nz*kick-change*a.cos,-13,13),yaw:clamp(torque*kick*.38,-4.5,4.5)};
+        a.kick={t:0,x:clamp(-nx*kick-change*a.sin,-8,8),
+          z:clamp(-nz*kick-change*a.cos,-8,8),yaw:clamp(torque*kick*.3,-3,3)};
       }
+      return kick;
     }
     function resolve(st,notify){
       for(const a of cars){
@@ -361,11 +412,9 @@ const CityTraffic=(()=>{
     transitG.setAttribute('color',new T.Float32BufferAttribute(colors,3));transitG.computeVertexNormals();
     function legacy(g,m){
       if(!kit?.snow)return pool(g,m,32);
-      const shell=new T.BufferGeometry();
-      for(const [name,a] of Object.entries(g.attributes))shell.setAttribute(name,a);
-      shell.setIndex(g.index);
+      const shell=CityFleet.shell(T,g,32);
       shell.setAttribute('snowLoad',new T.InstancedBufferAttribute(new Float32Array(32),1).setUsage(T.DynamicDrawUsage));
-      return pool(shell,Snowpack.parkMaterial(m,null,kit.wet),32);
+      return pool(shell,CityFleet.panelMaterial(Snowpack.parkMaterial(m,null,kit.wet)),32);
     }
     const buses=legacy(transitG,new T.MeshLambertMaterial({vertexColors:true}));
     const bodies=variants.map(v=>legacy(v[1],kit?.snow?v[2].clone():v[2]));
@@ -448,9 +497,10 @@ const CityTraffic=(()=>{
         const side=(Math.floor(flash)&1)?1:-1;
         if(kind>=0){
           const stop=a.braking?1:0;
-          fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop,a.snowCover,a.ice);
+          fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop,a.snowCover,a.ice,a.dent);
         }else{
           if(a.bus===2)m.scale(scale.set(.89,.89,.8));
+          body.geometry.attributes.crush?.setXYZW(body.count,...(a.dent||CityFleet.intact));
           body.geometry.attributes.snowLoad?.setX(body.count,a.snowCover||0);
           body.setMatrixAt(body.count++,m);
           if(a.badge)bars.setMatrixAt(bars.count++,m);
@@ -497,7 +547,7 @@ const CityTraffic=(()=>{
           col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));
           for(const x of [-.61,.61]){
             m.setPosition(a.x+x*a.cos+z*a.sin,front?.67:.7,a.z-x*a.sin+z*a.cos);
-            const blink=a.indicator===Math.sign(x)&&tickLight;
+            const blink=(a.indicator===2||a.indicator===Math.sign(x))&&tickLight;
             if(blink)col.setHex(0xff930c);
             bulbs.setColorAt(bulbs.count,col);
             if(blink)col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));bulbs.setMatrixAt(bulbs.count++,m);
@@ -507,7 +557,10 @@ const CityTraffic=(()=>{
       for(const o of all){
         o.visible=!!o.count;
         if(!o.count)continue;
-        if(o.geometry.attributes.snowLoad)o.geometry.attributes.snowLoad.needsUpdate=true;
+        if(o.geometry.attributes.snowLoad){
+          o.geometry.attributes.crush.needsUpdate=true;
+          o.geometry.attributes.snowLoad.needsUpdate=true;
+        }
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
       fleet?.upload();

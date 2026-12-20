@@ -180,7 +180,8 @@ const DriveEffects=(()=>{
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
         change();
-        shell.dent(model.root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
+        for(const root of [model.root,model.cab])
+          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
         damage.hit(e,x,z,nx,nz);
         dirty=true;button.hidden=false;
         if(e.kind!=='tree')flash.burst(st.x+e.cx,st.z+e.cz,e.nx,e.nz,strength);

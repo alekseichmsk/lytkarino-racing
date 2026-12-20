@@ -56,11 +56,15 @@ const Pursuit=(()=>{
       state.notice=reason;state.remaining=2.3;cool=3.5;dispatch=0;
     }
     function crash(e){
-      if(active&&e.kind==='traffic'&&e.speed>7)impact=Math.max(e.speed,impact);
+      if(active&&e.initiated!==false&&e.kind==='traffic'&&e.speed>7)impact=Math.max(e.speed,impact);
     }
     function spawn(st,second){
       const gx=Math.floor(st.x/96),gz=Math.floor(st.z/96);
       const sn=Math.sin(st.h),cs=Math.cos(st.h);
+      // Activate a nearby unit already approaching from behind, if possible.
+      const unit=cars.find(a=>a.badge&&!a.police&&a.indicator!==2&&dist(a,st)<93&&
+        (st.x-a.x)*sn+(st.z-a.z)*cs>0&&(st.x-a.x)*a.sin+(st.z-a.z)*a.cos>0);
+      if(unit){unit.police=true;unit.next=route(unit.e,st);return;}
       let best=Infinity,slot;
       for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
         const cells=graph.slots.get((gx+i)*65536+gz+j);

@@ -14,9 +14,9 @@ test('wheel loss requires a direct hit on the hub or a hard corner impact',()=>{
   assert.equal(damage.outcome(.9,1.56,-1,0,17).shear,false);
   assert.equal(damage.outcome(.9,.2,-1,0,26).shear,false);
   assert.equal(damage.outcome(0,2.4,0,-1,31).shear,false);
-  assert.equal(damage.outcome(.9,1.56,-1,0,20).shear,true);
+  assert.equal(damage.outcome(.9,1.56,-1,0,35).shear,true);
   for(const [x,z,nz,i] of [[.9,2.3,-1,0],[-.9,2.3,-1,1],[.9,-2.3,1,2],[-.9,-2.3,1,3]]){
-    const o=damage.outcome(x,z,0,nz,27);
+    const o=damage.outcome(x,z,0,nz,41);
     assert.ok(o.shear);assert.equal(o.wheel,i);assert.equal(o.lampMask,1<<i);
   }
   assert.equal(damage.outcome(0,2.4,0,-1,17).lampMask,3);
@@ -32,7 +32,7 @@ test('a detached wheel departs outwards, bounces and settles, repair preserves s
   const st={x:0,z:0,h:0,vx:0,vz:21};
   const d=damage.create(T,scene,{root,wheels:[{sp,g}],ready:true},body,st,fx.panels(T),()=>[],()=>{});
   for(let n=0;n<2;n++){
-    for(let i=0;i<2;i++)d.hit({nx:-.4,nz:-.91,speed:28},.89,2.24,-.4,-.91);
+    for(let i=0;i<2;i++)d.hit({nx:-.4,nz:-.91,speed:42},.89,2.24,-.4,-.91);
     assert.equal(st.missing,1);assert.equal(st.brokenLamps,1);assert.equal(st.dark,false);
     assert.ok(!sp.visible);
     const loose=d.flying.filter(f=>f.wheel);
@@ -138,10 +138,10 @@ test('rear hatch and front bumper carry only their own plate and preserve the cu
   const geo=new T.PlaneGeometry(.5,.12,1,2),material=new T.MeshBasicMaterial({map});
   const plate=labelled('X5Registration',geo,material),shell=fx.panels(T);
   const d=damage.create(T,scene,{root,ready:true},body,st,shell,()=>[],()=>{});
-  d.hit({speed:26,nx:0,nz:1,cx:.15},.15,-2.4,0,1);
+  d.hit({speed:39,nx:0,nz:1,cx:.15},.15,-2.4,0,1);
   assert.ok(d.removed.has('hatch'));assert.equal(plate.geometry.drawRange.count,6);
   assert.deepEqual([...plate.geometry.index.array.slice(0,6)],[...geo.index.array.slice(0,6)]);
-  d.hit({speed:22,nx:0,nz:-1,cx:0},0,2.4,0,-1);
+  d.hit({speed:36,nx:0,nz:-1,cx:0},0,2.4,0,-1);
   assert.ok(d.removed.has('nose'));assert.equal(plate.geometry.drawRange.count,0);
   for(const name of ['Detached_nose','Detached_hatch']){
     const label=scene.getObjectByName(name).children.find(m=>m.userData.sharedPlate);

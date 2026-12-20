@@ -97,7 +97,7 @@ const Touring=(()=>{
    if(front>.56&&e.speed>13){
     if(Math.abs(x)<.31)s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
    }
-   if(Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){
+   if(e.tearAllowed!==false&&Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){
     const lateral=Math.abs(side)*e.speed;
     const spin=Math.min(9.1,4.55+(lateral-15)*.21);
     launch(-Math.sign(side)*spin,Math.min(4.05,2.38+.09*(lateral-15)));
@@ -403,7 +403,7 @@ const Touring=(()=>{
    if(e.speed<3.5)return;
    mech.crash(e);if(!trial.active)film.impact(clock,e);
    if(mode===1||mode===2){combo=score=0;say('Столкновение · счёт сброшен')}
-   if(s.roll||Math.abs(e.nx*Math.cos(s.h)-e.nz*Math.sin(s.h))>.69&&e.speed>17.5)setChase(true);
+   if(s.roll||e.tearAllowed!==false&&Math.abs(e.nx*Math.cos(s.h)-e.nz*Math.sin(s.h))>.69&&e.speed>17.5)setChase(true);
   }
   // Wheel hubs remain grounded while the sprung mass moves above them.
   function mount(){
