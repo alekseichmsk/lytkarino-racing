@@ -302,10 +302,10 @@ const MotorAudio=(()=>{
       set(washWater.g,(wx.bayWater||0)*(inside?.14:.31),.1);
       set(rollers.g,(wx.brush||0)*(.25+.065*Math.sin(clock*16)),.1);
       const movement=clamp(Math.abs((wx.a||0)-(wx.from||0))/Math.max(.001,dt*5.2));
-      const dryGlass=wx.w===3?.65:clamp(1-rainLevel);
+      const dryGlass=clamp((wx.w===3?.65:1-Math.max(rainLevel,wx.wiperMoisture||0))+.35*(wx.bladeWear||0));
       set(blade.g,movement*(.15+.09*dryGlass),.021);
       set(blade.f,340+movement*560+dryGlass*390+(wx.from>wx.a?110:0),.035);
-      set(bladeMotor.g,wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement,.026);
+      set(bladeMotor.g,wx.cutout?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement,.026);
       set(bladeMotor.f,105+movement*98,.035);
       if(wx.peak||wx.from>0&&!wx.a||wx.a>0&&!wx.from){
         burst(wx.peak?290:175,1.6,.114,.51,wipers,t);

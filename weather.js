@@ -73,7 +73,7 @@ const CityWeather=(()=>{
   function depthScale(level){
     return level<=1?.57*level:.57+.43*(level-1);
   }
-  function contact(st,w,surface,sin,cos,rainLevel,pool){
+  function contact(st,w,surface,sin,cos,rainLevel,pool,glaze){
     const level=w>=3?0:rainLevel??w;
     const base=w>=3?grip(w,surface,st.road,st.x,st.z):
       surface[0]+(surface[1]-surface[0])*(level<=1?.75*level:.75+.25*(level-1));
@@ -81,8 +81,9 @@ const CityWeather=(()=>{
     st.slippery=0;
     const water=st.wheelWater??=new Float32Array(4);
     const lift=st.hydro??=new Float32Array(4);
-    water.fill(0);lift.fill(0);
-    if((!level&&w<3)||!st.road){
+    const frost=st.wheelIce??=new Float32Array(4);
+    water.fill(0);lift.fill(0);frost.fill(0);
+    if((!level&&w<3&&!glaze)||!st.road){
       st.grip=st.gripFront=st.gripRear=base;
       if(w===3)st.snowDrag=940;
       return;
@@ -94,9 +95,13 @@ const CityWeather=(()=>{
     let hydraulic=0,index=0;
     function tyre(d,side){
       const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
-      if(!rainScale)return grip(w,surface,true,x,z);
-      const depth=Math.max(puddle(x,z)*rainScale,pool?pool(x,z):0);
-      const i=index++,t=st.competition?null:st.casings?.[i];
+      const i=index++;
+      const ice=frost[i]=glaze?glaze(x,z):0;
+      const road=rainScale?base:grip(w,surface,true,x,z);
+      const traction=road+(Math.min(.145,road)-road)*ice;
+      if(!rainScale&&w>=3)return traction;
+      const depth=Math.max(rainScale?puddle(x,z)*rainScale:0,pool?pool(x,z):0);
+      const t=st.competition?null:st.casings?.[i];
       const drainage=t?Math.max(.5,Math.min(1.35,Math.sqrt(Math.max(.2,t.pressure/2.4))*
         (.68+.32*t.tread)*Math.pow(Math.max(.2,t.load),.12)/Math.sqrt(t.width))):1;
       const hydro=smooth((kmh/drainage-32)/75);
@@ -104,7 +109,7 @@ const CityWeather=(()=>{
       hydraulic+=.25*lift[i];
       st.water+=.25*depth;
       st.waterPull+=.25*lift[i]*Math.sign(side);
-      return base*(1-depth*(.06+.64*hydro));
+      return traction*(1-depth*(.06+.64*hydro));
     }
     const fl=tyre(1.45,.838),fr=tyre(1.45,-.838),rl=tyre(-1.525,.851),rr=tyre(-1.525,-.851);
     st.splitF=fl-fr;st.splitR=rl-rr;
@@ -113,6 +118,7 @@ const CityWeather=(()=>{
     st.waterDrag=hydraulic*990;
     st.waterPull*=780;
     st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+hydraulic*1.25);
+    st.slippery=Math.max(st.slippery,.23*(frost[0]+frost[1]+frost[2]+frost[3]));
     if(w===3)st.snowDrag=290+950*(.475-st.grip);
   }
   function winter(T,scene,mobile,road,U){

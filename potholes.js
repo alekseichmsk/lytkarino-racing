@@ -48,7 +48,7 @@ const Potholes=(()=>{
   function create(T,scene,road,asphalt,U){
     const holes=layout(road);
     const data=new Uint8Array(size*size*4),map=new T.DataTexture(data,size,size);
-    const origin=new T.Vector2(),fill=new T.Vector2();
+    const origin=new T.Vector2(),fill=new T.Vector3(); // liquid, packed snow (m), solid fraction
     const uniforms={pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
     Object.assign(U,uniforms);
     RacingGraphics.patch(asphalt,'potholes',sh=>{
@@ -88,29 +88,31 @@ const Potholes=(()=>{
       fog:true,side:T.DoubleSide,
       vertexShader:`
         attribute vec3 basin;
-        uniform vec2 pitFill;
+        uniform vec3 pitFill;
         varying vec3 world;
-        varying vec3 info;
+        varying vec3 info; varying float glaze;
         #include <fog_pars_vertex>
         void main(){
-          float water=max(0.,basin.y-basin.z*(1.-pitFill.x));
+          float water=max(0.,basin.y-basin.z*(1.-pitFill.x-pitFill.z));
+          float frozen=max(0.,basin.y-basin.z*(1.-pitFill.z));
           float packed=min(basin.y,pitFill.y);
           world=position;
           world.y+=max(water,packed);
-          info=vec3(basin.x,water,packed);
+          info=vec3(basin.x,water-frozen,packed);
+          glaze=frozen;
           vec4 mvPosition=viewMatrix*vec4(world,1.);
           gl_Position=projectionMatrix*mvPosition;
           #include <fog_vertex>
         }`,
       fragmentShader:`
         varying vec3 world;
-        varying vec3 info;
+        varying vec3 info; varying float glaze;
         uniform float cityFill,streetLamps,beamStrength,streetSun,rainClock,winter,waterMix;
         uniform vec3 citySky;
         uniform vec4 beamPose;
         uniform sampler2D streetMap,gravel,waterImage;
         uniform mat4 waterVP;
-        uniform vec2 streetOrigin,pitFill;
+        uniform vec2 streetOrigin; uniform vec3 pitFill;
         #include <fog_pars_fragment>
         void main(){
           vec3 n=normalize(cross(dFdx(world),dFdy(world)));
@@ -133,6 +135,8 @@ const Potholes=(()=>{
             vec3 frost=vec3(.056,.085,.13)+cityFill*vec3(.72,.79,.87);
             col=mix(col,frost,winter>1.5?.6:.71+.29*smoothstep(.0,.015,info.z));
           }
+          float iceMask=smoothstep(.0004,.006,glaze)*(1.-smoothstep(.001,.01,max(info.y,info.z-glaze)));
+          col=mix(col,citySky*.26+vec3(.115,.155,.19)*(.21+.79*cityFill),.87*iceMask);
           vec2 car=world.xz-beamPose.xy;
           float d=dot(car,beamPose.zw),side=abs(dot(car,vec2(beamPose.w,-beamPose.z)));
           float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
@@ -169,18 +173,43 @@ const Potholes=(()=>{
       g.setDrawRange(0,v/(rings.length*slices)*(rings.length-1)*slices*6);
       map.needsUpdate=true;
     }
+    // Water and ice share the same depression. Snow can mask both.
+    // Advance on physics time, even when rendering skips a frame.
+    function advance(st,w,dt,rain){
+      const target=w>=3?0:clamp((rain??0)*.72);
+      if(st.competition){fill.z=0;fill.x=target;return;}
+      const temp=st.roadTemp??(w>=3?-8:15);
+      if(temp<0){
+        const frozen=fill.x*(1-Math.exp(dt*Math.max(-20,temp)*.035));
+        fill.z+=frozen;fill.x-=frozen;
+      }else if(temp>0){
+        const melt=fill.z*(1-Math.exp(-dt*Math.min(24,temp)*.012));
+        fill.z-=melt;fill.x+=melt;
+      }
+      const goal=target*(1-fill.z);
+      const rate=goal>fill.x?.3:temp<=0?0:.065;
+      fill.x=Math.min(1-fill.z,clamp(fill.x+(goal-fill.x)*(1-Math.exp(-dt*rate))));
+    }
     function tick(st,w,dt,rain,depth){
       move(st.x,st.z);
-      const target=w>=3?0:Math.min(1,rain*.72);
-      fill.x=w>=3?0:clamp(fill.x+(target-fill.x)*(1-Math.exp(-dt*(target>fill.x?.3:.065))));
+      if(dt)advance(st,w,dt,rain);
       fill.y=w===3?Math.max(0,depth-.028):0;
+    }
+    function solid(x,z){
+      return fill.z>0?holes.sample(x,z,fill.z):0;
+    }
+    function liquid(x,z){
+      return fill.x>0?Math.max(0,holes.sample(x,z,fill.x+fill.z)-Math.max(fill.y,solid(x,z))):0;
+    }
+    function glaze(x,z){
+      return clamp((solid(x,z)-fill.y)/.009);
     }
     function wheel(t){
       const h=t.sf===0?holes.sample(t.x,t.z):0;
-      t.roadY=-Math.max(0,h-fill.y);
+      t.roadY=-Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)));
       if(fill.y>0&&h>.006&&!(t.holeDepth>.006))t.snowKick=Math.min(h,fill.y);
       t.holeDepth=h;
-      const now=h?holes.sample(t.x,t.z,fill.x):0;
+      const now=h?liquid(t.x,t.z):0;
       // Preserve brief impacts between updates at motorway speeds.
       const dx=t.x-t.lastPitX,dz=t.z-t.lastPitZ,d2=dx*dx+dz*dz;
       if(d2>.036&&d2<9&&t.sf===0&&!t.missing){
@@ -188,9 +217,9 @@ const Potholes=(()=>{
         for(let i=1;i<steps;i++){
           const x=t.lastPitX+dx*i/steps,z=t.lastPitZ+dz*i/steps;
           const dip=holes.sample(x,z);
-          t.roadY=Math.min(t.roadY,fill.y-dip);
+          t.roadY=Math.min(t.roadY,Math.max(fill.y,solid(x,z))-dip);
           if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
-          if(fill.x>0&&!(t.pool>.004))t.splash=Math.max(t.splash||0,holes.sample(x,z,fill.x));
+          if(fill.x>0&&!(t.pool>.004))t.splash=Math.max(t.splash||0,liquid(x,z));
         }
       }
       t.lastPitX=t.x;t.lastPitZ=t.z;t.previousDip=h;
@@ -201,9 +230,9 @@ const Potholes=(()=>{
       t.pool=now;
     }
     function pool(x,z){
-      return fill.x>0?Math.min(1,holes.sample(x,z,fill.x)/.036):0;
+      return Math.min(1,liquid(x,z)/.036);
     }
-    return {tick,wheel,layout:holes,fill,mesh,pool};
+    return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze};
   }
   return {create,layout,profile};
 })();

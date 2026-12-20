@@ -134,7 +134,20 @@ test('90 km/h dents the shipped X5 in both cameras, keeps all body parts and rep
     I.strike(st,{cx,cz,nx,nz,depth:.001},'wall',e=>effects.hit({...e,speed:e.damageSpeed}));
     assert.equal(effects.damage.removed.size+effects.damage.flying.length,0);
     for(const view of [root,cab])assert.ok(view.getObjectByProperty('isMesh',true)&&view.getObjectsByProperty('isMesh',true).some(changed));
+    assert.ok(st.envelope);
+    const original={...st.envelope},records=effects.records.slice();
+    effects.repair();assert.equal(st.envelope,null);
+    effects.restorePanels(records);
+    assert.deepEqual({...st.envelope},original);
     effects.repair();
     body.traverse(o=>assert.ok(!changed(o)));
   }
+});
+
+test('traffic contacts use the shorter damaged nose while rear overlap is preserved',()=>{
+ const st=driver();Object.assign(st,{x:0,z:0,h:0});
+ const contact=z=>C.contact(0,0,0,{x:0,z,sin:0,cos:1},.9,2.1,st);
+ assert.ok(contact(4.45)&&contact(-4.45));
+ I.deform(st,0,2.45,0,-1,26);
+ assert.ok(!contact(4.45)&&contact(-4.45));
 });

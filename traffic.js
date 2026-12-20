@@ -67,10 +67,12 @@ const CityTraffic=(()=>{
   // are closer than the old 3.4 m circle, particularly on six-metre roads.
   function contact(x,z,h,a,width=.9,length=2.1,first){
     if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
-    const dx=x-a.x,dz=z-a.z;
-    const w=first?.bus?1.09:.97,l=first?.bus?nose(first):2.44;
-    if(dx*dx+dz*dz>(length+l+.6)**2)return null;
+    const box=first?.envelope;
+    let dx=x-a.x,dz=z-a.z;
+    const w=box?box.w:first?.bus?1.09:.97,l=box?box.l:first?.bus?nose(first):2.44;
+    if(dx*dx+dz*dz>(length+l+(box?.82:.6))**2)return null;
     const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
+    if(box){dx+=box.dx*c+box.dz*s;dz+=box.dz*c-box.dx*s;}
     const cos=Math.abs(c*C+s*S),sin=Math.abs(c*S-s*C);
     let depth=Infinity,nx=0,nz=0;
     function axis(ax,az,span){
@@ -238,7 +240,7 @@ const CityTraffic=(()=>{
     function blocked(a,st,x,z,h){
       const carAngle=a.h,dx=a.x-st.x,dz=a.z-st.z;
       if(dx*dx+dz*dz<43&&dx*dx+dz*dz<(x-st.x)**2+(z-st.z)**2){
-        const hit=contact(st.x,st.z,st.h,a);
+        const hit=contact(st.x,st.z,st.h,a,.9,2.1,st);
         if(hit)return {hit};
       }
       for(const b of cars){
@@ -367,7 +369,7 @@ const CityTraffic=(()=>{
     }
     function resolve(st,notify){
       for(const a of cars){
-        const hit=contact(st.x,st.z,st.h,a);
+        const hit=contact(st.x,st.z,st.h,a,.9,2.1,st);
         if(hit)collide(st,a,hit,notify);
       }
     }

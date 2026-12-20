@@ -229,3 +229,36 @@ test('rain stays outside the wiped arc and new drops land before the next stroke
     assert.ok(has(1.5)&&has(1.92));
   }
 });
+
+test('a shower leaves drops on a thermally simulated pane, then drains without new rainfall',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const step=w=>sheet.tick(.05,w,10,true,600,[],0,0,false,{coastWater:true,glassTemp:8});
+ for(let i=0;i<20;i++)step(2);
+ const count=()=>sheet.mesh.geometry.drawRange.count;
+ const rain=count();assert.ok(rain>0);step(0);assert.ok(count()>0&&count()<=rain);
+ for(let i=0;i<150;i++)step(0);
+ assert.equal(count(),0);assert.ok(!sheet.mesh.visible);
+});
+test('snow remains on cold glass and melts gradually under heat even after snow stops',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const step=(w,t)=>sheet.tick(.1,w,0,true,720,[],0,0,false,{coastWater:true,glassTemp:t});
+ for(let i=0;i<60;i++)step(3,-8);
+ const layer=sheet.mesh.getObjectByName('Windshield snowpack');
+ step(0,-5);assert.ok(layer.visible&&sheet.mesh.visible);
+ for(let i=0;i<70;i++)step(0,15);
+ assert.ok(!layer.visible&&!sheet.mesh.visible);
+});
+test('frozen motor trips, cools and returns to park, dry blades wear faster',()=>{
+ const state=()=>({wm:2,intT:0,cyc:0,a:0,drops:0});
+ const s=state();s.stuck=true;
+ for(let i=0;i<110;i++)glass.motor(s,1/60,0,true,0);
+ assert.ok(s.cutout&&s.blocked&&s.a===0);
+ s.stuck=false;glass.motor(s,1/60,0,false,0);assert.equal(s.a,0);
+ for(let i=0;i<260;i++)glass.motor(s,1/60,0,false,0);
+ assert.ok(!s.blocked&&s.a>0);s.wm=0;
+ for(let i=0;i<100;i++)glass.motor(s,1/60,0,false,0);
+ assert.equal(s.a,0);
+ const dry=state(),wet=state();
+ for(let i=0;i<240;i++){glass.motor(dry,1/60,0,false,0);glass.motor(wet,1/60,2,false,0)}
+ assert.ok(dry.bladeWear>wet.bladeWear*2&&wet.bladeWear>0);
+});

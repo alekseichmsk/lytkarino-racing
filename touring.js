@@ -168,11 +168,12 @@ const Touring=(()=>{
      return;
     }
     const alignment=1-1.65*Math.abs(s.hubs?.[i]?.toe||0);
-    const adhesion=alignment*grip*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
+    w.adhesion=alignment*grip;
+    const adhesion=w.adhesion*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
    s.jamDrag=jamDrag;s.jamYaw=jamYaw;
-   s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;s.studs=c.rubber===2;
+   s.offset=pull;s.extraDrag=drag;s.rwd=c.drive===1;s.fwd=c.drive===2;s.pipe=c.pipe;s.studs=c.rubber===2;
    s.tyreF=front*(s.hydro?1:1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    s.limit=(1+.12*c.power)*(s.missing?.44:1);
    bag=Math.max(0,bag-dt);s.bag=bag;
@@ -211,7 +212,7 @@ const Touring=(()=>{
  function create(T,{S,garageSlot,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,2],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -421,7 +422,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
+   const warning=s.vaporLock?'Перегрев тормозной жидкости':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -636,7 +637,7 @@ const Touring=(()=>{
   field(1,'paint','Кузов',{type:'color'});field(1,'rim','Диски',{type:'color'});
   field(1,'plate','Номер',{type:'text',maxLength:8});field(1,'height','Клиренс, см',{type:'number',min:-5,max:7});
   field(1,'tint','Тонировка',{type:'range',min:12,max:87});
-  field(1,'drive','Привод',['Полный','Задний']);
+  field(1,'drive','Привод',['Полный','Задний','Передний']);
   field(1,'rubber','Шины',['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные']);
   field(1,'inflation','Давление, бар',Array.from({length:18},(_,i)=>((16+i)/10).toFixed(1)));
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
@@ -707,6 +708,8 @@ const Touring=(()=>{
     readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+' л'+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
    }
    if(s.absFault)readout.textContent+=' · Неисправность ABS';
+   readout.textContent+=' · Износ щёток '+Math.round((WX.bladeWear||0)*100)+'%';
+   if(WX.cutout)readout.textContent+=' · Дворники остывают';
    if(c.washerFrozen)readout.textContent+=' · Омыватель замёрз';
    exportLog.disabled=!window.__vehicleLog.data().length;
    panel.showModal();filmOptions.quiet(true);
@@ -714,7 +717,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

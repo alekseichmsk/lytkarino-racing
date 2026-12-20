@@ -137,3 +137,104 @@ test('split road oil changes yaw in opposite directions when mirrored',()=>{
  };
  assert.ok(run(1)>0&&run(-1)<0);assert.ok(Math.abs(run(1)+run(-1))<1e-6);
 });
+
+test('combined forces stay inside each friction circle, including split grip and a lifted wheel',()=>{
+ const {s}=rig();
+ Object.assign(s,{v:15,steer:.6,thr:.7,splitF:-.7,gripFront:.6,gripRear:1,
+  contactLoad:[.65,1.35,0,1],tcOn:false,dscOn:false});
+ for(let i=0;i<24;i++){
+  H.integrate(s,1/60,s.v,s.vl,8200,false,dry,s.mass);
+  for(const b of s.brakes){
+   assert.ok(Math.hypot(b.fx,b.fy)<=b.capacity+.0001);
+   assert.ok(Number.isFinite(b.omega));
+   assert.ok(Math.abs(b.reactionNm+b.fx*b.radius)<1e-6);
+  }
+ }
+ const [a,b,lifted]=s.brakes;
+ assert.ok(lifted.omega>0&&!lifted.fx&&!lifted.fy&&!lifted.reactionNm);
+ assert.ok(a.capacity<b.capacity&&a.omega!==b.omega&&a.fy!==b.fy);
+ assert.ok(Number.isFinite(s.shaftReaction));
+});
+test('an unloaded wheel integrates torque according to its inertia and cannot push the chassis',()=>{
+ function spin(inertia){
+  const {s}=rig();
+  H.resetBrakes(s);s.contactLoad=[0,0,1,1];s.fwd=true;s.tcOn=false;s.thr=.9;
+  s.brakes[0].inertia=inertia;
+  // A short pulse stays below the converter unloading threshold.
+  H.integrate(s,.001,0,0,3200,false,dry,s.mass);
+  assert.equal(s.v,0);assert.equal(s.shaftReaction,0);
+  return s.brakes[0].omega;
+ }
+ assert.ok(Math.abs(spin(2)/spin(4)-2)<.001);
+});
+test('a deflated tyre turns faster at the same rolling speed and has reduced effective radius',()=>{
+ const {s,step}=rig();
+ s.v=12;s.casings[0].flat=1;step();
+ const [a,b]=s.brakes;
+ assert.ok(a.radius<b.radius&&a.omega>b.omega);
+ assert.ok(Math.abs(a.radius*a.omega-b.radius*b.omega)<.001);
+});
+test('ice under one wheel lowers its ABS limit and leaves the other three clear',()=>{
+ const {s,step}=rig();s.brk=1;s.v=18;
+ W.contact(s,0,dry,0,1,0,null,(x,z)=>x>0&&z>0?1:0);
+ step();
+ assert.deepEqual(Array.from(s.wheelIce),[1,0,0,0]);
+ assert.ok(s.brakes[0].torque<s.brakes[1].torque*.3);
+ W.contact(s,0,dry,0,1);
+ assert.ok(s.wheelIce.every(x=>x===0));
+});
+test('humid passengers create interior frost and a front heater leaves the side glass cold',()=>{
+ const a=rig(),b=rig();a.wx.w=b.wx.w=3;b.s.passengerCount=4;
+ for(const r of [a,b]){r.s.on=false;r.tick(60)}
+ assert.ok(b.c.humidity>a.c.humidity&&b.c.zones[1].inside>a.c.zones[1].inside);
+ const frost=b.c.zones[4].ice;
+ b.s.on=true;b.c.electric=true;b.tick(30);
+ assert.ok(b.c.zones[0].ice<.01&&b.c.zones[4].ice>=frost&&b.c.zones[5].temp<0);
+});
+test('garage reads four-zone saves and rejects invalid weather state before repair',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const pits={fill:new T.Vector3(.2,0,.45)};
+ const save=A.create({...r,pits,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ r.wx.bladeWear=.7;r.wx.cutout=true;r.wx.motorHeat=.86;
+ r.c.zones[4].inside=.65;
+ assert.ok(save.save());const raw=JSON.parse(slot);assert.equal(raw.version,2);
+ r.wx.bladeWear=0;pits.fill.set(0,0,0);r.c.zones[4].inside=0;
+ assert.ok(save.load());assert.equal(r.wx.bladeWear,.7);assert.equal(pits.fill.z,.45);
+ assert.equal(r.c.zones[4].inside,.65);
+ slot=JSON.stringify({...raw,roadIce:.95});assert.equal(save.load(),false);
+ slot='not json';assert.equal(save.load(),false);assert.equal(repairs,1);
+ raw.version=1;delete raw.booster;raw.brakes.forEach(b=>delete b.fluidC);delete raw.roadIce;delete raw.roadWater;delete raw.blades;delete raw.care.wetClothes;
+ raw.zones=raw.zones.slice(0,4).map(({inside,...rest})=>rest);
+ slot=JSON.stringify(raw);assert.ok(save.load());
+ assert.equal(r.c.zones[4].ice,raw.zones[1].ice);assert.equal(r.c.zones[4].inside,0);
+ assert.equal(r.wx.bladeWear,0);assert.equal(repairs,2);
+});
+test('emergency assist responds to pedal rate and reserve depletes on repeated unpowered strokes',()=>{
+ const {s,step}=rig();s.v=21;s.brk=.56;step();
+ assert.ok(s.bas&&s.masterPressure>.7);
+ s.on=false;s.brk=0;step();
+ for(let i=0;i<4;i++){s.brk=1;step();s.brk=0;step();}
+ s.brk=1;step();assert.ok(!s.bas&&s.masterPressure<.4&&s.masterPressure>.3);
+ s.on=true;for(let i=0;i<180;i++)step();assert.ok(s.masterPressure>.95);
+});
+test('caliper fluid heat affects only the hot wheel and corrects after cooling',()=>{
+ const {s,step}=rig();H.resetBrakes(s);s.brakes[0].temperature=810;
+ for(let i=0;i<1600;i++)step();
+ assert.ok(s.vaporLock&&s.brakes[0].fluidFactor<.94&&s.brakes[1].fluidFactor===1);
+ s.brk=.25;s.v=12;step();assert.ok(s.brakes[0].pressure<s.brakes[1].pressure);
+ for(let i=0;i<450;i++)H.integrate(s,.25,0,0,0,false,dry,s.mass);
+ assert.ok(!s.vaporLock&&s.brakes[0].fluidFactor===1);
+});
+test('DSC brakes the outside wheel on excess yaw, respects the diagonal and disengages in Sport+',()=>{
+ function yaw(sign,dscOn=true,pressure=1){
+  const {s,step}=rig();Object.assign(s,{v:18,r:sign*.9,fluidBrakeA:pressure,fluidBrakeB:pressure,dscOn});
+  step();return s.brakes;
+ }
+ const left=yaw(1),right=yaw(-1);
+ assert.ok(left[1].stabilityForce>0&&left[1].work>0&&left[0].force===0);
+ assert.ok(right[0].stabilityForce>0&&right[1].force===0);
+ assert.ok(yaw(1,false).every(b=>!b.stabilityForce));
+ assert.ok(yaw(1,true,0).every(b=>!b.stabilityForce));
+});

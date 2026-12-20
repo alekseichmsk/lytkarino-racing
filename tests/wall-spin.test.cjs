@@ -11,20 +11,20 @@ const modules=['impacts','handling','tyres','touring','weather','car-care','vehi
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,gas=1,weather=0,rate=60,wall=true}={}){
+function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
   const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
   const noop=()=>{},impacts=[];
-  const ctx={st,T:inputs,Gd:grid,rwd,reportImpact:e=>impacts.push(e),MASS:2420,window:{},swHeld:false,
+  const ctx={st,T:inputs,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{},swHeld:false,
     swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>true,
     SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
     const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{},fluidStains={contact(){}};
-    const tyres=Tyres.create(),c={...Touring.presets,drive:rwd?1:0},mech=Touring.vehicle(st,c);
+    const tyres=Tyres.create(),c={...Touring.presets,drive:frontDrive?2:rwd?1:0},mech=Touring.vehicle(st,c);
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
     ({step,tyres,DriveEffects,Impacts})`,ctx);
   function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
@@ -126,4 +126,36 @@ test('the fixed frame clock runs identical real game steps at 30, 60 and 120 fps
   }
   assert.deepEqual(drive(30),drive(60));
   assert.deepEqual(drive(120),drive(60));
+});
+
+test('front drive spins only front tyres under sustained load, including reverse',()=>{
+ for(const reverse of [true,false]){
+  const car=rig({reverse,tc:false,frontDrive:true});
+  car.tick(2);
+  const [fl,fr,rl,rr]=car.tyres.wheels;
+  assert.ok(car.st.fwd&&!car.st.rwd);
+  assert.ok((reverse?fl.rim< -1:fl.rim>1)&&fr.spin>0);
+  assert.ok(Math.abs(rl.rim)<.01&&Math.abs(rr.rim)<.01&&!rl.spin&&!rr.spin);
+  assert.ok(car.tyres.speed<.01);
+ }
+});
+
+test('mixed braking run settles in each weather mode and reports speed before braking',()=>{
+ for(const weather of [0,1,2,3,4]){
+  const {st,inputs,step}=rig({wall:false,weather});
+  let peak=0,stop=0,course=0;
+  for(let t=0;t<900;t++){
+   inputs.steer=t>80&&t<148?.26:0;
+   inputs.gas=t<200?.84:0;
+   inputs.brk=t<200?0:1;
+   const speed=Math.hypot(st.v,st.vl);
+   step(1/60);
+   if(t>=200)stop+=speed/60;
+   peak=Math.max(peak,st.v);course=Math.max(course,Math.abs(st.h));
+   if(t>200&&Math.hypot(st.vl,st.v)<.01)break;
+  }
+  assert.ok(peak>2&&course>.08&&stop>1);
+  assert.ok(Math.hypot(st.vl,st.v)<.01);
+  console.log('mixed',weather,(peak*3.6).toFixed(1),course.toFixed(3),stop.toFixed(2));
+ }
 });

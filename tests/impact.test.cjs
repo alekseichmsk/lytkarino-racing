@@ -77,3 +77,27 @@ test('dents affect only the contacted area and repair restores shared buffers ex
   assert.deepEqual(original.attributes.position.array,stock);
   shell.repair();assert.equal(mesh.geometry,original);assert.equal(shell.damaged,false);
 });
+
+test('crumpling shortens only the struck end, including a rotated pose and a repeat impact',()=>{
+ const st=car();
+ const barrier=z=>I.segment(st,[-4,z],[4,z]);
+ assert.ok(barrier(2.39)&&barrier(-2.39));
+ I.deform(st,0,2.45,0,-1,25);
+ assert.ok(!barrier(2.39)&&barrier(-2.39));
+ const front=barrier(2.12);
+ assert.ok(front&&Math.abs(front.cz-(2.45-st.crush.front))<1e-6);
+ assert.ok(Math.abs(barrier(-2.39).cz+2.45)<1e-6);
+ st.h=Math.PI/2;
+ assert.ok(!I.segment(st,[2.39,-4],[2.39,4]));
+ for(let i=0;i<40;i++)I.deform(st,0,2.45,0,-1,29);
+ assert.ok(st.crush.front<=.29&&st.envelope.l>2.30);
+});
+test('a scrape leaves the opposite door and both bumpers in place',()=>{
+ const st=car();
+ I.deform(st,.97,.02,-1,0,3);assert.ok(!st.envelope);
+ I.deform(st,.97,.02,-1,0,25);
+ assert.ok(st.crush.left>.06&&st.crush.right===0);
+ assert.ok(!I.segment(st,[.95,-3],[.95,3]));
+ assert.ok(I.segment(st,[-.95,-3],[-.95,3]));
+ assert.equal(st.envelope.l,2.45);
+});

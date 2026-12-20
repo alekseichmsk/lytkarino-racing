@@ -60,6 +60,20 @@ const Impacts=(()=>{
     st.v=st.vx*s+st.vz*c;st.vl=st.vx*c-st.vz*s;
     st.beta=Math.hypot(st.v,st.vl)>4?Math.atan2(st.vl,Math.abs(st.v)):0;
   }
+  // Conservative rectangular envelope. Front, rear and each side
+  // shorten independently. Glancing dents only remove a small fraction
+  // of the span, since the opposite corner can still strike a barrier.
+  function deform(st,x,z,nx,nz,speed){
+    const crush=clamp((speed-5)/23,0,1);
+    if(!crush)return;
+    const d=st.crush??={front:0,rear:0,left:0,right:0};
+    const end=nz<0?'front':'rear',side=nx<0?'left':'right';
+    const maxEnd=nz<0?.29:.23;
+    d[end]+=(maxEnd-d[end])*crush*nz*nz*(1-.82*clamp(Math.abs(x)/X,0,1));
+    d[side]+=(.102-d[side])*crush*nx*nx*(1-.83*clamp(Math.abs(z)/Z,0,1));
+    const dx=(d.right-d.left)*.5,dz=(d.rear-d.front)*.5;
+    st.envelope={dx,dz,w:X-(d.left+d.right)*.5,l:Z-(d.front+d.rear)*.5};
+  }
   function offset(st,nx,nz,x,z,spanX=0,spanZ=0,halfX=X,halfZ=Z){
     const c=Math.cos(st.h),s=Math.sin(st.h);
     const u=nx*c-nz*s,v=nx*s+nz*c;
@@ -67,7 +81,9 @@ const Impacts=(()=>{
     // corners arbitrarily on a square hit or it will spin a stationary car.
     const support=(d,p,w,r)=>Math.abs(d)>.035?-Math.sign(d)*r:
       clamp((Math.max(-r,p-w)+Math.min(r,p+w))*.5,-r,r);
-    const a=support(u,c*x-s*z,spanX,halfX),b=support(v,s*x+c*z,spanZ,halfZ);
+    const box=st.envelope,dx=box?.dx||0,dz=box?.dz||0;
+    const a=dx+support(u,c*x-s*z-dx,spanX,box?.w??halfX);
+    const b=dz+support(v,s*x+c*z-dz,spanZ,box?.l??halfZ);
     return {cx:a*c+b*s,cz:b*c-a*s};
   }
   // SAT against a finite barrier, including its end caps. Check the two
@@ -78,9 +94,11 @@ const Impacts=(()=>{
     if(Math.min(ax,bx)>r||Math.max(ax,bx)<-r||Math.min(az,bz)>r||Math.max(az,bz)<-r)return;
     const c=Math.cos(st.h),s=Math.sin(st.h),dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
     if(len<1e-6)return;
+    const box=st.envelope,w=box?.w??X,l=box?.l??Z;
+    const ox=box?box.dx*c+box.dz*s:0,oz=box?box.dz*c-box.dx*s:0;
     let depth=Infinity,nx,nz;
     function axis(x,z,span){
-      const p=ax*x+az*z,q=bx*x+bz*z;
+      const p=(ax-ox)*x+(az-oz)*z,q=(bx-ox)*x+(bz-oz)*z;
       const lo=span+pad+Math.max(p,q),hi=span+pad-Math.min(p,q);
       if(lo<=0||hi<=0)return false;
       if(Math.min(lo,hi)<depth){
@@ -90,8 +108,8 @@ const Impacts=(()=>{
       return true;
     }
     const tx=(dx*c-dz*s)*.5,tz=(dx*s+dz*c)*.5;
-    if(!axis(c,-s,X)||!axis(s,c,Z)||
-       !axis(-dz/len,dx/len,2*(X*Math.abs(tz)+Z*Math.abs(tx))/len))return;
+    if(!axis(c,-s,w)||!axis(s,c,l)||
+       !axis(-dz/len,dx/len,2*(w*Math.abs(tz)+l*Math.abs(tx))/len))return;
     return {nx,nz,depth,...offset(st,nx,nz,(ax+bx)/2,(az+bz)/2,Math.abs(tx),Math.abs(tz))};
   }
   // Each frame only visit the cells swept by the car plus its bounding
@@ -183,5 +201,5 @@ const Impacts=(()=>{
     b.v-=db*impulse/pb.mass;
     return {speed,x,z,...damage};
   }
-  return {strike,segment,nearby,offset,sync,reset,profile,pair};
+  return {deform,strike,segment,nearby,offset,sync,reset,profile,pair};
 })();

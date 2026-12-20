@@ -6,19 +6,19 @@ const VehicleTelemetry=(()=>{
   const c=care.c;
   return {
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
-   yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
-   boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,
+   booster:s.booster,bas:s.bas,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
+   boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
-   bladeBlocked:wx.blocked,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
+   bladeBlocked:wx.blocked,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
    engine:c.temperature,oil:c.oilTemp,gearbox:c.gearTemp,battery:c.battery,
    snowM:s.snowDepth||0,oilPressure:s.fluidOilPressure,
    fluids:Object.fromEntries(Object.values(fluids.reservoirs).map(r=>[r.id,{litres:r.level,litresPerSec:r.rate,hole:r.hole}])),
    wheels:tyres.wheels.map((w,i)=>{
     const b=s.brakes[i],a=s.casings[i];
     return {wheel:labels[i],steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
-     slipAngle:w.slipAngle,loadN:b.load,travelM:a.y,road:w.kind,water:s.wheelWater[i],
+     slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
      hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
-     brakeC:b.temperature,torqueNm:b.torque,pressure:b.pressure,abs:b.abs,lock:b.locked,
+     brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,abs:b.abs,lock:b.locked,
      brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};
    })
   };
@@ -48,7 +48,7 @@ const VehicleTelemetry=(()=>{
     ...rows,
     'Стекло '+n(c.zones[0].temp)+'°  Край '+n(c.zones[1].temp)+'°  Лёд '+pct(c.zones[1].ice)+'%',
     'Салон '+n(c.cabin)+'°  ОЖ '+n(c.temperature)+'°  АКБ '+pct(c.battery)+'%',
-    [f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
+    [s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
    ].filter(Boolean).join('\n');
   }
   function data(){
