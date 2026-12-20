@@ -27,10 +27,10 @@ test('hot slipping wheel wears independently, punctures deflate gradually and re
  assert.ok(s.tyreF<s.tyreR);w[0].slip=0;m.repair();run(1);
  assert.equal(s.offset,0);assert.equal(s.extraDrag,0);assert.equal(s.tyreF,s.tyreR);
 });
-test('damaged radiator heats up and stops motor under load, lamps recover on repair',()=>{
+test('front chassis impact deploys the airbag and damaged lighting recovers on repair',()=>{
  const {m,run,s}=fixture();m.crash({cx:.2,cz:2,nx:0,nz:-1,speed:32});
- run(60);assert.ok(s.dark&&s.limit<1&&s.bag>0);
- run(1000);assert.ok(s.dead&&!s.on&&!s.bag);
+ run(60);assert.ok(s.dark&&s.bag>0&&s.on);
+ run(1000);assert.ok(!s.bag);
  m.repair();assert.ok(!s.dark&&!s.dead&&!s.steam);
 });
 test('roll settles without sinking or remaining in the air',()=>{

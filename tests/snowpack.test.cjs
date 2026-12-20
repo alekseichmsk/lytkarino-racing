@@ -119,3 +119,24 @@ test('wind removes powder first and leaves a crust after long parking, ice thaws
   for(let i=0;i<900;i++)Snow.coat(a,2,.1,5);
   assert.equal(a.ice,0);assert.equal(a.snowCover,0);
 });
+test('spinning wheels cut ruts at rest and deep banks support a low chassis more than a raised one',()=>{
+ const {pack,player:p}=setup(()=>.21);
+ p.v=0;pack.tick(3,.1,p,[]);pack.field.advance(120);
+ const fresh=pack.field.sample(.84,1.45);
+ p.tyreContacts=[{spin:1},{spin:1},{spin:1},{spin:1}];
+ const run=height=>{
+  p.clearance=height;Weather.contact(p,3,[1,.75],0,1);
+  pack.contact(p,0,1,1/60);return p.belly;
+ };
+ const low=run(.15);
+ assert.ok(pack.field.sample(.84,1.45)<fresh*.4);
+ assert.ok(low>run(.28));
+});
+test('braking sheds loose roof snow without creating it on a clean car',()=>{
+ const {pack,player:p}=setup();
+ p.v=0;pack.tick(3,.01,p,[]);pack.body.loose=.6;
+ p.v=6;p.along=-8;pack.tick(3,.05,p,[]);
+ assert.ok(p.roofSlide>0&&pack.body.loose<.6);
+ p.roofSlide=0;p.along=0;pack.tick(3,.05,p,[]);
+ assert.equal(p.roofSlide,0);
+});

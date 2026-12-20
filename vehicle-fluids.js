@@ -1,0 +1,187 @@
+// Local component damage and fluid inventory for the playable X5.
+// Coordinates: x to the driver's left, z forward, metres. Rates in L/s.
+const VehicleFluids=(()=>{
+  'use strict';
+  const clip=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,n));
+  const parts=[
+    ['coolant',10,.48,0,1.98,0x89ce6e],
+    ['oil',8,.31,0,1.06,0x3b2520],
+    ['fuel',78,1.45,0,-1.83,0xd9ab5d],
+    ['brakeA',.45,.075,.72,1.56,0xdac491],
+    ['brakeB',.45,.075,-.72,1.56,0xdac491],
+    ['washer',4,.42,-.78,1.77,0x53a4e5],
+    ['atf',9,.23,0,-.22,0xb75154],
+    ['differential',1.1,.054,0,-1.38,0x745432]
+  ].map(([id,cap,flow,x,z,color])=>({id,cap,flow,x,z,color}));
+  function create(st){
+    const reservoirs=Object.fromEntries(parts.map(p=>[p.id,{...p,level:p.cap,hole:0,rate:0,trace:0}]));
+    let damaged=false,wear=0;
+    const ratio=id=>reservoirs[id].level/reservoirs[id].cap;
+    function puncture(id,severity,threshold,x,z){
+      if(severity<=threshold)return false;
+      const r=reservoirs[id],opening=clip((severity-threshold)/13,.05);
+      if(!r.hole){r.x=x??r.x;r.z=z??r.z;}
+      r.hole=clip(Math.max(r.hole,opening)+Math.min(r.hole,opening)*.12);
+      damaged=true;
+      return true;
+    }
+    function hit(e,heading){
+      if(!Number.isFinite(e.speed)||!Number.isFinite(e.cx)||!Number.isFinite(e.cz)||
+         !Number.isFinite(e.nx)||!Number.isFinite(e.nz)||e.speed<10)return false;
+      const c=Math.cos(heading),s=Math.sin(heading);
+      const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c,nx=e.nx*c-e.nz*s,nz=e.nx*s+e.nz*c;
+      const front=z>1.63&&nz<-.5,rear=z<-1.52&&nz>.53,side=Math.abs(nx)>.66&&Math.abs(x)>.67;
+      const narrow=e.kind==='pole'||e.kind==='post'||e.kind==='tree';
+      const reach=Math.abs(x),wide=!narrow&&reach<.2;
+      const ids=[];
+      const mark=(...args)=>{if(puncture(...args))ids.push(args[0]);};
+      if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2);
+      if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
+      if(front&&(reach<.66||wide))mark('oil',e.speed,23.8);
+      if(rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
+      if(rear&&reach<.43)mark('differential',e.speed,28.5);
+      if(side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
+      // Diagonal circuits: front left + rear right, or the opposite pair.
+      // The strike damages a near wheel line, not both circuits at once.
+      if(side&&Math.abs(z-(z>0?1.56:-1.42))<.56||reach>.62&&(front||rear)){
+        const id=x*z>0?'brakeA':'brakeB';
+        mark(id,e.speed,15.6,clip(x,-.81,.81),z>0?1.56:-1.42);
+      }
+      return ids;
+    }
+    function update(dt,deposit){
+      if(damaged){
+        for(const p of parts){
+          const r=reservoirs[p.id];
+          if(!r.hole||r.level===0){r.rate=0;continue;}
+          const fraction=r.level/r.cap;
+          const roll=Math.abs(Math.sin(st.roll||0)),pitch=Math.abs(Math.sin(st.pitch||0));
+          const underPressure=st.on&&(p.id==='oil'||p.id==='coolant'||p.id==='atf')?1.45:
+            p.id.startsWith('brake')?1+(st.brk||0)*1.5:1;
+          const temp=p.id==='oil'?st.oilC:p.id==='atf'?st.gearC:st.brakeAmbient;
+          const viscosity=['oil','atf','differential'].includes(p.id)?.52+.62*clip(((temp??20)+20)/100):1;
+          const flow=viscosity*p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
+          const lost=Math.min(r.level,flow*dt);
+          r.level-=lost;r.rate=r.level>0?flow:0;
+          r.trace+=lost;
+          if(deposit&&r.trace>=.006){deposit(r,r.trace);r.trace=0;}
+        }
+      }
+      if(st.on)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
+      st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
+      st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;
+      const oil=ratio('oil'),atf=ratio('atf');
+      st.fluidOilPressure=st.on?clip((oil-.07)/.55):0;
+      if(st.on&&oil<.37)wear=clip(wear+dt*(.37-oil)*.15*(1+(st.thr||0)));
+      st.diffTemp=(st.diffTemp??(st.brakeAmbient??19));
+      const lube=ratio('differential');
+      const speed=Math.abs(st.v||0);
+      st.diffTemp+=((st.brakeAmbient??19)+Math.min(1,speed/18)*(60+190*(1-lube))-st.diffTemp)*(1-Math.exp(-dt/70));
+      st.fluidDrive=Math.min(1-.73*wear,.20+.80*clip(atf/.53),1-.58*clip((st.diffTemp-125)/80));
+      st.fluidStop=reservoirs.fuel.level<=.001?'fuel':wear>=.995?'oil':'';
+      if(st.on&&st.fluidStop){st.on=false;st.crank=0;st.cruise=0;}
+    }
+    function pressure(id){
+      const r=reservoirs[id];
+      return clip(ratio(id)/.75)*(1-.76*r.hole);
+    }
+    function canStart(){return reservoirs.fuel.level>.001&&wear<.995&&!st.fluidOverheat;}
+    function refuel(){reservoirs.fuel.level=reservoirs.fuel.cap;}
+    function wash(){return reservoirs.washer.level>=.015;}
+    function washerDose(){reservoirs.washer.level=Math.max(0,reservoirs.washer.level-.060);}
+    function reset(keepFuel=false){
+      const fuel=reservoirs.fuel.level;
+      for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
+      if(keepFuel)reservoirs.fuel.level=fuel>.01*reservoirs.fuel.cap?fuel:.1*reservoirs.fuel.cap;
+      st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
+      st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
+      st.fluidOilPressure=st.on?1:0;
+    }
+    function warning(){
+      if(!damaged)return '';
+      if(reservoirs.brakeA.hole||reservoirs.brakeB.hole)return 'Повреждён тормозной контур';
+      if(reservoirs.coolant.hole)return 'Повреждён радиатор';
+      if(reservoirs.oil.hole)return 'Потеря моторного масла';
+      if(reservoirs.fuel.hole)return 'Повреждён топливный бак';
+      if(reservoirs.differential.hole)return 'Течь редуктора';
+      if(reservoirs.atf.hole)return 'Потеря масла АКПП';
+      if(reservoirs.washer.hole)return 'Повреждён бачок омывателя';
+      return '';
+    }
+    function restore(saved,oilWear){
+      reset(true);wear=oilWear;
+      for(const [id,r] of Object.entries(reservoirs)){
+        Object.assign(r,saved[id]);damaged||=r.hole>0;
+      }
+      update(0);
+    }
+    reset();
+    return {restore,get wear(){return wear;},reservoirs,ratio,hit,update,reset,refuel,canStart,wash,washerDose,warning,get damaged(){return damaged;}};
+  }
+
+  // Bounded, one draw call for all spilled fluid on the road. These are
+  // surface marks, not collision objects; rain fades them more quickly.
+  function stains(T,scene,mobile,onRoad){
+    const limit=mobile?48:96,spots=Array.from({length:limit},()=>({life:0}));
+    const geo=new T.CircleGeometry(1,11);geo.rotateX(-Math.PI/2);
+    const mat=new T.MeshBasicMaterial({transparent:true,opacity:.58,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+    const mesh=new T.InstancedMesh(geo,mat,limit);
+    mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=3;scene.add(mesh);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const obj=new T.Object3D(),color=new T.Color();
+    let cursor=0,active=0;
+    function drop(r,amount,st){
+      const c=Math.cos(st.h),s=Math.sin(st.h),x=st.x+r.x*c+r.z*s,z=st.z-r.x*s+r.z*c;
+      const rr=.10+Math.min(.31,Math.sqrt(amount)*.97);
+      const previous=spots[(cursor+limit-1)%limit];
+      if(previous.life>0&&previous.color===r.color&&Math.hypot(previous.x-x,previous.z-z)<.15){
+        previous.radius=Math.min(.87,Math.hypot(previous.radius,rr*.65));
+        previous.life=1;
+        return;
+      }
+      const spot=spots[cursor];
+      if(spot.life<=0)active++;
+      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='oil'||r.id==='atf'||r.id==='differential'});
+      cursor=(cursor+1)%limit;
+    }
+    function render(dt,weather){
+      if(!active){mesh.count=0;return;}
+      const decay=weather===2?.055:weather===1?.025:.009;
+      let count=0;
+      for(const p of spots){
+        if(p.life<=0)continue;
+        p.life=Math.max(0,p.life-dt*decay);
+        if(!p.life){active--;continue;}
+        const r=p.radius*Math.sqrt(p.life);
+        obj.position.set(p.x,p.y,p.z);obj.rotation.y=p.h;obj.scale.set(r,1,r*1.35);
+        obj.updateMatrix();
+        mesh.setMatrixAt(count,obj.matrix);mesh.setColorAt(count,color.setHex(p.color));count++;
+      }
+      mesh.count=count;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    }
+    // Bound the scan to active oil stains near the car. Apply once to
+    // the fresh road sample, before the contact patch force budget.
+    function contact(st,s,c){
+      if(!active||st.free||!st.road)return;
+      let fl=1,fr=1,rl=1,rr=1;
+      for(const p of spots){
+        if(!p.life||!p.oil)continue;
+        const dx=p.x-st.x,dz=p.z-st.z;
+        if(dx*dx+dz*dz>16)continue;
+        const x=dx*c-dz*s,z=dx*s+dz*c;
+        const arm=z>0?1.45:-1.525;
+        const d=Math.hypot(Math.abs(x)-(z>0?.838:.851),(z-arm)/1.35);
+        const k=1-.47*p.life*clip((p.radius*Math.sqrt(p.life)+.15-d)/.19);
+        if(z>0){if(x>0)fl=Math.min(fl,k);else fr=Math.min(fr,k);}
+        else if(x>0)rl=Math.min(rl,k);else rr=Math.min(rr,k);
+      }
+      const a=fl*(st.gripFront+st.splitF*.5),b=fr*(st.gripFront-st.splitF*.5);
+      const l=rl*(st.gripRear+st.splitR*.5),r=rr*(st.gripRear-st.splitR*.5);
+      st.gripFront=(a+b)*.5;st.gripRear=(l+r)*.5;st.splitF=a-b;st.splitR=l-r;
+      st.grip=(a+b+l+r)*.25;
+    }
+    function clear(){for(const p of spots)p.life=0;active=cursor=mesh.count=0;}
+    return {drop,render,contact,clear,get active(){return active;}};
+  }
+  return {create,stains};
+})();

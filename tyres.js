@@ -24,7 +24,7 @@ const Tyres=(()=>{
     function reset(){
       set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
-      for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
+      for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,omega:0,slipRatio:0,slipAngle:0,rim:0,roll:0,sideSpeed:0,
         kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
     function update(st,weather,dt,materialAt,puddle,poolScale){
@@ -49,21 +49,24 @@ const Tyres=(()=>{
       for(let i=0;i<wheels.length;i++){
         const w=wheels[i],hub=st.hubs?.[i],front=w.front;
         const axle=w.axle+(hub?.dz||0),offset=w.offset+(hub?.dx||0);
+        w.slipRatio=w.slipAngle=w.omega=0;
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
         w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
-        w.kind=surface(sf,water>.06?1:weather>=3?weather:0,w.depth);
-        const delta=((front?st.frontAngle:st.rearAngle)||0)+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
+        if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
+        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3?weather:0,w.depth);
+        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;w.heading=st.h+delta;
         if(w.missing){w.rim=w.spin=w.spinSpeed=w.slip=0;w.last=null;continue}
+        const rotor=st.brakes?.[i],radius=rotor?.radius||.377;
         if(st.free){
-          w.rim=w.jammed?0:w.rim*Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
+          w.rim=w.jammed?0:rotor?.omega!=null?rotor.omega*radius:w.rim*Math.exp(-dt*1.35);w.omega=w.rim/radius;w.spin=w.spinSpeed=w.slip=0;w.last=null;
           continue;
         }
-        const locked=w.jammed||(front?!!st.lock:!!st.hb);
+        const locked=w.jammed||(!front&&!!st.hb)||(st.brakes?.[i]?.locked??(front&&!!st.lock));
         // Load ratio comes from the same axle force budget as the handling
         // model, before the traction controller caps torque. Resolve the
         // two sides separately on split-grip surfaces and under body roll.
@@ -76,25 +79,37 @@ const Tyres=(()=>{
         const slide=front?0:(st.slide||0)*st.thr;
         // Reverse has a lower force cap. Use its own demand range for
         // wheel flare without raising the force that moves the vehicle.
-        const driven=engaged&&!locked&&!(front&&st.rwd);
+        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd);
         const stall=driven?load*ramp(use,reverse?.08:.24,reverse?.34:.94):0;
-        const requested=driven&&driving?Math.max(ramp(use,.87,1.65),slide*.9,stall):0;
+        const excessLimit=Math.max(4,14-speed*.23);
+        const solved=rotor?.omega!=null;
+        const anchored=st.blockedDelta&&speed<.05&&!driven;
+        const rim=solved&&!anchored?rotor.omega*radius:ground;
+        if(anchored&&rotor)rotor.omega=ground/radius;
+        // Measured overspeed for an integrated wheel. Axle demand remains
+        // the fallback for standalone effect sampling without a solver.
+        const flare=solved?ramp((rim-ground)*direction,.15,excessLimit):ramp(use,.87,1.65);
+        const requested=driven&&driving?Math.max(flare,stall,slide*.9):0;
         const target=requested*(tc?.36:1);
         if(tc&&stall>.15)st.tc=1;
         const rate=target>w.spin?20:tc?15:9;
         w.spin+=(target-w.spin)*(1-Math.exp(-dt*rate));
         if(w.spin<.001||!driven)w.spin=0;
-        // Limit wheel overspeed in higher gears. Torque intervention
-        // permits a short chirp without the sustained Sport+ wheel flare.
-        const excess=w.spin*Math.max(4,14-speed*.23);
-        w.spinSpeed=excess;
-        w.rim=locked?0:ground+direction*excess;
+        // A blocked converter is resolved after contacts with scenery.
+        // Only this case and the standalone estimate supplement solver rpm.
+        const converter=!solved||stall>0?w.spin*excessLimit:0;
+        const extra=converter>0?Math.max(direction*(rim-ground),converter):0;
+        w.rim=locked?0:extra?ground+direction*extra:rim;
+        w.omega=w.rim/radius;
+        w.spinSpeed=driven?Math.max(0,direction*(w.rim-ground)-.025):0;
+        w.slipRatio=(w.rim-ground)/Math.max(.5,Math.abs(ground),Math.abs(w.rim));
+        w.slipAngle=Math.atan2(w.sideSpeed,Math.max(.5,Math.abs(ground)));
         const sideways=ramp(Math.abs(w.sideSpeed),1,7.8);
         const skid=locked?ramp(Math.abs(ground),.5,8):0;
         w.slip=Math.max(w.spin,sideways,skid);
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
-        set.extra+=excess*(st.rwd?.5:front?.18:.32);
+        set.extra+=w.spinSpeed*(st.rwd||st.fwd?.5:front?.18:.32);
         contacts[w.kind]+=.25;
         scrub[w.kind]+=.25*w.slip;
         set.wet+=w.depth*.25;
@@ -111,7 +126,7 @@ const Tyres=(()=>{
     if(!st.on)return 0;
     const lift=(st.idleLift||0)*(1-ramp(st.thr,0,.32));
     if(st.crank>0){
-      const t=1-st.crank/.9;
+      const t=1-st.crank/(st.startDuration||.9);
       return 280+1100*ramp(t,.04,.33)-580*ramp(t,.33,1)+lift*ramp(t,.17,.64);
     }
     if(st.sel!=='D'&&st.sel!=='R')return 800+lift+st.thr*5200;

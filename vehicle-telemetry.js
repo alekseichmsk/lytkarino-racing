@@ -1,0 +1,65 @@
+// Sample completed simulation ticks only. Never read the renderer or poll GPU state.
+const VehicleTelemetry=(()=>{
+ 'use strict';
+ const labels=['ПЛ','ПП','ЗЛ','ЗП'];
+ function frame(s,tyres,care,fluids,wx,t){
+  const c=care.c;
+  return {
+   seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
+   booster:s.booster,bas:s.bas,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
+   boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
+   weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
+   bladeBlocked:wx.blocked,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
+   engine:c.temperature,oil:c.oilTemp,gearbox:c.gearTemp,battery:c.battery,
+   snowM:s.snowDepth||0,oilPressure:s.fluidOilPressure,
+   fluids:Object.fromEntries(Object.values(fluids.reservoirs).map(r=>[r.id,{litres:r.level,litresPerSec:r.rate,hole:r.hole}])),
+   wheels:tyres.wheels.map((w,i)=>{
+    const b=s.brakes[i],a=s.casings[i];
+    return {wheel:labels[i],steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
+     slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
+     hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
+     brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,abs:b.abs,lock:b.locked,
+     brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};
+   })
+  };
+ }
+ function create(s,tyres,care,fluids,wx,enabled){
+  const box=document.createElement('output');
+  box.id='vehicleTelemetry';
+  box.style.cssText='position:fixed;top:calc(47px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));background:#08111cec;color:#e2f0f8;font:11px/1.45 monospace;white-space:pre;padding:9px 12px;border-radius:9px;pointer-events:none;z-index:34;max-width:94vw;overflow:hidden';
+  box.hidden=!enabled;document.body.append(box);
+  const log=new Array(1200);
+  let count=0,clock=0,next=0,lastDraw=0;
+  function tick(dt){
+   clock+=dt;
+   if(box.hidden||clock<next||!s.brakes)return;
+   next=clock+.099;
+   const c=care.c,f=frame(s,tyres,care,fluids,wx,clock);
+   log[count++%log.length]=f;
+   if(clock<lastDraw+.199)return;
+   lastDraw=clock;
+   const n=v=>Math.round(v||0),pct=v=>n(v*100);
+   const rows=f.wheels.map(w=>[w.wheel,String(n(w.loadN)).padStart(5),w.bar.toFixed(1),
+    String(n(w.brakeC)).padStart(3),String(n(w.torqueNm)).padStart(4),
+    String(pct(w.hydro)).padStart(3),w.missing?'×':w.jam?'КЛИН':w.lock?'БЛОК':w.abs?'ABS':''].join(' '));
+   box.textContent=[
+    n(f.speedKmh)+' км/ч   '+n(f.massKg)+' кг   '+(f.accel||0).toFixed(1)+' м/с²',
+    '   Нагр.Н бар  °C  Н·м  Аква%',
+    ...rows,
+    'Стекло '+n(c.zones[0].temp)+'°  Край '+n(c.zones[1].temp)+'°  Лёд '+pct(c.zones[1].ice)+'%',
+    'Салон '+n(c.cabin)+'°  ОЖ '+n(c.temperature)+'°  АКБ '+pct(c.battery)+'%',
+    [s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
+   ].filter(Boolean).join('\n');
+  }
+  function data(){
+   return Array.from({length:Math.min(log.length,count)},(_,i)=>log[(Math.max(0,count-log.length)+i)%log.length]);
+  }
+  function download(){
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data())],{type:'application/json'}));
+   const a=document.createElement('a');a.href=url;a.download='lytkarino-telemetry.json';a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
+  return {data,tick,download,toggle(){box.hidden=!box.hidden},get enabled(){return !box.hidden}};
+ }
+ return {create,frame};
+})();

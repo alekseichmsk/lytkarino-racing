@@ -7,31 +7,113 @@ const CarCare=(()=>{
  // Deposition per metre, indexed by Tyres.codes.
  const deposits=[.000009,.000014,.00046,.0014,.00068,.00010,.00035,.003,.00047,.00021];
  const outside=[19,11,7,-8,-16];
+ // Centre, edge, sill, rear, left and right glass. Temperatures in
+ // degrees C and coverage fractions in [0,1]. Ice is never a wiper mask.
+ function thermal(c,dt,s,wx,speed,occupied){
+  const ambient=outside[wx.w]??19;
+  const power=!!s.on,heat=power&&c.electric,flow=clamp((c.blower??3)/3);
+  const air=clamp((c.temperature-8)/56);
+  const hot=power&&c.fan?air*flow:0;
+  const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot;
+  c.cabin=approach(c.cabin??ambient,target,dt,hot?22:65);
+  const riders=Math.max(0,Math.min(4,s.passengerCount||0));
+  const precipitation=wx.w>=1&&wx.w<=3;
+  c.wetClothes=approach(c.wetClothes,occupied&&precipitation&&speed<.5?.28+riders*.18:0,dt,precipitation?55:180);
+  const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+riders*.035+c.wetClothes*.09+
+    (c.recirc?.075:0)-(power&&c.ac&&ambient>1?.36*flow:0));
+  c.humidity=approach(c.humidity??humidity,humidity,dt,8);
+  c.dew=c.cabin-(1-c.humidity)*20;
+  const chill=1/(1+speed*.012);
+  const duct=hot*(c.direction===1?.18:c.direction===2?.52:1);
+  const winter=ambient<0,liquid=wx.w===1||wx.w===2||c.rinse>0;
+  for(let i=0;i<c.zones.length;i++){
+   const z=c.zones[i],rear=i===3;
+   const side=i>=4;
+   const blast=side?hot*(c.direction===1?21:14):[1,.39,.78,0][i]*duct*45;
+   const grid=rear?(power&&c.rearHeat?36:0):heat&&!side?[26,21,34][i]:0;
+   const wind=side?1/(1+.013*speed*(i===4?1.12:.88)):chill;
+   const target=ambient+(blast+grid)*wind+(c.cabin-ambient)*(side?.33:.11);
+   z.temp=approach(z.temp??ambient,target,dt,grid||blast?7+i*2:23);
+   const melt=clamp(z.temp/8),freeze=clamp(-z.temp/6);
+   // A thin film remains after thaw or rain. It can freeze again.
+   const melted=Math.min(z.ice,dt*melt*.115);
+   const frozen=Math.min(z.water,dt*freeze*.18);
+   z.water=clamp(z.water+melted-frozen+dt*((liquid?.22:0)-(.009+.001*speed)*z.water));
+   const frost=winter?freeze*(wx.w===4?.019:.010)*[.47,1.3,1.07,.81,.93,.93][i]:0;
+   z.ice=clamp(z.ice+frozen-melted+dt*frost*(1-z.ice));
+   // Interior frost can only form from cabin humidity. Outside blades
+   // and washer fluid must never clear this surface.
+   const condense=clamp((c.dew-z.temp+.5)/4);
+   z.inside=clamp(z.inside+dt*(condense*freeze*.021*(1-z.inside)-
+     z.inside*(melt*.29+hot*(side?.062:.12))));
+
+  }
+  const [centre,,base]=c.zones;
+  c.nozzle=approach(c.nozzle??ambient,ambient+(heat?20:0)+air*6,dt,12);
+  c.washerFrozen=c.nozzle<=(c.summerWash?0:-25);
+  c.frozen=c.frozen?base.ice>.16&&base.temp<3:base.ice>.56&&base.temp<0;
+  wx.stuck=c.frozen;
+  wx.bladeLoad=clamp(base.ice*.8+(wx.w===3?.19:0));
+  wx.blower=c.fan&&power?flow:0;
+  wx.glassTemp=centre.temp;
+  wx.coastWater=true;
+  wx.outsideWind=clamp(speed/50);
+  wx.wetGlass=centre.water;
+  wx.wiperMoisture=clamp(centre.water+(c.wet>0?1:0)+(liquid?.25:0));
+  wx.lateral=s.alat||0;wx.longitudinal=s.along||0;
+ }
  function create(finish){
-  const c={temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
+  const c={zones:Array.from({length:6},()=>({temp:null,ice:0,water:0,inside:0})),wetClothes:0,
+   battery:1,oilTemp:null,gearTemp:null,electric:false,rearHeat:false,ac:false,recirc:false,summerWash:false,blower:3,direction:0,setpoint:22,
+   temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
+  function start(s,w){
+   const cold=clamp(-(c.temperature??outside[w])/22);
+   if(c.battery<.08+.14*cold)return false;
+   c.battery=clamp(c.battery-.007-.011*cold);
+   s.crank=s.startDuration=.9+.55*cold+.24*(1-c.battery);
+   return true;
+  }
   function engine(s,w,dt,trial=false){
    const ambient=outside[w]??19;
    if(!c.started)c.temperature=ambient;
    if(s.on)c.started=true;
-   c.temperature=approach(c.temperature,s.on?91:ambient,dt,s.on?86/(1+1.45*s.thr):245);
+   const accessories=(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
+   c.battery=clamp(c.battery+dt*(s.on?.00084:-.000016)-dt*accessories*.00014);
+   c.oilTemp=approach(c.oilTemp??ambient,s.on?c.temperature+10+17*s.thr:ambient,dt,s.on?49:260);
+   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr:ambient,dt,s.on?110:290);
+   s.oilC=c.oilTemp;s.gearC=c.gearTemp;
+   s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
+   const loss=1-clamp(s.fluidCoolant??1);
+   const warmup=86/(1+1.45*s.thr);
+   const target=s.on?91+loss*(67+25*s.thr):ambient;
+   c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
+   s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
+   s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
+   s.dead=s.fluidOverheat||s.fluidStop==='oil';
+   if(s.dead){s.on=false;s.crank=0;s.cruise=0;}
+   if(c.temperature>107)s.fluidDrive=Math.min(s.fluidDrive??1,1-.73*clamp((c.temperature-107)/22));
    c.cold=clamp((68-c.temperature)/82);
    s.idleLift=trial?0:Math.round(520*c.cold);
   }
   function spray(){
-   if(c.cycles||c.foam||c.rinse)return false;
+   if(c.cycles||c.foam||c.rinse||c.washerFrozen||c.frozen)return false;
    c.jet=.78;c.delay=.21;c.cycles=2;c.wet=4;
    return true;
   }
   function climate(dt,s,wx,speed,wheels,occupied){
+   thermal(c,dt,s,wx,speed,occupied);
    c.jet=Math.max(0,c.jet-dt);c.wet=Math.max(0,c.wet-dt);
    c.delay=Math.max(0,c.delay-dt);
    wx.washRun=c.cycles>0&&c.delay===0;
    wx.pump=c.jet>0;wx.bayWater=c.rinse;wx.brush=c.foam;
    const air=clamp((c.temperature-15)/54),winter=wx.w>=3;
    const humid=winter?.93:wx.w===2?.78:wx.w===1?.61:.03;
-   const target=c.fan||!occupied?0:humid*(1-.86*air)*(1-.27*clamp(speed/26));
-   c.mist=approach(c.mist,target,dt,c.fan?3.6-2.2*air:occupied?19:40);
+   const drying=c.fan&&s.on&&c.blower>0&&c.direction!==1;
+   const fog=clamp((c.dew-c.zones[0].temp)/5);
+   const target=drying||!occupied?0:clamp(.028*(s.passengerCount||0)+.05*c.wetClothes+Math.max(fog,humid*(1-.86*air)*
+    (1-.27*clamp(speed/26)))+(c.recirc?.09:0)-(c.ac&&s.on?.32:0));
+   c.mist=approach(c.mist,target,dt,drying?(3.6-2.2*air)*3/c.blower:occupied?19:40);
    let dose=0;
    if(!s.free&&speed>.5)for(const t of wheels){
     if(t.missing||t.weight===0)continue;
@@ -60,9 +142,10 @@ const CarCare=(()=>{
    finish.x=clamp(finish.x-loss);finish.y=clamp(finish.y-loss);
    c.film=clamp(c.film-loss);c.side=clamp(c.side-loss);
    if(elapsed<6)return false;
+   for(const z of c.zones){z.ice=0;z.water=1;}c.frozen=false;
    finish.set(0,0,1,0);c.film=c.side=c.jet=c.cycles=c.wet=0;stopBay();return true;
   }
-  return {c,engine,spray,climate,parked,wash,stopBay};
+  return {c,start,engine,spray,climate,parked,wash,stopBay,repaired(){c.battery=1;if(c.temperature>91)c.temperature=91;}};
  }
  function inBay(x,z,yaw,speed){
   return Math.abs(x)<.44&&Math.abs(z)<.85&&Math.abs(Math.sin(yaw))<.23&&speed<.22;
@@ -105,19 +188,20 @@ const CarCare=(()=>{
    }
    prev=film;if(changed)map.needsUpdate=true;
   }
-  return {map,tick};
+  return {map,tick,reset(){prev=expiry=0;bytes.fill(0);map.needsUpdate=true;}};
  }
  // Patch the real BMW materials so glass damage and camera changes don't
  // leave a second, floating window. Both meshes share model coordinates.
  function surfaces(T,patch,XM,U,c,M,axis,u0,v0,width,height,blades,mobile){
   const sheet=pane(T,width,height,blades,mobile);
-  const weather={value:new T.Vector4()},service={value:new T.Vector4()};
+  const inner={value:new T.Vector4()},lateral={value:new T.Vector4()};
+  const ice={value:new T.Vector4()},weather={value:new T.Vector4()},service={value:new T.Vector4()};
   const patched=new Set();
   function install(mat,kind){
    if(!mat||patched.has(mat))return;
    patched.add(mat);
    patch(mat,'care-'+kind,sh=>{
-    Object.assign(sh.uniforms,{careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
+    Object.assign(sh.uniforms,{careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
@@ -126,7 +210,7 @@ const CarCare=(()=>{
      '#include <project_vertex>','careP=('+position+').xyz;careLocal=transformed;\n#include <project_vertex>');
     let code='';
     if(glass)code=`
-     if(dot(careState,vec4(1.))+careWash.x+careWash.y>.002){
+     if(dot(careState+careIce+careInner+careLateral,vec4(1.))+careWash.x+careWash.y>.002){
      bool frontPane=careP.z<-.55&&abs(careP.x)<.80;
      vec2 q=frontPane?(vec2(careP.x,dot(careP,careAxis))-careBounds.xy)/careBounds.zw:
        vec2(careP.z*.42+careP.x*.57,(careP.y-.94)*1.63);
@@ -147,7 +231,23 @@ const CarCare=(()=>{
      float soap=careWash.x*(.46+.25*cloudy+.15*fleck.r);
      float water=careWash.y*smoothstep(.45,.95,texture2D(careNoise,q*vec2(1.3,.17)+vec2(0.,careWash.z*.56)).b);
      vec3 filmTint=mix(vec3(.32,.21,.11),vec3(.66,.72,.76),careSoil.w);
-     float haze=min(.88,fogging+jet+soap+.38*water);
+     bool rearPane=careP.z>1.3&&abs(careP.x)<.81;
+     float sill=1.-smoothstep(.02,.25,q.y);
+     float frozen=frontPane?mix(mix(careIce.x,careIce.y,border),careIce.z,sill):
+       (rearPane?careIce.w:(careP.x>0.?careLateral.x:careLateral.y));
+     float insideIce=frontPane?mix(mix(careInner.x,careInner.y,border),careInner.z,sill):
+       (rearPane?careInner.w:(careP.x>0.?careLateral.z:careLateral.w));
+     // Thin fern-like branches grow in the cold border of the pane.
+     vec2 crystal=q*vec2(72.,36.)+fleck.rg*.7;
+     float stem=abs(fract(crystal.x+.2*sin(crystal.y))-.5);
+     float branch=abs(fract(crystal.y*2.-stem*3.)-.5);
+     float fern=(1.-smoothstep(.012,.095,min(stem,branch+stem*.12)))*border;
+     frozen=clamp(frozen*(1.+.36*fern)+insideIce*(.69+.31*cloudy),0.,1.);
+     float wire=rearPane?careWash.w*(1.-smoothstep(.03,.45,abs(fract(q.y*12.)-.5))):0.;
+     // Irregular crystal boundary, with narrow thawed bands at heater wires.
+     float frost=smoothstep(.04,.61,frozen*(.65+border*.54)+
+       frozen*(fleck.b+cloudy-1.)*.85)*(1.-wire);
+     float haze=min(.92,fogging*(1.-wire)+jet+soap+.38*water+.89*frost);
      float opacityFilm=min(.92,dust+haze);
      vec3 layerColor=mix(filmTint,vec3(.79,.88,.96),haze/max(.001,dust+haze))*(.19+.81*careSun);
      float combined=diffuseColor.a+(1.-diffuseColor.a)*opacityFilm;
@@ -167,7 +267,7 @@ const CarCare=(()=>{
       float suds=smoothstep(.25,.82,careWash.x*.99+area*.34+spots.b*.2-.32);
       outgoingLight=mix(outgoingLight,vec3(.76,.86,.9)*(.23+.77*careSun)*(.76+.24*spots.g),suds);
      }`;
-    sh.fragmentShader=`uniform vec4 careState,careWash,careBounds,careSoil;
+    sh.fragmentShader=`uniform vec4 careInner,careLateral,careIce,careState,careWash,careBounds,careSoil;
      uniform float careSun; uniform vec3 careAxis;
      uniform sampler2D careNoise,carePaths;
      varying vec3 careP,careLocal;
@@ -190,11 +290,16 @@ const CarCare=(()=>{
    }
    if(['TIRE','DISK','material'].includes(o.material?.name))install(o.material,'wheel');
   });
-  return wx=>{
+  const render=wx=>{
    sheet.tick(c,wx);
    weather.value.set(c.film,c.side,c.mist,c.jet);
-   service.value.set(c.foam,c.rinse,wx.t,0);
+   const [centre,edge,base,rear,left,right]=c.zones;
+   inner.value.set(centre.inside,edge.inside,base.inside,rear.inside);
+   lateral.value.set(left.ice,right.ice,left.inside,right.inside);
+   ice.value.set(centre.ice,edge.ice,base.ice,rear.ice);
+   service.value.set(c.foam,c.rinse,wx.t,c.rearHeat?clamp((rear.temp+8)/12):0);
   };
+  render.reset=sheet.reset;return render;
  }
  return {create,inBay,pane,surfaces,ambient:w=>outside[w]??19};
 })();

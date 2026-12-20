@@ -119,22 +119,17 @@ test('rivulets reverse their direction with airflow and snow never makes water t
   }
 });
 
-test('overlapping beads coalesce and the blade pushes the resulting bead to its outer edge',()=>{
+test('overlapping beads coalesce and even a large bead clears on the first pass',()=>{
   const math=Object.create(Math);
   math.random=()=>.75;
   const sim=load('windshield','Windshield',{Math:math});
   const sheet=sim.create(THREE,pos,uv,2,1,true);
-  const g=sheet.mesh.geometry,{bead,position}=g.attributes;
+  const g=sheet.mesh.geometry,{bead}=g.attributes;
   const b={pu:.6,pv:.4,len:.585,inner:.08,rest:0,limit:1.75};
   sheet.tick(.08,1,0,true,720,[b],0,0);
   assert.equal(g.drawRange.count,1);assert.ok(bead.getX(0)>.008);
-  const angle=()=>Math.atan2(position.getY(0)-b.pv,position.getX(0)-2*b.pu);
   sheet.tick(.001,1,0,true,720,[b],0,1.3);
-  assert.ok(angle()>b.limit*1.3/1.95);
-  sheet.tick(.001,1,0,true,720,[b],1.3,1.92,true);
-  assert.ok(angle()>b.limit);
-  sheet.tick(.0005,1,0,true,720,[b],1.92,1.5);
-  assert.equal(g.drawRange.count,1);assert.ok(angle()>b.limit);
+  assert.equal(g.drawRange.count,0);
 });
 
 test('snowbanks update in place, leave cross streets clear and disappear on thaw',()=>{
@@ -210,18 +205,60 @@ test('tree drifts share the kerb mesh, stay on open ground and grow without rebu
   b.tick(3,at,.1);assert.equal(depth.value,first);
 });
 
-test('a complete rain stroke drains carried beads, then fresh drops arrive',()=>{
+test('rain stays outside the wiped arc and new drops land before the next stroke',()=>{
   for(const rain of [1,2]){
-    const sheet=glass.create(THREE,pos,uv,2,1,true);
-    const blades=[{pu:.18,pv:.06,len:.68,inner:.08,rest:0,limit:1.75}];
-    const tick=(a,b)=>sheet.tick(.05,rain,90,true,600,blades,a,b);
-    for(let i=0;i<30;i++)tick(0,0);
-    assert.ok(sheet.mesh.visible);
-    for(let i=1;i<=12;i++)tick((i-1)*.16,i*.16);
-    for(let i=12;i>=1;i--)tick(i*.16,(i-1)*.16);
-    assert.equal(sheet.mesh.geometry.drawRange.count,0);
-    tick(0,0);assert.ok(!sheet.mesh.visible);
-    for(let i=0;i<6;i++)tick(0,0);
-    assert.ok(sheet.mesh.visible);
+    const math=Object.create(Math);
+    const seeds=[.75,.75,.75,.75,.96,.90,.75,.75];
+    let i=0;math.random=()=>seeds[i++%seeds.length];
+    const sim=load('windshield','Windshield',{Math:math});
+    const sheet=sim.create(THREE,pos,uv,2,1,true);
+    const g=sheet.mesh.geometry,p=g.attributes.position;
+    const blades=[{pu:.6,pv:.4,len:.585,inner:.08,rest:0,limit:1.75}];
+    const tick=(dt,a,b,peak)=>sheet.tick(dt,rain,0,true,600,blades,a,b,peak);
+    const has=x=>Array.from({length:g.drawRange.count},(_,j)=>p.getX(j)).some(v=>Math.abs(v-x)<1e-5);
+    tick(.08,0,0);
+    assert.ok(has(1.5)&&has(1.92));
+    // One frame crosses the top of the sweep before turning back.
+    tick(.00001,.9,.8,true);
+    assert.ok(!has(1.5)&&has(1.92));
+    tick(.08,.8,.8);
+    assert.ok(has(1.5)&&has(1.92));
+    tick(.00001,1.95,0);
+    assert.ok(!has(1.5)&&has(1.92));
+    tick(.04,0,0);
+    assert.ok(has(1.5)&&has(1.92));
   }
+});
+
+test('a shower leaves drops on a thermally simulated pane, then drains without new rainfall',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const step=w=>sheet.tick(.05,w,10,true,600,[],0,0,false,{coastWater:true,glassTemp:8});
+ for(let i=0;i<20;i++)step(2);
+ const count=()=>sheet.mesh.geometry.drawRange.count;
+ const rain=count();assert.ok(rain>0);step(0);assert.ok(count()>0&&count()<=rain);
+ for(let i=0;i<150;i++)step(0);
+ assert.equal(count(),0);assert.ok(!sheet.mesh.visible);
+});
+test('snow remains on cold glass and melts gradually under heat even after snow stops',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const step=(w,t)=>sheet.tick(.1,w,0,true,720,[],0,0,false,{coastWater:true,glassTemp:t});
+ for(let i=0;i<60;i++)step(3,-8);
+ const layer=sheet.mesh.getObjectByName('Windshield snowpack');
+ step(0,-5);assert.ok(layer.visible&&sheet.mesh.visible);
+ for(let i=0;i<70;i++)step(0,15);
+ assert.ok(!layer.visible&&!sheet.mesh.visible);
+});
+test('frozen motor trips, cools and returns to park, dry blades wear faster',()=>{
+ const state=()=>({wm:2,intT:0,cyc:0,a:0,drops:0});
+ const s=state();s.stuck=true;
+ for(let i=0;i<110;i++)glass.motor(s,1/60,0,true,0);
+ assert.ok(s.cutout&&s.blocked&&s.a===0);
+ s.stuck=false;glass.motor(s,1/60,0,false,0);assert.equal(s.a,0);
+ for(let i=0;i<260;i++)glass.motor(s,1/60,0,false,0);
+ assert.ok(!s.blocked&&s.a>0);s.wm=0;
+ for(let i=0;i<100;i++)glass.motor(s,1/60,0,false,0);
+ assert.equal(s.a,0);
+ const dry=state(),wet=state();
+ for(let i=0;i<240;i++){glass.motor(dry,1/60,0,false,0);glass.motor(wet,1/60,2,false,0)}
+ assert.ok(dry.bladeWear>wet.bladeWear*2&&wet.bladeWear>0);
 });

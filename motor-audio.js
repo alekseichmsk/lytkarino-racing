@@ -102,6 +102,8 @@ const MotorAudio=(()=>{
     const pump=tone(wipers,385,'triangle'),jets=layer(wipers,'highpass',2900,.6);
     const washWater=layer(weather,'bandpass',1350,.7),rollers=layer(weather,'lowpass',290,.8);
     const blade=layer(wipers,'bandpass',750,1.8),bladeMotor=tone(wipers,135,'triangle');
+    const metal=layer(rubber,'bandpass',1300,3.1),brakeTone=tone(rubber,2210,'sine');
+    const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
     const passing=layer(exterior,'bandpass',375,.7);
     // Reuse a pair of irregular, overlapping impact trains. A stud hits
@@ -234,6 +236,19 @@ const MotorAudio=(()=>{
       set(whistling.f,670+1750*spool+rev*1060+9*Math.sin(22*clock),.069);
       set(bypass.g,vent*.135,.024);set(bypass.f,950+2000*vent,.04);
       const sp=wheels.speed,motion=clamp(sp/19),a1=wheels.contacts,h=wheels.scrub;
+      let rub=st.scrape||0,squeal=0;
+      for(let i=0;i<4;i++){
+        const b=st.brakes?.[i],wheel=wheels.wheels[i];
+        const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
+        const bind=wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
+        rub=Math.max(rub,bind*(.75+.25*Math.sin(clock*sp*2.65+i)));
+        if(b)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+.4*clamp((b.temperature-400)/150)));
+      }
+      const rollingContact=st.free?0:clamp(sp/4);
+      set(metal.g,rollingContact*rub*.32);set(metal.f,670+sp*18+rub*750);
+      set(brakeTone.g,squeal*rollingContact*.045);
+      set(absPump.g,st.abs?rollingContact*(.09+.065*Math.sin(clock*81)):0,.009);
+      set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));
       const dry=h[0]+h[1]*.81,wet=a1[5]+a1[6]+a1[7],loose=a1[2]+a1[3]+a1[4];
       const sprayLevel=wet*motion*.045+wheels.wet*motion*.15+(h[5]+h[6])* .13+h[7]*.045;
       const grain=h[2]+.6*h[3]+.18*h[4]+.34*h[7]+.31*h[8]+.19*h[9];
@@ -287,10 +302,10 @@ const MotorAudio=(()=>{
       set(washWater.g,(wx.bayWater||0)*(inside?.14:.31),.1);
       set(rollers.g,(wx.brush||0)*(.25+.065*Math.sin(clock*16)),.1);
       const movement=clamp(Math.abs((wx.a||0)-(wx.from||0))/Math.max(.001,dt*5.2));
-      const dryGlass=wx.w===3?.65:clamp(1-rainLevel);
+      const dryGlass=clamp((wx.w===3?.65:1-Math.max(rainLevel,wx.wiperMoisture||0))+.35*(wx.bladeWear||0));
       set(blade.g,movement*(.15+.09*dryGlass),.021);
       set(blade.f,340+movement*560+dryGlass*390+(wx.from>wx.a?110:0),.035);
-      set(bladeMotor.g,.024*movement,.026);
+      set(bladeMotor.g,wx.cutout?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement,.026);
       set(bladeMotor.f,105+movement*98,.035);
       if(wx.peak||wx.from>0&&!wx.a||wx.a>0&&!wx.from){
         burst(wx.peak?290:175,1.6,.114,.51,wipers,t);

@@ -64,7 +64,7 @@ const Powertrain=(()=>{
     const target=coupledDrive?st.turbo*st.boost*clip((st.rpm-1500)/1700):0;
     st.extraBoost=Math.min(st.turbo,approach(st.extraBoost||0,target,dt,target>(st.extraBoost||0)?5:12));
     if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
-    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*st.thr*st.clutch;
+    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.thr*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?
       clip((speed*rpmPerSpeed*connected-1100)/3200)*clip(1-st.thr*6)*(780+st.mode*630)*st.clutch:0;
@@ -78,12 +78,12 @@ const Powertrain=(()=>{
     const left=a.jammed?0:Math.max(0,(a.weight??1)*(1+split)),right=b.jammed?0:Math.max(0,(b.weight??1)*(1-split));
     const available=(left-right)/Math.max(.01,left+right);
     const wheelSlip=(b.spin-a.spin);
-    const lock=st.hb||st.free||!st.on?0:clip(st.thr*1.6);
+    const lock=st.fwd||st.hb||st.free||!st.on?0:clip(st.thr*1.6);
     const target=clip(available*.76+wheelSlip*.24,-.58,.58)*lock;
     st.rearBias=approach(st.rearBias||0,target,dt,lock?12:26);
     const transfer=clip((st.muF||1)-(st.muR||1),-.5,.5);
     const spinning=(a.spin+b.spin-wheels[0].spin-wheels[1].spin)*.5;
-    const load=st.rwd||st.hb||st.free?0:clip((st.along||0)*.009-transfer*.29-spinning*.16,-.21,.13);
+    const load=st.rwd||st.fwd||st.hb||st.free?0:clip((st.along||0)*.009-transfer*.29-spinning*.16,-.21,.13);
     st.axleBias=approach(st.axleBias||0,load,dt,9);
   }
   function reset(st){

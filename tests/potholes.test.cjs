@@ -68,3 +68,16 @@ test('a fast crossing registers a short dip and one burst between physics poses'
   wheel.z=p.z;pits.wheel(wheel);
   assert.ok(wheel.snowKick>0&&wheel.splash===0);
 });
+test('water freezes inside the same basin, supports the tyre and thaws after warmup',()=>{
+ const {pits,candidates}=fixture(),p=candidates[0],wheel={x:p.x,z:p.z,sf:0};
+ pits.advance({roadTemp:10},2,15,2);
+ const before=pits.fill.x;assert.ok(before>.97);
+ pits.advance({roadTemp:-12},4,30,0);pits.wheel(wheel);
+ assert.ok(Math.abs(pits.fill.x+pits.fill.z-before)<1e-6);
+ assert.ok(pits.glaze(p.x,p.z)>.85&&Math.abs(wheel.roadY)<.002&&wheel.pool<.001);
+ assert.equal(pits.glaze(p.x+2,p.z),0);
+ pits.advance({roadTemp:12},0,6,0);
+ assert.ok(pits.fill.z<.5&&pits.pool(p.x,p.z)>.1);
+ pits.advance({roadTemp:12},0,200,0);
+ assert.ok(pits.fill.x+pits.fill.z<.001);
+});
