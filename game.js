@@ -2082,6 +2082,8 @@ let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
 if(/ff=(\d+)/.test(Q)){const n=+/ff=(\d+)/.exec(Q)[1];for(let i=0;i<n;i++){step(1/60);{const k=st.v*3.6;window.__m=window.__m||{};[100,200,250,280].forEach(x=>{if(k>=x-.05&&!window.__m[x]){window.__m[x]=(i/60).toFixed(2);console.log('REACH',x,'kmh at',window.__m[x],'s');}});if(i%600==0)console.log('T',(i/60).toFixed(0),'kmh',k.toFixed(1),'g',st.g+1);if((DRIFT||HBT)&&i%30==0)console.log('D t',(i/60).toFixed(1),'kmh',k.toFixed(0),'beta',((st.beta||0)*57.3).toFixed(1),'yaw',st.r.toFixed(2),'slip',(st.slip||0).toFixed(2),'spin',(st.spin||0).toFixed(2),'steer',st.steer.toFixed(2),'rpm',st.rpm|0,'epb',st.epb,'held',st.held,'thr',st.thr.toFixed(2),'sel',st.sel,'on',st.on);}}}
 let LK=null;{const m=/view=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?(?:,([\d.]+))?/.exec(Q);if(m){const a=+(m[3]||0.8),k=+(m[4]||1.6);LK=[+m[1],+m[2],Math.cos(a)*k,Math.sin(a)*k,k];}}{const m=/lm=([^&]+)/.exec(Q);if(m){const n=decodeURIComponent(m[1]),b=C.b.find(b=>b.n&&b.n.includes(n));if(b){let cx=0,cz=0;b.p.forEach(q=>{cx+=q[0];cz+=q[1];});cx/=b.p.length;cz/=b.p.length;const ang=+(/ang=([-\d.]+)/.exec(Q)||[0,0.6])[1];LK=[cx,cz,Math.cos(ang),Math.sin(ang)];}}}
 let last=performance.now(),fr=0;
+const physicsClock=SimulationClock.create();
+document.addEventListener('visibilitychange',()=>{physicsClock.reset();last=performance.now();});
 // static-transform freezer: top-level leaf meshes that never move skip per-frame matrix compose; any later move is detected same frame and applied
 const FRZ={a:[],snap:[],cand:new Map(),t:0};window.__FRZ=FRZ;
 function frzTick(){const A=FRZ.a,P=FRZ.snap;for(let i=0,j=0;i<A.length;i++,j+=7){const o=A[i],p=o.position,q=o.quaternion,c=o.scale;if(p.x!==P[j]||p.y!==P[j+1]||p.z!==P[j+2]||q.y!==P[j+3]||q.x!==P[j+4]||q.w!==P[j+5]||c.x!==P[j+6]||c.y!==c.x||c.z!==c.x||q.z!==o.userData.__fzq){o.updateMatrix();P[j]=p.x;P[j+1]=p.y;P[j+2]=p.z;P[j+3]=q.y;P[j+4]=q.x;P[j+5]=q.w;P[j+6]=c.x;o.userData.__fzq=q.z;}}
@@ -2140,16 +2142,24 @@ const PF=(()=>{const on=/[?&]perf/.test(Q),N=['stream','physics','npc-ai','cabin
   o+='\nBrake F/R '+(st.brakeTempF??19).toFixed(0)+'/'+(st.brakeTempR??19).toFixed(0)+' °C  capacity '+Math.round((st.brakeFadeF??1)*100)+'/'+Math.round((st.brakeFadeR??1)*100)+'%';
   el.textContent=o;window.__PFS={fps:1000*n/ft,frame:ft/n,cpu:cpu/n,gpu:gpuMs,calls:P.calls,tris:P.tris,cMir:P.cc[9]-P.cc[8],cRc:P.cc[10]-P.cc[9],cMain:P.cc[11]-P.cc[10],parts:Object.fromEntries(N.map((x,k)=>[x,+(acc[k]/n).toFixed(2)]))};acc.fill(0);mx.fill(0);n=0;ft=0;fmax=0;cpu=0;cmax=0;}};return P;})();window.__PF=PF;
 function frame(t){
- if(tour.playing){tour.playback(Math.min(.06,(t-last)/1000));last=t;requestAnimationFrame(frame);return;}
+ if(tour.playing){physicsClock.reset();tour.playback(Math.max(0,Math.min(.06,(t-last)/1000)));last=t;requestAnimationFrame(frame);return;}
  if(document.hidden||window.__NAV?.FM?.open||trial.paused||tour.paused){
   patrolAudio(AU,patrol.state,TNOW,!chase,0);
-  last=t;DRS.reset();POST.ft=POST.fc=0;requestAnimationFrame(frame);return;
+  physicsClock.reset();last=t;DRS.reset();POST.ft=POST.fc=0;requestAnimationFrame(frame);return;
  }
  PF.b();
  blocks.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,S.fog.far,DRS.level,st.vx,st.vz,topv);
- if(!PCAR.sp&&PCAR.clear){PCAR.sp=1;PCAR.clear(st.x,st.z,14);}GSTR.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,LK&&!LK.g?(LK.g=1):0);WIND.value=t/1000;{const wp=LK?null:(chase?chaseCam:cam).getWorldPosition(_v3),cx=LK?LK[0]:wp.x,cz=LK?LK[1]:wp.z;NEAR.tick(cx,cz);satTick(cx,cz);district.tick(cx,cz,DRS.level,tour.c.autumn);ridge.tick(cx,cz,S.fog.far,WIND.value);if(GRASS.tick&&WX.w<3)GRASS.tick(cx,cz);}PF.m(0);if(!window.__cabNS){window.__cabNS=1;cab.traverse(o=>{if(o.isMesh)o.castShadow=false;});}if(/pf/.test(Q)){R.info.autoReset=false;R.info.reset();}const elapsed=t-last,wall=Math.max(0,Math.min(.05,elapsed*.001))||1/60;
+ if(!PCAR.sp&&PCAR.clear){PCAR.sp=1;PCAR.clear(st.x,st.z,14);}GSTR.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,LK&&!LK.g?(LK.g=1):0);WIND.value=t/1000;{const wp=LK?null:(chase?chaseCam:cam).getWorldPosition(_v3),cx=LK?LK[0]:wp.x,cz=LK?LK[1]:wp.z;NEAR.tick(cx,cz);satTick(cx,cz);district.tick(cx,cz,DRS.level,tour.c.autumn);ridge.tick(cx,cz,S.fog.far,WIND.value);if(GRASS.tick&&WX.w<3)GRASS.tick(cx,cz);}PF.m(0);if(!window.__cabNS){window.__cabNS=1;cab.traverse(o=>{if(o.isMesh)o.castShadow=false;});}if(/pf/.test(Q)){R.info.autoReset=false;R.info.reset();}const elapsed=t-last,wall=Math.max(0,Math.min(.05,elapsed*.001));
  st.slow=Math.max(0,st.slow-wall);
- const dt=st.slow&&!trial.active?wall*.32:wall;last=t;advanceSky(dt);if(TST&&/fast/.test(Q)){const fd=+(Q.match(/fdt=([\d.]+)/)||[0,1/60])[1];for(let i=0;i<Math.round(.2/fd);i++)step(fd);}else trial.tick(dt);
+ const dt=st.slow&&!trial.active?wall*.32:wall;last=t;advanceSky(dt);
+ if(TST&&/fast/.test(Q)){
+  physicsClock.reset();
+  const fd=+(Q.match(/fdt=([\d.]+)/)||[0,1/60])[1];
+  for(let i=0;i<Math.round(.2/fd);i++)step(fd);
+ }else{
+  physicsClock.advance(dt,h=>{trial.tick(h);if(trial.paused)return false;});
+  trial.render();
+ }
  const speedFraction=Math.max(0,Math.min(1,(Handling.groundSpeed(st)-8)/35));
  const lensTarget=GFX.on?speedFraction*speedFraction*(3-2*speedFraction):0;
  speedLens+=(lensTarget-speedLens)*(1-Math.exp(-dt*3.6));
@@ -3051,6 +3061,7 @@ setTimeout(gsetApply,0);
 // free drive stops the car before spawning ordinary traffic around it.
 let previousDestination;
 function trialStop(){
+ physicsClock.reset();
  clearDrivingInput();Impacts.reset(st);Powertrain.reset(st);tyres.reset();repairCar();
  Object.assign(st,{v:0,vl:0,vx:0,vz:0,r:0,afR:0,arR:0,beta:0,gs:0,along:0,alat:0,
    thr:0,brk:0,steer:0,frontAngle:0,rearAngle:0,cruise:0,g:0,shift:0,rpm:800,

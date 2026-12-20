@@ -379,6 +379,10 @@ const TrialView=(()=>{
         if(s.elapsed-s.lastSplit>1.65)split.hidden=true;
       }
       if(pulse<=0&&count>0)cue(String(Math.ceil(count)),count);
+    }
+    function render(){
+      if(!session||panel)return;
+      const s=session.state,c=s.course;
       flags.update(s,3-count+s.elapsed);
       if((redraw++%4)===0)drawRadar(c);
       field('trialTime',clock(s.elapsed));
@@ -390,7 +394,7 @@ const TrialView=(()=>{
       field('trialStep','Створы  '+s.index+' / '+c.gates.length);
       $('trialProgress').style.transform='scaleX('+clamp01(s.distance/c.length)+')';
     }
-    return {open,tick,get active(){return !!session;},get paused(){return !!panel;},
+    return {open,tick,render,get active(){return !!session;},get paused(){return !!panel;},
       get state(){return session?.state;},get countdown(){return count;}};
   }
   const clamp01=v=>Math.max(0,Math.min(1,v));

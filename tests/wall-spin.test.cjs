@@ -5,6 +5,7 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
+const clock=runInNewContext(read('simulation-clock')+'\nSimulationClock');
 const modules=['impacts','handling','tyres','touring','weather','car-care','powertrain','drive-effects'].map(read).join('\n');
 // Run the game's actual pedal, drivetrain, collision and tyre update order.
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
@@ -99,4 +100,29 @@ test('one dry tread patch per spinning tyre, no duplicate quads at rest or dry m
       assert.ok(a.getX(0)*a.getX(6)<0);
     }
   }
+});
+
+test('the fixed frame clock runs identical real game steps at 30, 60 and 120 fps',()=>{
+  function drive(framesPerSecond){
+    const car=rig({wall:false});
+    const timer=clock.create();
+    let ticks=0,peak=0;
+    for(let frame=0;frame<framesPerSecond*9;frame++){
+      timer.advance(1/framesPerSecond,dt=>{
+        car.inputs.gas=ticks<240?.8:0;
+        car.inputs.steer=ticks>=60&&ticks<160?.32:0;
+        car.inputs.brk=ticks>=240?1:0;
+        car.step(dt);
+        peak=Math.max(peak,car.st.v);
+        ticks++;
+      });
+    }
+    const {x,z,h,v,brakeTempF,brakeTempR}=car.st;
+    assert.equal(ticks,540);
+    assert.equal(v,0);
+    assert.ok(peak>10&&brakeTempF>20&&Math.abs(h)>.25);
+    return {x,z,h,v,brakeTempF,brakeTempR,peak};
+  }
+  assert.deepEqual(drive(30),drive(60));
+  assert.deepEqual(drive(120),drive(60));
 });
