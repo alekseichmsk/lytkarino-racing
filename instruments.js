@@ -16,6 +16,7 @@ const VehicleInstruments=(()=>{
    ['Двигатель',['Момент','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
    ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар']],
+   ['Помощники',['ABS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
    ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Глубина воды']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
@@ -59,6 +60,15 @@ const VehicleInstruments=(()=>{
    put(rows['Полуоси'],d.axles.map(x=>Math.round(100*(1-x))).join(' / ')+'%',d.axles.some(x=>x>0));
    put(rows['Интеркулер'],pct(1-d.intercooler),d.intercooler>.35);
    const four=(a,key,n=0)=>a?.map(b=>b[key]?.toFixed(n)??'—').join(' / ')||'—';
+   const status=(enabled,active)=>!enabled?'Выкл':active?'Работает':'Готов';
+   put(rows['ABS'],s.absFault?'Датчик':status(s.absOn,s.abs),!!s.absFault);
+   put(rows['Антибукс'],status(s.tcOn,s.tc));
+   put(rows['DSC'],status(s.dscOn,s.dsc));
+   put(rows['Уклон'],((s.roadGrade||0)*100).toFixed(1)+'%');
+   put(rows['Старт в гору'],s.hillTime>0?s.hillTime.toFixed(1)+' с':status(s.hillOn,false));
+   put(rows['Баланс тормозов'],pct(s.brakeBias)+' / '+pct(1-s.brakeBias));
+   put(rows['Скольжение оси'],s.understeer>.25?'Снос передней':s.oversteer>.25?'Занос задней':'—');
+   put(rows['Аквапланирование'],pct(Math.max(...(s.hydro||[0]))));
    put(rows['Комплект'],['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные'][s.rubber]||'—');
    put(rows['Ход, мм'],s.casings?.map(a=>Math.round(1000*(a.stroke||0))).join(' / ')||'—');
    put(rows['Диски, °C'],four(s.brakes,'temperature'),!!s.vaporLock);

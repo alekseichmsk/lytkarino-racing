@@ -80,7 +80,7 @@ const CityWeather=(()=>{
   function depthScale(level){
     return level<=1?.57*level:.57+.43*(level-1);
   }
-  function contact(st,w,surface,sin,cos,rainLevel,pool,glaze){
+  function contact(st,w,surface,sin,cos,rainLevel,pool,glaze,sampleSurface,surfaces){
     const level=w>=3?0:rainLevel??w;
     const base=w>=3?grip(w,surface,st.road,st.x,st.z):
       wetGrip(surface,st.road,level);
@@ -90,7 +90,7 @@ const CityWeather=(()=>{
     const lift=st.hydro??=new Float32Array(4);
     const frost=st.wheelIce??=new Float32Array(4);
     water.fill(0);lift.fill(0);frost.fill(0);
-    if((!level&&w<3&&!glaze)||!st.road){
+    if(!sampleSurface&&((!level&&w<3&&!glaze&&!pool)||!st.road)){
       st.grip=st.gripFront=st.gripRear=base;
       if(w===3)st.snowDrag=940;
       return;
@@ -103,15 +103,19 @@ const CityWeather=(()=>{
     function tyre(d,side){
       const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
       const i=index++;
+      const sf=sampleSurface?sampleSurface(x,z):0;
+      const material=surfaces?.[sf]||surface;
+      if(sf>1)return grip(w,material,false,x,z);
       const ice=frost[i]=glaze?glaze(x,z):0;
-      const road=rainScale?base:grip(w,surface,true,x,z);
+      const road=rainScale?wetGrip(material,true,level):grip(w,material,true,x,z);
       const traction=road+(Math.min(.145,road)-road)*ice;
       if(!rainScale&&w>=3)return traction;
       const depth=Math.max(rainScale?puddle(x,z)*rainScale:0,pool?pool(x,z):0);
       const t=st.competition?null:st.casings?.[i];
       const drainage=t?Math.max(.5,Math.min(1.35,Math.sqrt(Math.max(.2,t.pressure/2.4))*
         (.68+.32*t.tread)*Math.pow(Math.max(.2,t.load),.12)/Math.sqrt(t.width))):1;
-      const hydro=smooth((kmh/drainage-39)/73);
+      // Deep pools support the tread earlier than a thin film.
+      const hydro=smooth((kmh/drainage-46+14*depth)/73);
       water[i]=depth;lift[i]=depth*hydro;
       hydraulic+=.25*lift[i];
       st.water+=.25*depth;
@@ -126,7 +130,7 @@ const CityWeather=(()=>{
     st.waterPull*=780;
     st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+hydraulic*1.25);
     st.slippery=Math.max(st.slippery,.23*(frost[0]+frost[1]+frost[2]+frost[3]));
-    if(w===3)st.snowDrag=290+950*(.475-st.grip);
+    if(w===3)st.snowDrag=st.road?290+950*(.475-st.grip):940;
   }
   function winter(T,scene,mobile,road,U){
     // Interleave close flurries and a deeper curtain of fine snow. Both

@@ -51,10 +51,11 @@ const Handling=(()=>{
   const brakeEfficiency=t=>1-.82*ramp(t,350,670);
   function resetBrakes(st){
     st.roadAngles=null;st.shaftReaction=0;
+    st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
     st.brakeBias=rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
-      temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
+      temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,valveTime:0,relief:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
       fx:0,fy:0,capacity:0,alpha:0,driveNm:0,reactionNm:0,
       wear:0,discWear:0,wet:0,damage:0,seized:0,sensor:true,
       load:0,force:0,torque:0,pressure:0,work:0,abs:false,locked:false,fade:1
@@ -69,7 +70,7 @@ const Handling=(()=>{
       resetBrakes(st);
       for(let i=0;i<4;i++)st.brakes[i].temperature=(i<2?f:r)??st.brakes[i].temperature;
     }
-    st.absFault=false;st.shaftReaction=0;
+    st.absFault=false;st.shaftReaction=st.absPulse=0;
     // Repeated applications consume stored assistance while the engine
     // is stopped. Keeping the pedal down does not repeatedly drain it.
     const rise=Math.max(0,st.brk-(st.lastPedal||0));
@@ -86,6 +87,7 @@ const Handling=(()=>{
       b.stabilityForce=b.fx=b.fy=b.driveNm=b.reactionNm=b.capacity=0;
       b.work=b.force=b.pressure=b.torque=b.load=0;
       b.abs=b.locked=false;
+      if(!st.absOn||!b.sensor||speed<1.2||!st.brk||st.free)b.relief=b.valveTime=0;
       if(!b.sensor)st.absFault=true;
       const air=st.brakeAmbient??19;
       b.temperature=air+(b.temperature-air)*Math.exp(-dt*(.009+Math.min(55,speed)*.00068+water*.015));
@@ -113,7 +115,7 @@ const Handling=(()=>{
   }
   // Split the axle budget once. Preserve combined-slip limits in the
   // chassis solver. A pad does no work on a stationary/locked rotor.
-  function axleBrake(st,i,load,limit,turn,travel,park){
+  function axleBrake(st,i,load,limit,turn,travel,park,h){
     const front=i===0;
     const split=(front?st.splitF:st.splitR)||0;
     const mu=(front?st.gripFront:st.gripRear)??st.grip??1;
@@ -138,9 +140,18 @@ const Handling=(()=>{
       const demand=requested*pressure*r.fade;
       const bind=r.seized*3100;
       let service=demand;
-      if(st.absOn&&r.sensor&&demand>cap*reserve){
-        service=cap*reserve;r.abs=true;st.abs=1;
-      }
+      // Unload, hold and rebuild each circuit at its own wheel limit.
+      // At walking pace stop cycling the valves to settle without chatter.
+      if(st.absOn&&r.sensor&&!park&&demand>cap*reserve){
+        const surge=ramp(demand/Math.max(1,cap),.95,2.6);
+        const cycle=.073+.012*surge;
+        r.valveTime=travel>h*1.2?(r.valveTime+h)%cycle:0;
+        const phase=r.valveTime/cycle;
+        const release=ramp(phase,0,.16)*(1-ramp(phase,.26,.96));
+        r.relief=release*(.018+.029*surge)*ramp(travel/h,1.2,3);
+        service=cap*reserve*(1-r.relief);
+        if(r.valveTime){r.abs=true;st.abs=1;st.absPulse=Math.max(st.absPulse,release);}
+      }else r.valveTime=r.relief=0;
       r.pressure=st.masterPressure*pressure*(demand?service/demand:1);
       r.locked=service+bind>cap&&travel>0;
       if(r.locked)st.lock=1;
@@ -240,6 +251,35 @@ const Handling=(()=>{
     const t=clamp(value,0,1);
     return t+(mode===2?.42:mode===0?-.38:0)*t*(1-t);
   }
+  // The height grid is measured in decimetres, +Z along rows.
+  // Use a centred secant to smooth the corners between 109 m samples.
+  function roadGrade(grid,x,z,sin,cos){
+    if(!grid)return 0;
+    const n=grid.n,scale=(n-1)/grid.s;
+    function heightAt(d){
+      const a=(x+sin*d)*scale+(n-1)*.5,b=(z+cos*d)*scale+(n-1)*.5;
+      if(a<0||b<0||a>=n-1||b>=n-1)return NaN;
+      const i=Math.floor(a),j=Math.floor(b),k=j*n+i,y=grid.h;
+      return blend(blend(y[k],y[k+1],a-i),blend(y[k+n],y[k+n+1],a-i),b-j);
+    }
+    const grade=(heightAt(14)-heightAt(-14))/280;
+    return Number.isFinite(grade)&&Math.abs(grade)>.012?clamp(grade,-.105,.105):0;
+  }
+  function hill(st,dt,speed,drive,handbrake,mass){
+    const grade=st.roadGrade||0;
+    if(!grade){st.hillTime=0;return 0;}
+    const pull=mass*g*grade/Math.hypot(1,grade);
+    const direction=st.sel==='D'?1:st.sel==='R'?-1:0;
+    const available=rotors.pedal*.5*((st.fluidBrakeA??1)+(st.fluidBrakeB??1))*
+      Math.min(...st.brakes.map(b=>b.fade*b.fluidFactor));
+    const canHold=Math.min(available*.32,mass*g*(st.grip??1))>=Math.abs(pull);
+    const ready=st.hillOn!==false&&st.on&&speed<.26&&direction*grade>.018&&
+      !handbrake&&!st.epb&&!st.held&&canHold;
+    if(!ready||direction*drive>=Math.abs(pull))st.hillTime=0;
+    else if(st.brk>.32)st.hillTime=1.8;
+    else st.hillTime=Math.max(0,(st.hillTime||0)-dt);
+    return st.hillTime>0||speed<.13&&(st.masterPressure*available>=Math.abs(pull)&&canHold||handbrake)?0:pull;
+  }
   function integrate(st,dt,u,v,drive,handbrake,surface,mass){
     const payload=Math.max(0,mass-2420);
     const rear=1.525-(st.payloadMoment||0)/mass,front=wheelbase-rear;
@@ -247,6 +287,7 @@ const Handling=(()=>{
     const speed=Math.hypot(u,v), fast=ramp(speed,12,27);
     prepBrakes(st,dt,speed);
     if(st.free){
+      st.hillTime=st.tractionCut=st.understeer=st.oversteer=0;
       for(const b of st.brakes)b.omega=(b.omega??0)*Math.exp(-1.35*dt);
       brakeHeat(st);
       // Conserve world-space velocity through yaw. Only body contact
@@ -265,6 +306,19 @@ const Handling=(()=>{
       const share=weights?weights[i]/Math.max(.001,weights[i]+weights[i^1]):.5;
       st.brakes[i].load=mass*g*(i<2?rear:front)/wheelbase*share;
     }
+    const slope=hill(st,dt,speed,drive,handbrake,mass);
+    if(st.hillTime>0)drive=0;
+    // Use measured tread overspeed, ignoring the inner/outer speed
+    // difference of a rolling turn. Reapply torque slower than the cut.
+    const regulate=st.tcOn&&!handbrake&&!st.absFault&&speed>2&&st.brk<.025;
+    let spin=0;
+    if(regulate&&st.tyreContacts)for(const w of st.tyreContacts){
+      if(w.missing||w.jammed||(w.front?st.rwd:st.fwd))continue;
+      spin=Math.max(spin,(w.slipRatio||0)*Math.sign(drive));
+    }
+    const reduction=regulate?ramp(spin,.11,.48)*.47:0;
+    st.tractionCut=regulate?blend(st.tractionCut||0,reduction,1-Math.exp(-dt*(reduction?28:7))):0;
+    if(drive*u>0)drive*=1-st.tractionCut;
     const lockAngle=steeringLock(speed);
     const rackInput=st.steer*(1-.065*fast*(1-st.steer*st.steer));
     // A tug disengages drive to the rear wheels. When the lever is released,
@@ -325,7 +379,9 @@ const Handling=(()=>{
     // relax its stored slip. Settle the whole chassis, never one axis
     // of a moving slide. Leave the steering rack and gear engaged.
     const breakaway=260+(st.jamDrag||0)+(st.jammed?(st.extraDrag||0)+(st.bendDrag||0):0);
-    const canSettle=handbrake||Math.abs(drive)<breakaway||st.brk>.2&&Math.abs(drive*(1-st.brk))<300;
+    st.understeer=st.oversteer=0;
+    const canSettle=handbrake||Math.abs(drive-slope)<breakaway||!slope&&st.brk>.2&&Math.abs(drive*(1-st.brk))<300;
+    if(st.tractionCut>.02)st.tc=1;
     for(let i=0;i<n;i++){
       if(canSettle&&u*u+v*v+(rear*r)**2<.13**2){
         u=v=r=ax=ay=af=ar=0;
@@ -356,7 +412,10 @@ const Handling=(()=>{
       // perfect rolling contact. Only excess slip needs DSC correction.
       const rollingBeta=assist&&speed<11?Math.atan2(rear*r+u*Math.tan(rearDelta),den):0;
       const skid=ramp(Math.abs(beta-rollingBeta*(1-ramp(speed,6,11))),.017,.055);
-      const cut=assist?mode.stability*Math.max(saturation*.78,skid):0;
+      const error=Math.abs(af)-Math.abs(ar);
+      st.understeer=ramp(error,.035,.16)*ramp(u,4,12);
+      st.oversteer=ramp(-error,.025,.135)*ramp(u,4,12);
+      const cut=assist?mode.stability*Math.max(saturation*.78,skid,.88*st.oversteer):0;
       const demand=drive*(1-cut);
       let fxF=demand*(1-split),fxR=demand*split;
       // Record the requested drive force before TC and the brake forces.
@@ -385,8 +444,8 @@ const Handling=(()=>{
       const curve=speed*speed*Math.abs(Math.tan(delta)-Math.tan(rearDelta))/wheelbase;
       const turn=Math.max(ramp(curve/Math.max(.5,mu*g),.12,1.02),ramp(Math.abs(beta),.01,.06));
       const travel=Math.abs(u)>.12?h*Math.abs(u):0;
-      axleBrake(st,0,zF,limF,turn,travel,false);
-      axleBrake(st,2,zR,limR,turn,travel,handbrake);
+      axleBrake(st,0,zF,limF,turn,travel,false,h);
+      axleBrake(st,2,zR,limR,turn,travel,handbrake,h);
       const fl=st.brakes[0],fr=st.brakes[1],rl=st.brakes[2],rr=st.brakes[3];
       const locked=fl.locked&&fr.locked;
       if(handbrake){fxR=0;fxF=clamp(fxF,-limF*.19,limF*.19);}
@@ -399,7 +458,7 @@ const Handling=(()=>{
         const target=clamp(steerYaw,-limit,limit);
         const excess=r-clamp(r,-limit,limit);
         const recovery=ramp(Math.abs(r),.012,.12)*(1-ramp(Math.abs(delta),.001,.032));
-        const damping=excess*20+(r-target)*recovery*6+skid*(r-target)*3;
+        const damping=excess*20+(r-target)*(recovery*6+skid*3+st.understeer*2.5+st.oversteer*3.5);
         const requested=inertia*mode.stability*(beta*skid*15*clamp(-r*Math.sign(beta)*9,0,1)-damping);
         moment=clamp(requested,-limR*.57,limR*.57);
         if(Math.abs(moment)>320||cut>.12)st.dsc=1;
@@ -446,7 +505,7 @@ const Handling=(()=>{
         if(ideal*r>=0&&Math.abs(r)<Math.abs(ideal))moment+=inertia*3.4*(1-ramp(u,12,22))*(ideal-r);
       }
       const resist=.55*u*Math.abs(u)+Math.sign(u)*(260+(st.extraDrag||0)+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
-      ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist)/mass;
+      ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-slope)/mass;
       if(st.jamDrag){
         // Clip the friction impulse at rest, including reverse and creep.
         // A binding wheel must never accelerate the car backwards.
@@ -519,5 +578,5 @@ const Handling=(()=>{
     st.alat=groundSpeed(st)>1?ay:0;
     st.slip=slip*(st.road?1:.5);
   }
-  return {controller,touchBrake,pedal,resetBrakes,groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
+  return {roadGrade,controller,touchBrake,pedal,resetBrakes,groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
 })();

@@ -1626,7 +1626,7 @@ function lightTick(){
  if(typeof HB!='undefined'&&((fr&7)===0||mask!==lightTick.mask)){lightTick.mask=mask;lightsUpd();}
  street.U.beamPose.value.set(st.x,st.z,Math.sin(st.h),Math.cos(st.h));
  street.U.beamStrength.value=lights?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
- const L=XM.L;if(!XM.ok||!L)return;const indOn2=indOn||LTQ.ih,brk=st.brk>.1||st.held||st.hb||LTQ.brk,tail=lights||tod==2,iL=(st.haz||st.ind===-1)&&indOn2,iR=(st.haz||st.ind===1)&&indOn2,rev=st.sel==='R',night=tod==2?1:tod==1?.6:.25;
+ const L=XM.L;if(!XM.ok||!L)return;const indOn2=indOn||LTQ.ih,brk=st.brk>.1||st.held||st.hillTime>0||st.hb||LTQ.brk,tail=lights||tod==2,iL=(st.haz||st.ind===-1)&&indOn2,iR=(st.haz||st.ind===1)&&indOn2,rev=st.sel==='R',night=tod==2?1:tod==1?.6:.25;
  rearGlow(chase&&(brk||tail)&&(tod!==0||WX.w>0),WX.w===3?0:WX.w===4?1:WX.w,(brk?.68:.24)*Math.min(1,night+WX.w*.25),rideHeight);
  BMW.updateLights(L,st.on&&!st.dark,lights&&!st.dark,HB.hi&&!st.dark,tail,brk,iL,iR,rev);
 }
@@ -1653,7 +1653,7 @@ function bodyTick(dt){lightTick();gfxTick(dt);const delta=st.frontAngle||0;
   w.g.rotation.y=(st.roadAngles?.[i]??(w.f?delta:(st.rearAngle||0)))+(hub?.toe||0);
   const omega=(st.jammed&(1<<i))?0:tyres.wheels[i].omega;
   w.sp.rotation.x+=omega*dt;});
- tailM.color.setHex(st.brk>.1||st.held||st.hb?0xff1010:(lights?0x8a1010:0x400606));revM.color.setHex(st.sel==='R'?0xffffff:0x333333);
+ tailM.color.setHex(st.brk>.1||st.held||st.hillTime>0||st.hb?0xff1010:(lights?0x8a1010:0x400606));revM.color.setHex(st.sel==='R'?0xffffff:0x333333);
  body.children.forEach(o=>{if(o.userData.side){const on=(st.haz||st.ind===o.userData.side*-1||st.ind===o.userData.side)&&indOn;}});
  const iL=(st.haz||st.ind===-1)&&indOn,iR=(st.haz||st.ind===1)&&indOn;body.children.forEach(o=>{if(o.userData.side){o.material=o.userData.side>0?(iL?indOnM:indM):(iR?indOnM:indM);}});
  if(chase){const s=Math.sin(st.h),c=Math.cos(st.h);const hb2=st.h+(st.beta||0)*.6+CA,s3=Math.sin(hb2),c3=Math.cos(hb2);// Smooth the direction of the boom, not the car position. A position
@@ -1733,7 +1733,7 @@ function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=Powertrain.label(
 PT('spawn');// ---------- spawn ----------
 let best=null,bl=1e9;major.forEach(r=>{for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),D=Math.hypot(a[0],a[1]);if(L>60&&D<bl){bl=D;best=[a,b];}}});
 const h0=Math.atan2(best[1][0]-best[0][0],best[1][1]-best[0][1]),off=1.6;
-const DEMO0=demo||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,held:false,epb:false,launch:0,pdc:9};
+const DEMO0=demo||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
 const start=JSON.parse(JSON.stringify(st));
 // road lookup grid (for grip)
 // per-surface physics: [grip dry, grip wet, rolling-resistance factor, soft-ground drag factor, bump amplitude m] for asphalt, plitka, gravel, dirt, grass
@@ -1828,7 +1828,7 @@ const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.
 function resetToRoad(){
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();
  Object.assign(st,JSON.parse(JSON.stringify(start)));
- if(st.transmission===2)st.sel='N';
+ st.drove=false;st.roadGrade=0;if(st.transmission===2)st.sel='N';
  updGsel();
 }
 function setGear(g){const sp=Handling.groundSpeed(st)*3.6;if(g===st.sel)return;if(sp>3&&!(g==='N'))return flash();
@@ -2079,10 +2079,12 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.passengerCount=passengers;
  st.payloadMoment=freight*1.36+passengers*75*.35;
  st.competition=trial.active;
+ if(Handling.groundSpeed(st)>1)st.drove=true;
+ st.roadGrade=!DYNO&&!trial.active&&st.road&&st.drove?Handling.roadGrade(window.HGT,st.x,st.z,s,c):0;
  const moisture=CityWeather.moisture(st,WX.w,WX.rainLevel,dt,trial.active||DYNO);
  if(!DYNO)pits.advance?.(st,WX.w,dt,WX.rainLevel??CityWeather.rain(WX.w));
  CityWeather.contact(st,WX.w,SF,s,c,moisture,DYNO?null:pits.pool,
-   !DYNO&&pits.fill?.z>.001?pits.glaze:undefined);
+   !DYNO&&pits.fill?.z>.001?pits.glaze:undefined,DYNO?null:tyreSurface,SURF);
  st.snowPull=0;
  st.tyreContacts=tyres.wheels;
  st.clearance=.21+(trial.active?0:tour.c.height*.01);
@@ -2729,7 +2731,7 @@ let rcHL=null,rcHN=-1;function rcHideList(){let n=0;cab.traverse(()=>n++);if(rcH
  const pw=document.createElement('b');
  pw.id='bPow';pw.title='Двигатель (Enter)';ui.insertBefore(pw,ui.firstChild);
  pw.onclick=()=>{audioInit();engineToggle();};pw.addEventListener('touchstart',e=>{e.preventDefault();audioInit();engineToggle();},{passive:false});
- addEventListener('keydown',e=>{if(e.repeat)return;const c=e.code;if(c=='Enter'){audioInit();engineToggle();}if(c=='KeyZ'||c=='KeyQ')ind(-1);if(c=='KeyX')ind(1);if(c=='KeyH')ind('h');if(c=='KeyC'&&!(window.__PLY&&__PLY.foot))cruise();if(c=='KeyU')st.hud=!st.hud;if(c=='KeyO')st.autohold=!st.autohold;if(c=='KeyJ'&&e.shiftKey)st.epb=!st.epb;if(c=='KeyK')ambient();});}
+ addEventListener('keydown',e=>{if(e.repeat)return;const c=e.code;if(c=='Enter'){audioInit();engineToggle();}if(c=='KeyZ'||c=='KeyQ')ind(-1);if(c=='KeyX')ind(1);if(c=='KeyH')ind('h');if(c=='KeyC'&&!(window.__PLY&&__PLY.foot))cruise();if(c=='KeyU')st.hud=!st.hud;if(c=='KeyO'){st.autohold=!st.autohold;if(!st.autohold)st.held=false;}if(c=='KeyJ'&&e.shiftKey)st.epb=!st.epb;if(c=='KeyK')ambient();});}
 {const m=/sel=([PRND])/.exec(Q);if(m){st.sel=m[1];updGsel();}if(Q.includes('hud'))st.hud=true;if(Q.includes('ind'))st.ind=1;if(Q.includes('amb')&&!/amb=\d/.test(Q))ambient();}
 setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0';},9000);
 {const ui=document.getElementById('ui');const b=document.createElement('b');b.id='bCam';b.innerHTML=ICO('cam');b.title='Вид (V) · На стоянке проведите по экрану для осмотра BMW';ui.insertBefore(b,document.getElementById('fs'));const f=e=>{e&&e.preventDefault();setChase(!chase);};b.onclick=f;b.addEventListener('touchstart',f,{passive:false});addEventListener('keydown',e=>{if(e.code=='KeyV'&&!e.repeat&&!(window.__PLY&&__PLY.foot))setChase(!chase);});if(Q.includes('chase'))setChase(true);}
@@ -3074,7 +3076,8 @@ setTimeout(gsetApply,0);
   ['Круиз',cruise,()=>!!st.cruise],
   ['Проекция',()=>st.hud=!st.hud,()=>st.hud],
   ['Эл. ручник',()=>st.epb=!st.epb,()=>st.epb],
-  ['Auto Hold',()=>st.autohold=!st.autohold,()=>st.autohold],
+  ['Auto Hold',()=>{st.autohold=!st.autohold;if(!st.autohold)st.held=false;},()=>st.autohold],
+  ['Старт в гору',()=>st.hillOn=!st.hillOn,()=>st.hillOn],
   ['Подсветка',ambient,()=>true,()=>'Цвет'],
   ['Время',()=>{tod=(tod+1)%3;applyTod();},()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
@@ -3214,8 +3217,8 @@ const driveUI=(()=>{
   if(speed.textContent!==k)speed.textContent=k;
   if(gear.textContent!==g)gear.textContent=g;
   const ice=WX.w>=3,spinning=tyres.spin>.16;
-  if(ice||spinning||speed.hasAttribute('data-cold')){
-   const status=spinning?(st.tc?'TC':'БУКС'):!ice?'':st.abs?'ABS':st.tc?'TC':st.dsc?'DSC':WX.w===4?'ЛЁД':'СНЕГ';
+  if(ice||spinning||st.abs||st.hillTime||st.dsc||st.tc||speed.hasAttribute('data-cold')){
+   const status=st.hillTime?'HOLD':st.abs?'ABS':st.tc?'TC':st.dsc?'DSC':spinning?'БУКС':!ice?'':WX.w===4?'ЛЁД':'СНЕГ';
    if(status!==speed.dataset.cold){
     if(status)speed.dataset.cold=status;else delete speed.dataset.cold;
    }

@@ -268,7 +268,7 @@ const MotorAudio=(()=>{
       const rollingContact=st.free?0:clamp(sp/4);
       set(metal.g,rollingContact*rub*.32);set(metal.f,670+sp*18+rub*750);
       set(brakeTone.g,squeal*rollingContact*.045);
-      set(absPump.g,st.abs?rollingContact*(.09+.065*Math.sin(clock*81)):0,.009);
+      set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));
       const dry=h[0]+h[1]*.81,wet=a1[5]+a1[6]+a1[7],loose=a1[2]+a1[3]+a1[4];
       const sprayLevel=wet*motion*.045+wheels.wet*motion*.15+(h[5]+h[6])* .13+h[7]*.045;
