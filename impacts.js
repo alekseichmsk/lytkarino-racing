@@ -117,15 +117,18 @@ const Impacts=(()=>{
   }
   function reset(st){
     st.slide=st.catchTime=st.driftSide=st.impactCut=st.hb=st.yawStep=0;
-    st.beta=st.afR=st.arR=st.spin=st.slip=st.slick=0;
+    st.blockedDelta=st.beta=st.afR=st.arR=st.spin=st.slip=st.slick=0;
     st.muF=st.muR=undefined;
   }
   function strike(st,hit,kind,notify,other){
     const {nx,nz,cx,cz,depth}=hit;
-    st.x+=nx*(depth+.001);st.z+=nz*(depth+.001);
     const r=st.r||0,dx=st.vx-(other?other.sin*other.v:0),dz=st.vz-(other?other.cos*other.v:0);
     const arm=cz*nx-cx*nz;
     const speed=-(dx*nx+dz*nz+r*arm);
+    // A millimetre of clearance can take several frames to close under
+    // sustained throttle. Keep a smaller separation for resting contacts.
+    const gap=depth+(speed<1.6?.00001:.001);
+    st.x+=nx*gap;st.z+=nz*gap;
     if(speed<=0)return 0;
     const target=other||hit.bay,p=target?profile(target):null,bounce=restitution(speed);
     // Impulse divided by player mass. Bounded spin keeps corner hits
@@ -138,6 +141,12 @@ const Impacts=(()=>{
     const beforeX=st.vx,beforeZ=st.vz;
     st.vx+=nx*j-nz*drag;st.vz+=nz*j+nx*drag;
     sync(st);
+    // Signed longitudinal velocity removed by support, excluding crash
+    // impulses and the tangential friction of a scrape along a wall.
+    if(speed<1.6){
+      const axial=-(nx*Math.sin(st.h)+nz*Math.cos(st.h));
+      if(Math.abs(axial)>.45)st.blockedDelta=(st.blockedDelta||0)+axial*j;
+    }
     if(speed>1.5){
       st.cruise=0;
       if(speed>4){

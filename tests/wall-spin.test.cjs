@@ -1,0 +1,102 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {runInNewContext}=require('node:vm');
+const T=require('../lib/three.r149.min.js');
+const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
+const modules=['impacts','handling','tyres','touring','weather','powertrain','drive-effects'].map(read).join('\n');
+// Run the game's actual pedal, drivetrain, collision and tyre update order.
+// Keep only a flat road with one wall, no rendering or surrounding traffic.
+const game=read('game');
+const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
+function rig({reverse=false,tc=true,rwd=false,gas=1,weather=0,rate=60,wall=true}={}){
+  const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
+    mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
+  const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
+  const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
+  const noop=()=>{},impacts=[];
+  const ctx={st,T:inputs,Gd:grid,rwd,reportImpact:e=>impacts.push(e),MASS:2420,window:{},swHeld:false,
+    swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>true,
+    SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
+    care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
+    traffic:{resolve:noop},tyreSurface:()=>0};
+  const run=runInNewContext(modules+'\n'+step+`
+    const tyres=Tyres.create(),c={...Touring.presets,drive:rwd?1:0},mech=Touring.vehicle(st,c);
+    const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
+    ({step,tyres,DriveEffects,Impacts})`,ctx);
+  function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
+  return {...run,st,inputs,grid,impacts,tick};
+}
+
+test('steady load spins all driven tyres at zero road speed across frame rates without repeated crashes',()=>{
+  for(const rate of [20,30,60,120]){
+    const {tick,tyres,st,impacts,inputs}=rig({rate,gas:.7});
+    tick(2);
+    assert.ok(tyres.wheels.every(w=>w.rim>2&&w.roll<.01));
+    assert.ok(st.rpm>2400&&st.tc&&tyres.spin>.16&&tyres.scrub[0]>.16);
+    assert.ok(Math.abs(st.z)<.001&&tyres.speed<.01);
+    inputs.gas=0;tick(1);
+    assert.equal(tyres.spin,0);assert.equal(tyres.extra,0);assert.ok(st.rpm<850);
+    assert.equal(impacts.length,0);
+  }
+});
+
+test('traction control limits wheel speed, RWD leaves the fronts still and reverse spins backwards',()=>{
+  const limited=rig(),free=rig({tc:false,rwd:true}),reverse=rig({reverse:true});
+  for(const car of [limited,free,reverse])car.tick(2);
+  assert.ok(free.tyres.wheels.slice(0,2).every(w=>!w.spin&&Math.abs(w.rim)<.01));
+  assert.ok(free.tyres.wheels[2].rim>2*limited.tyres.wheels[2].rim);
+  assert.ok(free.st.rpm>limited.st.rpm+1200);
+  assert.ok(reverse.tyres.wheels.every(w=>w.rim< -2));
+  reverse.inputs.hb=1;reverse.tick(.05);
+  assert.equal(reverse.tyres.spin,0);
+  limited.inputs.brk=1;limited.tick(.5);
+  assert.equal(limited.tyres.spin,0);
+});
+
+test('impact cut delays spin, damaged wheels remain still and pulling away unloads the converter',()=>{
+  const {tick,tyres,st,impacts,grid}=rig({gas:.7});
+  st.vz=9;
+  tick(.05);assert.ok(st.impactCut>0);assert.equal(tyres.spin,0);
+  assert.equal(impacts.length,1);
+  tick(2);
+  // A rebound can cause a lighter second touch before the car settles.
+  assert.equal(impacts.filter(e=>e.speed>4).length,1);
+  const settled=impacts.length;
+  tick(.5);assert.equal(impacts.length,settled);
+  assert.ok(tyres.pushLoad>.9&&tyres.spin>.16);
+  st.jammed=1;st.missing=4;tick(.05);
+  assert.equal(tyres.wheels[0].rim,0);assert.equal(tyres.wheels[2].rim,0);
+  st.jammed=st.missing=0;
+  grid['0,0']=[];tick(1.2);
+  assert.ok(tyres.speed>3&&tyres.pushLoad<.01&&tyres.spin<.01);
+  assert.equal(impacts.length,settled);
+});
+
+test('side contact, a free road and gentle throttle do not trigger a stationary burnout',()=>{
+  const clear=rig({wall:false,gas:.7}),light=rig({gas:.2});
+  clear.st.vx=-.25;
+  clear.Impacts.strike(clear.st,{nx:1,nz:0,cx:-.97,cz:0,depth:.001},'wall');
+  assert.equal(clear.st.blockedDelta,undefined);
+  for(const car of [clear,light]){
+    car.tick(2);assert.equal(car.tyres.pushLoad,0);assert.equal(car.tyres.spin,0);
+  }
+  assert.ok(clear.tyres.speed>5&&light.tyres.speed<.01);
+});
+
+test('one dry tread patch per spinning tyre, no duplicate quads at rest or dry marks in rain',()=>{
+  for(const weather of [0,2]){
+    const {tick,tyres,DriveEffects}=rig({weather,rwd:true,tc:false});
+    tick(1.5);
+    const trails=DriveEffects.trails(T,new T.Scene(),false);
+    for(let i=0;i<240;i++)trails.tick(tyres,weather);
+    const g=trails.mesh.geometry;
+    assert.equal(g.drawRange.count,weather?0:12);
+    if(!weather){
+      const a=g.attributes.position;
+      assert.ok(Math.abs(a.getZ(0)-a.getZ(1))>.3);
+      assert.ok(a.getX(0)*a.getX(6)<0);
+    }
+  }
+});

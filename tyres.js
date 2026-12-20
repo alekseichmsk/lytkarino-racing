@@ -22,7 +22,7 @@ const Tyres=(()=>{
     const contacts=new Float32Array(codes.length),scrub=new Float32Array(codes.length);
     const set={wheels,contacts,scrub,reset,update};
     function reset(){
-      set.spin=set.extra=set.scrape=set.wet=set.speed=0;
+      set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
         kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
@@ -30,9 +30,20 @@ const Tyres=(()=>{
     function update(st,weather,dt,materialAt,puddle,poolScale){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
-      const driving=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
-        !st.hb&&!st.impactCut&&st.brk<.25&&st.thr>.05;
+      const engaged=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
+        !st.hb&&!st.impactCut&&st.brk<.25;
+      const driving=engaged&&st.thr>.05;
       const tc=st.tcOn&&!(st.slide>.08);
+      // Build converter load only if a contact opposes the selected gear.
+      // Integrate over time so a bump or a single solver tick cannot start
+      // a burnout. The speedometer continues to use chassis velocity.
+      const reverse=st.sel==='R',direction=reverse?-1:1;
+      const pushing=driving&&!st.free&&speed<2&&st.thr>.25;
+      const reaction=direction*(st.blockedDelta||0);
+      const support=clamp(reaction/Math.max(.0001,1.4*dt))*(1-ramp(speed,.25,2));
+      if(!pushing||set.pushLoad*direction<0)set.pushLoad=0;
+      if(pushing)set.pushLoad+=(direction*support-set.pushLoad)*(1-Math.exp(-dt*(support>0?7:24)));
+      const load=ramp(Math.abs(set.pushLoad),.35,.92)*ramp(st.thr,.27,.9);
       contacts.fill(0);scrub.fill(0);
       set.spin=set.extra=set.scrape=set.wet=0;set.speed=speed;
       for(let i=0;i<wheels.length;i++){
@@ -46,7 +57,7 @@ const Tyres=(()=>{
         const delta=((front?st.frontAngle:st.rearAngle)||0)+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
-        w.roll=ground;w.sideSpeed=v*cs-u*sn;
+        w.roll=ground;w.sideSpeed=v*cs-u*sn;w.heading=st.h+delta;
         if(w.missing){w.rim=w.spin=w.spinSpeed=w.slip=0;w.last=null;continue}
         if(st.free){
           w.rim=w.jammed?0:w.rim*Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
@@ -63,22 +74,27 @@ const Tyres=(()=>{
         const share=front?1:1+w.side*(st.rearBias||0);
         const use=budget*share/bias;
         const slide=front?0:(st.slide||0)*st.thr;
-        const requested=driving&&!locked?Math.max(ramp(use,.87,1.65),slide*.9):0;
+        // Reverse has a lower force cap. Use its own demand range for
+        // wheel flare without raising the force that moves the vehicle.
+        const driven=engaged&&!locked&&!(front&&st.rwd);
+        const stall=driven?load*ramp(use,reverse?.08:.24,reverse?.34:.94):0;
+        const requested=driven&&driving?Math.max(ramp(use,.87,1.65),slide*.9,stall):0;
         const target=requested*(tc?.36:1);
+        if(tc&&stall>.15)st.tc=1;
         const rate=target>w.spin?20:tc?15:9;
         w.spin+=(target-w.spin)*(1-Math.exp(-dt*rate));
-        if(w.spin<.001||locked||st.held||st.launch===1||st.impactCut)w.spin=0;
+        if(w.spin<.001||!driven)w.spin=0;
         // Limit wheel overspeed in higher gears. Torque intervention
         // permits a short chirp without the sustained Sport+ wheel flare.
         const excess=w.spin*Math.max(4,14-speed*.23);
         w.spinSpeed=excess;
-        w.rim=locked?0:ground+(st.rev?-excess:excess);
+        w.rim=locked?0:ground+direction*excess;
         const sideways=ramp(Math.abs(w.sideSpeed),1,7.8);
         const skid=locked?ramp(Math.abs(ground),.5,8):0;
         w.slip=Math.max(w.spin,sideways,skid);
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
-        set.extra+=excess*(front?.18:.32);
+        set.extra+=excess*(st.rwd?.5:front?.18:.32);
         contacts[w.kind]+=.25;
         scrub[w.kind]+=.25*w.slip;
         set.wet+=w.depth*.25;

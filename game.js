@@ -2049,6 +2049,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  }
  st.h+=st.yawStep;const s2=Math.sin(st.h),c2=Math.cos(st.h);
  st.vx=s2*vf+c2*vl;st.vz=c2*vf-s2*vl;st.vl=vl;st.v=vf;
+ st.blockedDelta=0;
  // Cache only edges in reach. Re-evaluate the contact after each
  // quarter metre, using the new velocity if the car has bounced.
  const edges=DYNO?[]:Impacts.nearby(st,Gd,CS,dt,parkedShapes);
@@ -3117,7 +3118,7 @@ const driveUI=(()=>{
   if(ice||spinning||speed.hasAttribute('data-cold')){
    const status=spinning?(st.tc?'TC':'БУКС'):!ice?'':st.abs?'ABS':st.tc?'TC':st.dsc?'DSC':WX.w===4?'ЛЁД':'СНЕГ';
    if(status!==speed.dataset.cold){
-    if(ice)speed.dataset.cold=status;else delete speed.dataset.cold;
+    if(status)speed.dataset.cold=status;else delete speed.dataset.cold;
    }
   }
   const v=st.on?Math.min(100,Math.round(st.rpm/70)):0;

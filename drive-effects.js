@@ -352,14 +352,21 @@ const DriveEffects=(()=>{
         const slip=kind===8?Math.max(.24,w.slip):soil?Math.max(kind===7?.44:.21,w.slip):w.slip;
         if(slip<.17){w.last=null;continue;}
         if(!w.last||w.last.kind!==kind){w.last={x,z,kind};continue;}
-        const dx=x-w.last.x,dz=z-w.last.z,d=Math.hypot(dx,dz);
-        if(d<.12)continue;
+        let from=w.last,to=w,dx=x-from.x,dz=z-from.z,d=Math.hypot(dx,dz);
+        if(d<.12){
+          // A stationary burnout leaves one tread patch, not a new strip
+          // every frame. Keep the true anchor for when the car pulls away.
+          if(kind>1||from.stamped||tyres.speed>.25||Math.abs(tyres.pushLoad)<.75||w.spin<.17)continue;
+          from.stamped=true;
+          d=.34;dx=Math.sin(w.heading)*d;dz=Math.cos(w.heading)*d;
+          from={x:x-dx*.5,z:z-dz*.5};to={x:x+dx*.5,z:z+dz*.5};
+        }else w.last.stamped=false;
         if(d<5){
           const nx=-dz/d*(.102+slip*.048),nz=dx/d*(.102+slip*.048);
           const y=w.sf===0?.082:.018,b=cursor*6,c=palette[kind];
           const a=Math.min(.65,(.14+slip*.54)*(kind===6||kind===9?.42:1));
           for(let j=0;j<6;j++){
-            const p=j===0||j===3||j===5?w.last:w,sign=j===2||j>3?-1:1;
+            const p=j===0||j===3||j===5?from:to,sign=j===2||j>3?-1:1;
             pos.setXYZ(b+j,p.x+nx*sign,y,p.z+nz*sign);tint.setXYZW(b+j,c.r,c.g,c.b,a);
           }
           cursor=(cursor+1)%capacity;total=Math.min(capacity,total+1);
