@@ -1,7 +1,22 @@
 // Allocate private vertex buffers only for the panels actually damaged.
 // Stock geometry stays intact for the cabin, other models and instant repair.
 const DriveEffects=(()=>{
-  function panels(T){
+  function panels(T,hoodParts){
+    // Mark the actual lid and emblem once per stock geometry. Body_2 also
+    // contains the fenders and pillars, which should not rise with the lid.
+    const lids=new WeakMap();
+    function hoodVertices(name,g){
+      const part=hoodParts?.[name];
+      if(!part||g.index?.count!==part[0]*3)return;
+      if(!lids.has(g)){
+        const mask=new Uint8Array(g.attributes.position.count),ranges=part[1];
+        for(let k=0;k<ranges.length;k+=2)
+          for(let j=ranges[k]*3;j<ranges[k+1]*3;j++)mask[g.index.getX(j)]=1;
+        lids.set(g,mask);
+      }
+      return lids.get(g);
+    }
+    const sat=x=>Math.max(0,Math.min(1,x));
     const changes=new Map();
     const p=new T.Vector3(),original=new T.Vector3(),matrix=new T.Matrix4(),inverse=new T.Matrix4();
     function privateGeometry(mesh){
@@ -22,19 +37,50 @@ const DriveEffects=(()=>{
         const trim=/^Interior/.test(mesh.name);
         if(!/^(Body|X5Registration)/.test(mesh.name)&&!(trim&&(nz>0||!end)))return;
         const geo=mesh.geometry,positions=geo.attributes.position;
-        const source=(changes.get(mesh)||geo).attributes.position;
+        const stock=changes.get(mesh)||geo,source=stock.attributes.position;
+        const lid=nz<-.65&&hoodVertices(mesh.name,stock);
+        const door=!end&&Math.abs(x)>.54&&z> -1.18&&z<1.02;
         matrix.multiplyMatrices(base,mesh.matrixWorld);inverse.copy(matrix).invert();
         let dst=changes.has(mesh)?positions:null,dirty=false;
         for(let i=0;i<positions.count;i++){
           original.fromBufferAttribute(source,i).applyMatrix4(matrix);
+          if(lid?.[i]){
+            // Shorten the lid from the front. The crease turns towards
+            // an offset strike and fades to zero at the cowl and latch.
+            const t=sat((original.z-1.18)/1.22);
+            const reach=sat(1-((original.x-x)/(.78+.63*force))**2);
+            const ridge=.53+.12*x*original.x;
+            const arch=Math.max(0,Math.min(t/ridge,(1-t)/(1-ridge)));
+            const compression=force*reach*sat((force-.09)*1.45)*-nz;
+            if(t*compression<.002)continue;
+            p.fromBufferAttribute(positions,i).applyMatrix4(matrix);
+            const used=Math.max(0,original.z-p.z);
+            const push=Math.min(.33*t-used,.32*t*compression);
+            if(push<.001)continue;
+            if(!dst)dst=privateGeometry(mesh).attributes.position;
+            p.z-=push;p.x+=nx*.38*push;
+            p.y+=push*(.79*arch**1.6/Math.max(.1,t)-.09*t);
+            p.applyMatrix4(inverse);dst.setXYZ(i,p.x,p.y,p.z);dirty=true;
+            continue;
+          }
           const dx=original.x-x,dz=original.z-z,dy=original.y-.62;
           const along=dx*nx+dz*nz,across=dx*nz-dz*nx;
-          const d2=(across/width)**2+(along/.85)**2+(dy/.83)**2;
+          let d2=(across/width)**2+(along/.85)**2+(dy/.83)**2;
+          let panel=1;
+          if(door){
+            // Stiff sill, waist rail and B pillar frame two softer skins.
+            const h=original.y-.735,b=original.z+.39;
+            const crease=Math.abs(h-.16*dz);
+            const ribs=sat(Math.abs(b)/.17)*sat((1.34-Math.abs(original.z))/.42);
+            const crossPillar=sat((.14-Math.sign(z+.39)*b)/.28)*sat(Math.abs(z+.39)/.26);
+            panel=(.25+.75*ribs)*(1-.87*crossPillar)*(.76+.24*sat(1-crease/.105));
+            d2=(dz/(.53+.37*force))**2+(dx/.52)**2+(h/.53)**2;
+          }
           if(d2>=1)continue;
           if(!dst)dst=privateGeometry(mesh).attributes.position;
           p.fromBufferAttribute(positions,i).applyMatrix4(matrix);
           const prior=p.distanceTo(original);
-          const push=Math.min(Math.max(0,depth-prior),force*depth*(1-d2)**1.4);
+          const push=Math.min(Math.max(0,depth*panel-prior),force*depth*panel*(1-d2)**1.4);
           if(push<.001)continue;
           p.x+=nx*push;p.z+=nz*push;
           // Successive folds run across the crushed panel. Work in stock
@@ -128,7 +174,7 @@ const DriveEffects=(()=>{
     return {lines,burst,tick,clear(){lines.visible=false;}};
   }
   function create(T,scene,model,body,st,mirrors,sound,restore){
-    const shell=panels(T),flash=sparks(T,scene);
+    const shell=panels(T,CarDamage.pieces.hood),flash=sparks(T,scene);
     const damage=CarDamage.create(T,scene,model,body,st,shell,mirrors,sound);
     const button=document.createElement('button');
     button.id='restoreCar';button.hidden=true;button.type='button';

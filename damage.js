@@ -20,11 +20,18 @@ const CarDamage=(()=>{
     const wheel=(front||(!rear&&z>0)?0:2)+(x>=0?0:1);
     const severity=clamp((speed-6)/18,0,1);
     const axle=wheel<2?1.59:-1.38;
-    const throughHub=corner&&Math.abs(z-axle)<.72&&Math.abs(nx)>.55;
-    const shear=tear&&(throughHub&&speed>33||corner&&Math.abs(x)>.69&&Math.abs(nz)>.7&&speed>38);
+    const distance=Math.abs(z-axle);
+    const throughHub=corner&&distance<.46&&Math.abs(nx)>.55;
+    const intoArch=corner&&(front||rear)&&Math.abs(x)>.69&&Math.abs(nz)>.7;
+    const direct=throughHub||intoArch;
+    // The centre of a door can cave in without locking the nearest wheel.
+    const transfer=direct?1:(front||rear) ? .54 : clamp((1.32-distance)*.53,0,.46);
+    const jam=direct&&speed>(throughHub?19.5:21.5);
+    const shear=tear&&(throughHub&&speed>33||intoArch&&speed>38);
     const lampZone=(front||rear||Math.abs(z)>1.77)&&speed>10;
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
-    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,bend:corner?severity:0,
+    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,bend:corner?severity*transfer:0,
+      jam:jam&&!shear,
       crack:speed>(front?10:7),shatter:tear&&!front,
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
       hood:tear&&front&&speed>34};
@@ -78,6 +85,25 @@ const CarDamage=(()=>{
   function create(T,scene,model,body,st,shell,mirrors,sound){
     const car=body.parent,removed=new Set(),cracked=new Map(),flying=[],bends=[0,0,0,0];
     const pending=[],p=new T.Vector3();
+    const hubs=st.hubs=[null,null,null,null];
+    st.jammed=0;
+    function bendHub(d,nx,nz){
+      const i=d.wheel,bit=1<<i,side=i%2?-1:1;
+      if(st.missing&bit){
+        st.jammed&=~bit;hubs[i]=null;bends[i]=0;return;
+      }
+      if(!d.bend)return;
+      const k=bends[i]=Math.min(1,Math.hypot(bends[i],d.bend));
+      const old=hubs[i];
+      if(d.jam)st.jammed|=bit;
+      const inward=Math.abs(nx),lengthwise=Math.abs(nz);
+      // Keep the pivot inside its wheel arch. Repeated hits can shorten
+      // the track further, but cannot straighten a bent control arm.
+      const inset=Math.max(old?.inset||0,k*(.026+.078*inward));
+      const setback=Math.max(old?.setback||0,k*(.025+.128*lengthwise));
+      hubs[i]={inset,setback,dx:-side*inset,dz:(i<2?-1:1)*setback,
+        camber:side*k*(.12+inset),toe:side*k*(.074+setback*.52),sag:.068*k};
+    }
     let bay=null,glass=null;
     const local=new T.Matrix4();
     const inCar=mesh=>local.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
@@ -350,7 +376,7 @@ const CarDamage=(()=>{
         if(d.tear)chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
         sound('glass',.54);
       }
-      if(d.bend)bends[d.wheel]=Math.min(1,bends[d.wheel]+d.bend);
+      bendHub(d,nx,nz);
       if(d.tear&&model.root.getObjectByName('Body_4')){
         divide();
         const side=x>0?'L':'R';
@@ -404,7 +430,7 @@ const CarDamage=(()=>{
       pending.length=0;
       for(const a of flying)if(a.wheel)a.group.removeFromParent();else dispose(a.group);
       for(const w of model.wheels||[])w.sp.visible=true;
-      st.missing=st.brokenLamps=0;st.dark=false;
+      st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=0;hubs.fill(null);st.dark=false;
       for(const {group} of cracked.values())dispose(group);
       if(glass)dispose(glass);if(bay)dispose(bay);
       glass=bay=null;cracked.clear();flying.length=0;

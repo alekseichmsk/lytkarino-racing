@@ -1647,10 +1647,10 @@ function bodyTick(dt){lightTick();gfxTick(dt);const delta=st.frontAngle||0;
  }
  if(XM.ok)tour.mount();
  WH.forEach((w,i)=>{
-  const bend=driveFx.damage.bends[i],side=i%2?-1:1;
-  w.g.rotation.z=side*bend*(.42+.056*Math.cos(w.sp.rotation.x));
-  w.g.rotation.y=(w.f?delta:(st.rearAngle||0))+side*bend*.21;
-  const speed=tyres.wheels[i].rim;
+  const hub=st.hubs[i];
+  w.g.rotation.z=hub?hub.camber*(1+.09*Math.cos(w.sp.rotation.x)):0;
+  w.g.rotation.y=(w.f?delta:(st.rearAngle||0))+(hub?.toe||0);
+  const speed=(st.jammed&(1<<i))?0:tyres.wheels[i].rim;
   w.sp.rotation.x+=speed/(XM.ok?.377:.372)*dt;});
  tailM.color.setHex(st.brk>.1||st.held||st.hb?0xff1010:(lights?0x8a1010:0x400606));revM.color.setHex(st.sel==='R'?0xffffff:0x333333);
  body.children.forEach(o=>{if(o.userData.side){const on=(st.haz||st.ind===o.userData.side*-1||st.ind===o.userData.side)&&indOn;}});

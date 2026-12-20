@@ -117,7 +117,8 @@ const Handling=(()=>{
     // Below walking pace the tyre model has too little travel to
     // relax its stored slip. Settle the whole chassis, never one axis
     // of a moving slide. Leave the steering rack and gear engaged.
-    const canSettle=handbrake||Math.abs(drive)<260||st.brk>.2&&Math.abs(drive*(1-st.brk))<300;
+    const breakaway=260+(st.jamDrag||0)+(st.jammed?(st.extraDrag||0)+(st.bendDrag||0):0);
+    const canSettle=handbrake||Math.abs(drive)<breakaway||st.brk>.2&&Math.abs(drive*(1-st.brk))<300;
     for(let i=0;i<n;i++){
       if(canSettle&&u*u+v*v+(rear*r)**2<.13**2){
         u=v=r=ax=ay=af=ar=0;
@@ -233,6 +234,13 @@ const Handling=(()=>{
       const resist=.55*u*Math.abs(u)+Math.sign(u)*(260+(st.extraDrag||0)+(st.bendDrag||0)+(st.waterDrag||0)+(st.snowDrag||0)+1140*surface[2]+.6*u*u*surface[3]);
       const dscBrake=assist?Math.abs(moment)*.24*(1-st.brk):0;
       ax=(fxF*cos-fyF*sin+fxR*cr-fyR*sr-resist-dscBrake)/mass;
+      if(st.jamDrag){
+        // Clip the friction impulse at rest, including reverse and creep.
+        // A binding wheel must never accelerate the car backwards.
+        const oppose=clamp(mass*(u/h+ax),-st.jamDrag,st.jamDrag);
+        ax-=oppose/mass;
+        moment+=clamp(st.jamYaw*oppose/st.jamDrag,-3200,3200)*ramp(Math.abs(u),0,.5);
+      }
       ay=(frontSide+rearSide)/mass;
       // Balance the yaw moment against tyre-generated curvature. The input
       // changes the desired slip angle, never the pose or velocity directly.

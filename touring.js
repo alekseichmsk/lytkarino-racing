@@ -1,6 +1,7 @@
 // Extra loads and failure states are separate from the planar tyre solver.
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
+ const wheelNames=['переднее левое','переднее правое','заднее левое','заднее правое'];
  const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
@@ -8,7 +9,7 @@ const Touring=(()=>{
   function repair(){
    flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
-   Object.assign(s,{dead:false,dark:false,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
+   Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    leak=roll=omega=air=dy=heat=bag=0;
    wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0,bump:0,height:0,rate:0,load:1}));
   }
@@ -22,12 +23,13 @@ const Touring=(()=>{
     const free=flight>0||Math.cos(roll)<.86;
     let force=0,torque=0,bank=0;
     for(let i=0;i<4;i++){
-     const a=wheels[i],t=tyres[i],x=(i%2?-1:1)*.84,z=i<2?1.59:-1.38;
+     const a=wheels[i],t=tyres[i],hub=s.hubs?.[i];
+     const x=(i%2?-1:1)*.84+(hub?.dx||0),z=(i<2?1.59:-1.38)+(hub?.dz||0);
      const ground=(t.sf>1?.026:t.sf===1?.008:.0015)*sat(speed/5);
      const surface=(t.roadY||0)+ground*(.71*Math.sin((t.x||0)*1.6+(t.z||0)*1.41)+.29*Math.sin((t.z||0)*4.78-(t.x||0)*3.31));
      const bump=a.bump>0?a.height*Math.sin(Math.PI*a.bump):0;
      a.bump=Math.max(0,a.bump-h*a.rate);
-     const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z);
+     const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z)-(hub?.sag||0);
      const closing=a.v-(vy+vb*x-vp*z);
      const stop=Math.sign(stroke)*Math.max(0,Math.abs(stroke)-.092)*155000;
      const spring=39000*stroke+(closing>0?2950:4100)*closing+stop;
@@ -93,7 +95,10 @@ const Touring=(()=>{
    const sn=Math.sin(s.h),cs=Math.cos(s.h),front=-(e.nx*sn+e.nz*cs),side=e.nx*cs-e.nz*sn;
    const x=e.cx*cs-e.cz*sn,z=e.cx*sn+e.cz*cs;
    if(e.speed>15)s.slow=.74;
-   if(e.speed>14&&Math.abs(x)>.52)wheels[(z<0?2:0)+(x<0?1:0)].puncture=true;
+   if(e.speed>14&&Math.abs(x)>.52){
+    const i=(z<0?2:0)+(x<0?1:0);
+    if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65)wheels[i].puncture=true;
+   }
    if(front>.56&&e.speed>13){
     if(Math.abs(x)<.31)s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
    }
@@ -118,10 +123,11 @@ const Touring=(()=>{
    }
    s.kerb=null;if(hits)hits.fill(0);
    vertical(dt,v,tyres);
-   let front=0,rear=0;
+   let front=0,rear=0,jamDrag=0,jamYaw=0;
    wheels.forEach((w,i)=>{
     const t=tyres[i],side=i%2?-1:1;
     t.missing=!!(s.missing&(1<<i));
+    t.jammed=!t.missing&&!!(s.jammed&(1<<i));
     if(t.missing){
      t.weight=0;
      drag+=2340;pull+=side*(i<2?.059:.031);return;
@@ -135,9 +141,18 @@ const Touring=(()=>{
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;
     t.weight=w.load/Math.max(.05,average);
-    const adhesion=grip*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
+    // A seized hub still supports the chassis. Its contact patch slides
+    // under load instead of generating a rolling tyre's drive and steering.
+    if(t.jammed){
+     const friction=3350*Math.min(1.45,w.load)*Math.min(1.1,s.grip??1);
+     jamDrag+=friction;jamYaw+=side*friction*(.84-(s.hubs?.[i]?.inset||0));
+     return;
+    }
+    const alignment=1-1.65*Math.abs(s.hubs?.[i]?.toe||0);
+    const adhesion=alignment*grip*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
+   s.jamDrag=jamDrag;s.jamYaw=jamYaw;
    s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;s.studs=c.rubber===2;
    s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    heat=sat(heat+dt*leak*(.017+.059*s.thr)*(s.on?1:0));s.steam=leak+heat;
@@ -391,7 +406,8 @@ const Touring=(()=>{
     }
    }
    const warning=care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
-   const msg=clock<until?notice:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning;
+   const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
+   const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning;
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
   const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});
@@ -411,8 +427,9 @@ const Touring=(()=>{
 
    WH.forEach((w,i)=>{
     const a=mech.wheels[i];if(!a)return;
-    w.baseY??=w.g.position.y;
-    w.g.position.y=w.baseY+a.y;
+    const hub=s.hubs?.[i];
+    w.base??=w.g.position.clone();
+    w.g.position.set(w.base.x+(hub?.dx||0),w.base.y+a.y,w.base.z+(hub?.dz||0));
     w.g.scale.set(1+c.size*.08,1-a.flat*.24,1);
 
    });
@@ -629,7 +646,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){if(!s.missing)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

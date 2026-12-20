@@ -25,7 +25,7 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false});
+        kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
     function update(st,weather,dt,materialAt,puddle,poolScale){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
@@ -35,22 +35,24 @@ const Tyres=(()=>{
       const tc=st.tcOn&&!(st.slide>.08);
       contacts.fill(0);scrub.fill(0);
       set.spin=set.extra=set.scrape=set.wet=0;set.speed=speed;
-      for(const w of wheels){
-        const front=w.front,axle=w.axle,offset=w.offset;
+      for(let i=0;i<wheels.length;i++){
+        const w=wheels[i],hub=st.hubs?.[i],front=w.front;
+        const axle=w.axle+(hub?.dz||0),offset=w.offset+(hub?.dx||0);
+        w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
         w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
         w.kind=surface(sf,water>.06?1:weather>=3?weather:0,w.depth);
-        const delta=(front?st.frontAngle:st.rearAngle)||0,cs=Math.cos(delta),sn=Math.sin(delta);
+        const delta=((front?st.frontAngle:st.rearAngle)||0)+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;
         if(w.missing){w.rim=w.spin=w.spinSpeed=w.slip=0;w.last=null;continue}
         if(st.free){
-          w.rim*=Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
+          w.rim=w.jammed?0:w.rim*Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
           continue;
         }
-        const locked=front?!!st.lock:!!st.hb;
+        const locked=w.jammed||(front?!!st.lock:!!st.hb);
         // Load ratio comes from the same axle force budget as the handling
         // model, before the traction controller caps torque. Resolve the
         // two sides separately on split-grip surfaces and under body roll.

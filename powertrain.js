@@ -75,7 +75,7 @@ const Powertrain=(()=>{
   function differential(st,wheels,dt){
     const a=wheels[2],b=wheels[3];
     const split=(st.splitR||0)/Math.max(.35,2*(st.muR||st.grip||1));
-    const left=Math.max(0,(a.weight??1)*(1+split)),right=Math.max(0,(b.weight??1)*(1-split));
+    const left=a.jammed?0:Math.max(0,(a.weight??1)*(1+split)),right=b.jammed?0:Math.max(0,(b.weight??1)*(1-split));
     const available=(left-right)/Math.max(.01,left+right);
     const wheelSlip=(b.spin-a.spin);
     const lock=st.hb||st.free||!st.on?0:clip(st.thr*1.6);
