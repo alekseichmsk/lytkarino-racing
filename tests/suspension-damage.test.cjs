@@ -115,3 +115,28 @@ test('X5 hood folds away from the hinges, door dents taper at the B pillar and r
     shell.repair();assert.equal(mesh.geometry,stock);
   }
 });
+
+test('a buckled rim excites the corner once per turn, rubs the arch and quiets on repair',()=>{
+ const {st,strike,tick,damage,mech,wheels}=rig();
+ strike(.97,1.59,18);
+ const h=st.hubs[0];assert.ok(!st.jammed&&h.tie>.35&&h.damper>.35&&h.arm>.35);
+ tick(10);
+ let min=0,max=0;
+ for(let i=0;i<30;i++){
+  tick(1);const y=mech.wheels[0].runout;
+  min=Math.min(y,min);max=Math.max(y,max);
+ }
+ assert.ok(min<-.003&&max>.003&&st.archRub>0);
+ assert.equal(mech.wheels[1].runout,0);
+ st.v=0;tick(3);assert.equal(st.archRub+st.wheelVibration,0);
+ st.v=-11;tick(10);assert.ok(wheels[0].rim<0&&st.archRub>0);
+ damage.repair();mech.repair();tick(3);assert.equal(st.archRub+st.wheelVibration,0);
+});
+test('only a local hit loosens a door, repeats accumulate, stopped trim settles',()=>{
+ const {st,damage,tick}=rig();
+ damage.hit({speed:14},.96,.3,-1,0);const first=st.mounts.doorL;
+ damage.hit({speed:14},.96,.3,-1,0);tick(60);
+ assert.ok(first>0&&st.mounts.doorL>first&&st.rattle>0&&!st.mounts.doorR&&!st.mounts.hood);
+ st.v=0;tick(180);assert.equal(st.rattle,0);
+ damage.repair();assert.equal(st.looseness,0);
+});

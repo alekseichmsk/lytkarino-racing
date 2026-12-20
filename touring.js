@@ -8,16 +8,17 @@ const Touring=(()=>{
   s.contactLoad=[1,1,1,1];s.casings=wheels;
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
-   flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
+   flight=elapsed=vy=vp=vb=flutter=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    roll=omega=air=dy=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
   const ride={y:0,pitch:0,bank:0};
-  let vy=0,vp=0,vb=0,flight=0,elapsed=0;
+  let vy=0,vp=0,vb=0,flight=0,elapsed=0,flutter=0;
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
    const damping=[.89,1,1.13][s.mode]??1;
@@ -49,13 +50,17 @@ const Touring=(()=>{
      // above 0.4 m/s so sharp pothole edges do not kick the body rigidly.
      const excess=Math.max(0,Math.abs(stroke)-(stroke>0?.08:.099));
      a.stopN=Math.sign(stroke)*excess*(52000+Math.min(.065,excess)*2300000);
-     const rate=(closing>0?3070:4380)*viscous;
+     const hub=s.hubs?.[i];
+     const rate=(closing>0?3070:4380)*viscous*(1-.68*(hub?.damper||0));
      const damper=rate*closing*(.64+.36/(1+Math.max(0,Math.abs(closing)-.4)*1.4));
-     const spring=39000*stroke+damper+a.stopN+a.barN;
+     const spring=39000*(1-.19*(hub?.arm||0))*stroke+damper+a.stopN+a.barN;
      const missing=!!(s.missing&(1<<i));
      // A bare hub supports the car much lower than an inflated tyre.
      const radiusLoss=missing?.183:.093*a.flat;
-     const normal=free?0:Math.max(0,5935+215000*(surface+bump-radiusLoss-a.y)-1700*a.v);
+     const omega=missing||s.jammed&(1<<i)?0:(t.omega??speed/.377);
+     a.angle=(a.angle+omega*h)%(2*Math.PI);
+     a.runout=hub?.rim&&omega?.012*hub.rim*sat(Math.abs(omega)/14)*Math.sin(a.angle):0;
+     const normal=free?0:Math.max(0,5935+215000*(surface+bump+a.runout-radiusLoss-a.y)-1700*a.v);
      a.load=missing?0:normal/5935;
      const acc=(normal-5935-spring)/53;
      a.v+=h*acc;
@@ -154,11 +159,23 @@ const Touring=(()=>{
    s.kerb=null;if(hits)hits.fill(0);
    vertical(dt,v,tyres);
    let front=0,rear=0,jamDrag=0,jamYaw=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=0;
    wheels.forEach((w,i)=>{
     const t=tyres[i],side=i%2?-1:1;
     t.missing=!!(s.missing&(1<<i));
     t.jammed=!t.missing&&!!(s.jammed&(1<<i));
     s.contactLoad[i]=t.missing||t.jammed?0:w.load;
+    const hub=s.hubs?.[i];
+    w.rub=0;
+    if(!t.missing&&!s.free){
+     s.suspensionNoise=Math.max(s.suspensionNoise,sat((Math.abs(w.closing)-.09)*.76+Math.abs(w.stopN)/4800));
+     s.wheelVibration=Math.max(s.wheelVibration,Math.abs(w.runout)/.012);
+     if(hub&&!t.jammed){
+      const clearance=.052-hub.inset-.65*hub.setback-.3*Math.max(0,w.stroke)-Math.abs(w.runout);
+      w.rub=sat(-clearance/.046)*sat(Math.abs(t.rim??v)/2);
+      s.archRub=Math.max(s.archRub,w.rub);drag+=w.rub*465;pull+=side*w.rub*.011;
+     }
+    }
     if(t.missing){
      t.weight=0;
      drag+=2340;pull+=side*(i<2?.059:.031);return;
@@ -190,6 +207,11 @@ const Touring=(()=>{
     const adhesion=w.adhesion*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
+   // The same normalized excursion drives the visible mounts and trim noise.
+   const excite=s.looseness?sat(v/26+s.suspensionNoise+.43*s.wheelVibration):0;
+   flutter=(flutter+dt*(6+v*.13))%(2*Math.PI);
+   s.mountTravel=excite*(.26*Math.sin(flutter*5)+.13*Math.sin(flutter*9));
+   s.rattle=(s.looseness||0)*(.31*excite+Math.abs(s.mountTravel));
    s.jamDrag=jamDrag;s.jamYaw=jamYaw;
    s.offset=pull;s.extraDrag=drag;s.rwd=c.drive===1;s.fwd=c.drive===2;s.pipe=c.pipe;s.studs=rubber===2;
    s.tyreF=front*(s.hydro?1:1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;

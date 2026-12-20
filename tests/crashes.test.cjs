@@ -135,10 +135,21 @@ test('90 km/h dents the shipped X5 in both cameras, keeps all body parts and rep
     assert.equal(effects.damage.removed.size+effects.damage.flying.length,0);
     for(const view of [root,cab])assert.ok(view.getObjectByProperty('isMesh',true)&&view.getObjectsByProperty('isMesh',true).some(changed));
     assert.ok(st.envelope);
-    const original={...st.envelope},records=effects.records.slice();
+    const original={...st.envelope},records=effects.records.slice(),mounts={...st.mounts};
+    if(!cx){
+      assert.ok(st.mounts.nose>0&&st.mounts.hood>0&&!st.mounts.tail);
+      for(const view of [root,cab]){
+        const attr=view.getObjectByName('Body_2').geometry.attributes.position;
+        const before=attr.array.slice();
+        st.mountTravel=.3;effects.damage.tick(.02);
+        assert.ok(attr.array.some((n,i)=>n!==before[i]));
+        st.mountTravel=0;effects.damage.tick(.02);
+        assert.deepEqual(attr.array,before);
+      }
+    }
     effects.repair();assert.equal(st.envelope,null);
     effects.restorePanels(records);
-    assert.deepEqual({...st.envelope},original);
+    assert.deepEqual({...st.envelope},original);assert.deepEqual({...st.mounts},mounts);
     effects.repair();
     body.traverse(o=>assert.ok(!changed(o)));
   }
