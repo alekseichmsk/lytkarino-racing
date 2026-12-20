@@ -36,7 +36,7 @@ const Windshield=(()=>{
   const travel=1.95;
   function motor(s,dt,rain,snow,kmh){
     const auto=s.wm===4,fast=s.wm===3,wet=rain>0||snow;
-    const run=fast||s.wm===2||(auto&&rain===2&&kmh>=55);
+    const run=s.washRun||fast||s.wm===2||(auto&&rain===2&&kmh>=55);
     const rate=snow?13:rain===2?47:rain===1?19:0;
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;
@@ -45,11 +45,11 @@ const Windshield=(()=>{
     s.from=s.a;
     s.peak=false;
     if(!remaining&&!run&&!trigger&&s.intT<4.5)return;
-    if(!remaining)s.period=fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;
+    if(!remaining)s.period=s.washRun?1:fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;
     if(!remaining)s.intT=0;
     const phase=s.cyc+dt/s.period;
     s.peak=s.cyc<.5&&phase>=.5;
-    s.cyc=phase>=1?0:phase;
+    s.cyc=phase>=1-1e-9?0:phase;
     s.a=travel*(.5-.5*Math.cos(Math.PI*2*s.cyc));
     s.drops=0;
   }

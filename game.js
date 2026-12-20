@@ -1699,7 +1699,10 @@ function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=st.sel==='D'?'D'+
  if(st.haz&&bl){g.fillStyle='#ff3030';g.font='bold 20px sans-serif';g.fillText('⚠',260,32);}
  const hi=HB.hi;g.font='bold 16px sans-serif';g.fillStyle=hi?'#3a8bff':lights?'#2fe066':'#1a232e';g.fillText(hi?'≣D':'≣D',236,58);
  g.fillStyle=kmh>60?'#2fe066':'#5a6a7c';g.fillText('⫽',284,58);g.font='11px sans-serif';g.fillText(st.cruise?'ACC '+Math.round(st.cruise*3.6):'LKA',284,72);
- g.fillStyle='#c8d4e0';g.font='15px sans-serif';g.textAlign='left';g.fillText(new Date().toTimeString().slice(0,5),14,22);g.textAlign='right';g.fillText(['+14°C','+9°C','+6°C'][tod],506,22);
+ g.fillStyle='#c8d4e0';g.font='15px sans-serif';g.textAlign='left';g.fillText(new Date().toTimeString().slice(0,5),14,22);g.textAlign='right';g.fillText(CarCare.ambient(WX.w)+'°C',506,22);
+ g.fillStyle=care.c.cold>.1?'#7bbfff':'#d2e1ec';
+ g.fillText(Math.round(care.c.temperature)+'°C',416,146);
+ if(care.c.fan){g.fillStyle='#ffbc46';g.font='bold 12px sans-serif';g.fillText('ОБДУВ',114,146);}
  // fuel / range
  g.textAlign='center';g.fillStyle='#1a232e';g.fillRect(205,176,110,5);g.fillStyle=DSP.fuel<.15?'#ffb020':'#c8d4e0';g.fillRect(205,176,110*DSP.fuel,5);g.font='12px sans-serif';g.fillText('⛽ '+range+' км',260,170);
  // status lamps / existing features
@@ -1969,8 +1972,8 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420,ma
  const mat=new THREE.ShaderMaterial({uniforms:{uT:{value:new THREE.CanvasTexture(c)},uS:{value:innerHeight*.9},uC:{value:new THREE.Color(.82,.83,.85)}},transparent:true,depthWrite:false,
   vertexShader:'attribute float aA,aS;varying float vA;uniform float uS;void main(){vA=aA;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=aS*uS/max(.3,-mv.z);}',
   fragmentShader:'uniform sampler2D uT;uniform vec3 uC;varying float vA;void main(){vec4 t=texture2D(uT,gl_PointCoord);float a=t.a*vA;if(a<.01)discard;gl_FragColor=vec4(uC,a);}'});
- const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;pts.renderOrder=3;S.add(pts);const TIPS=[[-.62,.33,-2.5],[-.46,.33,-2.5],[.46,.33,-2.5],[.62,.33,-2.5]];const V3=new THREE.Vector3();let acc=0,lastT=0,onT=0;
- EXH.tick=dt=>{pts.visible=chase;if(!st.on){onT=0;}else onT+=dt;const cold=Math.max(0,1-onT/150),wet=typeof WX!='undefined'&&WX.w>0;const sp=Handling.groundSpeed(st);
+ const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;pts.renderOrder=3;S.add(pts);const TIPS=[[-.62,.33,-2.5],[-.46,.33,-2.5],[.46,.33,-2.5],[.62,.33,-2.5]];const V3=new THREE.Vector3();let acc=0,lastT=0;
+ EXH.tick=dt=>{pts.visible=chase;const cold=care.c.cold,wet=typeof WX!='undefined'&&WX.w>0;const sp=Handling.groundSpeed(st);
   if(st.on&&chase&&!DYNO){let rate=(2+st.thr*10+(st.rpm||800)/1200)*(1+2.5*cold)*(wet?1.6:1)*(sp>15?.4:1);if(st.thr-lastT>.25)acc+=6;acc+=rate*dt;
    while(acc>=1){acc-=1;const tp=TIPS[(Math.random()*4)|0];V3.set(tp[0],tp[1],tp[2]);car.localToWorld(V3);const i=k++%N;pos[i*3]=V3.x;pos[i*3+1]=V3.y;pos[i*3+2]=V3.z;const s2=Math.sin(st.h),c2=Math.cos(st.h),ex=1.2+st.thr*2;
     V[i*3]=st.vx*.6-s2*ex+(Math.random()-.5)*.3;V[i*3+1]=.15+Math.random()*.2;V[i*3+2]=st.vz*.6-c2*ex+(Math.random()-.5)*.3;L0[i]=Lf[i]=(1.2+cold*1.5+(wet?.8:0))*(.7+Math.random()*.6);sz[i]=.08;al[i]=.0;}}
@@ -2029,6 +2032,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  CityWeather.contact(st,WX.w,SF,s,c,WX.rainLevel,DYNO?null:pits.pool);
  st.snowPull=0;
  if(WX.w===3&&!DYNO)pack.contact(st,s,c,dt);
+ care.engine(st,WX.w,dt,trial.active);
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
@@ -2668,6 +2672,7 @@ WX.road0={r:roadM.roughness,c:roadM.color.clone()};
 // The same fractional clock drives the sky, street, wet asphalt and tyres.
 // Reuse colours and uniforms, with no scene traversal or per-frame textures.
 const autoSky=CityWeather.cycle();
+const care=CarCare.create(street.U.soiling.value);
 const pack=Snowpack.create(THREE,S,mobile,roads,street.U,snowbanks);
 const palette=hex=>hex.map(v=>new THREE.Color(v));
 const skyTint=palette([0x3d7cc9,0x2b2f5a,0x02040c]),cloudTint=palette([0x7a838c,0x7a838c,0x0a0c10]);
@@ -2779,6 +2784,7 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  WX.ws=WX.glass.mesh;cab.add(WX.ws);
  WX.linkage=Windshield.linkage(THREE,pos,uv,Wm,Hm,Nn,/wipdbg/.test(Q));
  WX.blades=WX.linkage.blades;
+ WX.surface=CarCare.surfaces(THREE,RacingGraphics.patch,XM,street.U,care.c,M,v,u0,v0,Wm,Hm,WX.blades,mobile);
  WX.bg=WX.linkage.mesh;WX.bg.position.copy(cab.position);WX.bg.quaternion.copy(cab.quaternion);
  cab.parent.add(WX.bg);
  weatherApply();return true;}
@@ -2792,10 +2798,23 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set(Math.sin(st.h)*st.v*.045+.08,Math.cos(st.h)*st.v*.045);}
  if(!WX.ws&&XM.cabOk&&!WX.tried){WX.tried=1;try{buildWS();}catch(e){console.warn('ws',e);}}
  const kmh=Handling.groundSpeed(st)*3.6;
+ care.climate(dt,st,WX,kmh/3.6,tyres.wheels,!window.__PLY?.foot);
  Windshield.motor(WX,dt,w,snowing,kmh);
+ care.parked(WX);
+ WX.surface?.(WX);
  WX.linkage?.update(WX.a);
  WX.glass?.tick(dt,WX.w,kmh,!chase&&!!GSET.drop,R.domElement.height,WX.blades,WX.from,WX.a,WX.peak);
 }
+function washer(){
+ if(window.__PLY?.foot||tour.playing||tour.paused||trial.paused)return;
+ audioInit();care.spray();
+}
+function defog(){care.c.fan=!care.c.fan;}
+addEventListener('keydown',e=>{
+ if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||window.__PLY?.foot||NAV.FM?.open||tour.paused||trial.paused||tour.playing||e.target.closest?.('input,select,textarea,dialog'))return;
+ if(e.code==='Digit1')washer();
+ if(e.code==='Digit2')defog();
+});
 setTimeout(applyTod,0);addEventListener('keydown',e=>{if(e.repeat)return;if(e.code=='KeyY')setWeather((WX.w+1)%CityWeather.names.length);if(e.code=='KeyI')wiperMode((WX.wm+1)%5);});
 {// seat panel UI
  const pn=document.createElement('div');pn.id='seatP';pn.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(10,14,20,.88);color:#dfe8f0;border:1px solid #345;border-radius:12px;padding:8px 10px;font:13px sans-serif;z-index:60;display:none;touch-action:none;user-select:none';
@@ -2960,6 +2979,9 @@ setTimeout(gsetApply,0);
   ['Время',()=>{tod=(tod+1)%3;applyTod();},()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
   ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
+  ['Омыватель',washer,()=>care.c.cycles>0,()=>care.c.cycles?'Очистка':'Промыть',true],
+  ['Обдув',defog,()=>care.c.fan,()=>care.c.fan?'Включён':'Выключен',true],
+  ['Мойка',()=>{if(!trial.active)tour.start(tour.mode===7?0:7)},()=>tour.mode===7,()=>tour.mode===7?'Отменить':trial.active?'После заезда':'Найти',true],
   ['Камера',()=>setChase(!chase),()=>chase,()=>chase?'Снаружи':'Салон',true],
   ['Инерция',()=>{GFX.on=!GFX.on;try{localStorage.setItem('x5gfx',GFX.on?'1':'0');}catch(e){}},()=>GFX.on],
   ['Графика',()=>__gfxPanel(true),()=>false,()=>'Настройки',true],
@@ -3348,7 +3370,7 @@ AMB.tick=dt=>{dt=Math.min(dt,.05)*FAST;tt+=dt;
   if(!G.visible)return;
   // flashers + siren wail
   const ph=Math.floor(tt*6)%2,lit=AMB.st!=='gone';lb1.material=lit&&ph?L1:LO;lb2.material=lit&&!ph?L2:LO;if(PL){PL.intensity=lit?(tod==2?6:2.5):0;PL.color.setHex(ph?0x3060ff:0xff3030);}
-  if(SR){const c=SR.c,t=c.currentTime,f=900+450*Math.sin(tt*1.6);SR.o.frequency.setTargetAtTime(f,t,.05);SR.o2.frequency.setTargetAtTime(f*.5,t,.05);SR.g.gain.setTargetAtTime(AMB.st==='to'||AMB.st==='away'?.22:0,t,.3);const pn=SR.pn;if(pn.positionX){pn.positionX.value=V.x;pn.positionY.value=2;pn.positionZ.value=V.z;}else pn.setPosition(V.x,2,V.z);}
+  if(SR){const c=SR.c,t=c.currentTime,f=900+450*Math.sin(tt*1.6);SR.o.frequency.setTargetAtTime(f,t,.05);SR.o2.frequency.setTargetAtTime(f*.5,t,.05);SR.g.gain.setTargetAtTime((AMB.st==='to'||AMB.st==='away') ? .22*soundMix.siren : 0,t,.3);const pn=SR.pn;if(pn.positionX){pn.positionX.value=V.x;pn.positionY.value=2;pn.positionZ.value=V.z;}else pn.setPosition(V.x,2,V.z);}
   if(AMB.st==='to'){if(drive(dt,13,13)){AMB.st='park';AMB.t=0;console.log('AMB arrived');}}
   else if(AMB.st==='park'||AMB.st==='medic'){V.v=0;AMB.t+=dt;stepMedics(dt);}
   else if(AMB.st==='away'){const fin=drive(dt,13);if(fin||Math.hypot(V.x-st.x,V.z-st.z)>260)AMB.st='gone';}
@@ -3366,7 +3388,7 @@ const tour=window.__tour=Touring.create(THREE,{S,filmOptions:{audio:()=>AU,fx:dr
  pausedAudio=v;
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
-}},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
+}},care,clearSnow:()=>{pack.cleanBody();WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
 requestAnimationFrame(frame);
 })();

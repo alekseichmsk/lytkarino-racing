@@ -359,7 +359,11 @@ const Snowpack=(()=>{
       chunks.tick(dt);
       ground.update(f,player,dt,urgent);urgent=false;
     }
-    return {tick,contact,field:f,get resistance(){return push}};
+    function cleanBody(){
+      body.loose=body.packed=body.snowCover=body.ice=0;
+      playerUniform.set(0,0,0);
+    }
+    return {tick,contact,cleanBody,field:f,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.

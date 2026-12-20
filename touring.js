@@ -153,7 +153,8 @@ const Touring=(()=>{
   mask.z=sat(mask.z+dt*(rain?.43:-.036));
   if(speed<.5)return;
   for(let i=0;i<4;i++){
-   const w=wheels[i],key=i%2?'y':'x',loose=w.sf>1;
+   const w=wheels[i];if(w.missing)continue;
+   const key=i%2?'y':'x',loose=w.sf>1;
    const rate=loose?(rain?.005:.0018):weather>=3?.00032:rain?.00012:.000012;
    const gain=dt*speed*rate*(1+.87*w.spin+1.1*w.depth)*.5;
    mask[key]=sat(mask[key]+gain);
@@ -175,7 +176,7 @@ const Touring=(()=>{
   }
   return {tick,times,get distance(){return dist}};
  }
- function create(T,{S,filmOptions,finish,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
+ function create(T,{S,filmOptions,finish,care,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
   for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
@@ -226,8 +227,41 @@ const Touring=(()=>{
   block(bay,-1.53,1.35,0,.025,.24,.54,stripe);
   const wash=new T.Group();bay.add(wash);
   for(const x of [-1.49,1.49]){
-   const brush=new T.Mesh(new T.CylinderGeometry(.29,.29,2.68,12,12,true),new T.MeshLambertMaterial({color:0x1989bc,flatShading:true}));
+   const roller=new T.CylinderGeometry(.32,.32,2.68,24,27,true);
+   const pos=roller.attributes.position,colors=[];
+   for(let j=0;j<pos.count;j++){
+    const phase=Math.atan2(pos.getZ(j),pos.getX(j))+pos.getY(j)*2.75;
+    const lit=Math.sin(phase*3)>.38;
+    colors.push(lit?.15:.015,lit?.81:.19,lit?.98:.47);
+   }
+   roller.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+   const brush=new T.Mesh(roller,new T.MeshLambertMaterial({vertexColors:true,flatShading:true}));
    brush.position.set(x,1.61,0);wash.add(brush);
+  }
+  // A single batch of jets across the gantry, active only in the bay.
+  const spray=new T.BufferGeometry(),water=new Float32Array(3*(mobile?88:180));
+  const drops=new T.BufferAttribute(water,3);
+  spray.setAttribute('position',drops);
+  const shower=new T.Points(spray,new T.PointsMaterial({color:0xb3e8ff,size:.048,transparent:true,opacity:.65,depthWrite:false}));
+  shower.frustumCulled=false;shower.visible=false;wash.add(shower);
+  const brushes=wash.children.slice(0,2);
+  block(wash,0,3.01,0,3.53,.18,.3,whitePaint);
+  function machine(){
+   const active=hold>0;
+   wash.position.z=active?2.38*Math.cos(hold*Math.PI/3):2.38;
+   for(const b of brushes){
+    const side=Math.sign(b.position.x);
+    b.position.x=side*(1.57-.31*care.c.foam);
+    b.rotation.y=side*hold*9;
+   }
+   shower.visible=care.c.rinse>0;
+   if(!shower.visible)return;
+   shower.material.opacity=care.c.rinse*.82;
+   for(let i=0;i<drops.count;i++){
+    const phase=(hold*2.25+i*.618034)%1;
+    drops.setXYZ(i,(i%17-8)*.183+.12*Math.sin(i*12+phase*3),2.94-2.86*phase*phase,.55*phase*Math.cos(i*16));
+   }
+   drops.needsUpdate=true;
   }
   let rider=null;
   function customer(dt){
@@ -290,6 +324,7 @@ const Touring=(()=>{
   }
   function start(i){
    if(trial.active){say('Сначала заверши заезд на время');return}
+   if(mode===7)care.stopBay();
    if(goal.visible)NAV.stop();goal.visible=false;
    mode=i;score=combo=hold=stage=0;run=sprint();task='';until=0;
    if(i>=4&&i<=8&&!place(i))mode=0;
@@ -325,20 +360,38 @@ const Touring=(()=>{
     pin.position.y=2.55+Math.sin(clock*3)*.16;pin.rotation.y+=dt;
     const d=Math.hypot(goal.position.x-s.x,goal.position.z-s.z);
     const p=goal.worldToLocal(new T.Vector3(s.x,0,s.z));
-    const ok=mode===5?Math.abs(p.x)<.42&&Math.abs(p.z)<.55&&Math.abs(Math.sin(s.h-goal.rotation.y))<.13:d<6;
-    hold=ok&&v<.3?hold+dt:0;
-    info=(mode===4?task+' · ':'')+Math.round(d)+' м'+(ok?' · Стоп '+Math.ceil(hold)+'/2':'');
-    if(hold>=2){
-     hold=0;
-     if(mode===4&&!stage){stage=1;if(!place(4))start(0)}
-     else{
-      const done=mode;
-      if(done===6)fuel=1;if(done===7)finish.set(0,0,1,0);if(done===8)repairCar();
-      start(0);say(['','','','','Пассажир доставлен','Припарковано','Полный бак','Кузов вымыт','Машина восстановлена'][done]);
+    if(mode===7){
+     const aligned=CarCare.inBay(p.x,p.z,s.h-goal.rotation.y,v)&&!s.free;
+     pin.visible=d>7;
+     if(aligned){
+      hold+=dt;
+      const done=care.wash(hold,dt);
+      if(hold<=dt||done)clearSnow();
+      info=(hold<1?'Вода':hold<4?'Пена и щётки':'Ополаскивание')+' · '+Math.min(100,Math.floor(100*hold/6))+'%';
+      if(done){start(0);say('Машина вымыта')}
+     }else{
+      hold=0;care.stopBay();
+      info=d>8?Math.round(d)+' м':'Выровняйте машину в боксе и остановитесь';
+     }
+     machine();
+    }else{
+     pin.visible=true;
+     const ok=mode===5?Math.abs(p.x)<.42&&Math.abs(p.z)<.55&&Math.abs(Math.sin(s.h-goal.rotation.y))<.13:d<6;
+     hold=ok&&v<.3?hold+dt:0;
+     info=(mode===4?task+' · ':'')+Math.round(d)+' м'+(ok?' · Стоп '+Math.ceil(hold)+'/2':'');
+     if(hold>=2){
+      hold=0;
+      if(mode===4&&!stage){stage=1;if(!place(4))start(0)}
+      else{
+       const done=mode;
+       if(done===6)fuel=1;if(done===8)repairCar();
+       start(0);say(['','','','','Пассажир доставлен','Припарковано','Полный бак','','Машина восстановлена'][done]);
+      }
      }
     }
    }
-   const msg=clock<until?notice:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':'';
+   const warning=care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
+   const msg=clock<until?notice:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning;
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
   const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});
@@ -444,7 +497,7 @@ const Touring=(()=>{
   function tick(dt){
    if(!ready&&XM.ready){ready=true;apply()}
    clock+=dt;construction();customer(dt);
-   if(goal.visible&&wash.visible){wash.position.z=Math.sin(clock*3)*1.75;for(const brush of wash.children)brush.rotation.y=clock*8}
+
    const speed=Math.hypot(s.vx,s.vz);
    if(s.rollover){s.rollover=false;setChase(true);window.__tourRoll?.()}
    car.rotation.set(0,s.h,s.roll,'YXZ');
@@ -456,7 +509,7 @@ const Touring=(()=>{
    if(s.on)fuel=Math.max(0,fuel-dt*(.00002+.00031*s.thr));
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
   }
-  function startTrial(){mode=0;goal.visible=false}
+  function startTrial(){care.stopBay();hold=0;mode=0;goal.visible=false}
   // Direct two-player session. ICE candidates travel only in the invitation.
   const remote=new T.Group();remote.visible=false;S.add(remote);
   const peer={time:null,pc:null,ch:null,last:0};
@@ -492,6 +545,8 @@ const Touring=(()=>{
   for(const type of ['keydown','keyup','pointerdown','touchstart','touchmove','click','wheel'])panel.addEventListener(type,e=>e.stopPropagation());
   names.slice(0,9).forEach((n,i)=>button(tabs[0],n,()=>{start(i);panel.close()}));
   const readout=el('p','tourData',tabs[1]);
+  button(tabs[1],'К мойке',()=>{start(7);panel.close()});
+  const fanButton=button(tabs[1],'Обдув стёкол',()=>{care.c.fan=!care.c.fan;fanButton.classList.toggle('selected',care.c.fan)});
   function field(i,k,label,values){
    const l=document.createElement('label');l.textContent=label;tabs[i].append(l);
    const b=document.createElement(Array.isArray(values)?'select':'input');l.append(b);
@@ -567,7 +622,8 @@ const Touring=(()=>{
   button(net,names[9],()=>{if(peer.ch?.readyState==='open'){start(9);panel.close()}else status.textContent='Сначала установите соединение'});
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
-   film.stop();clearDrivingInput();readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
+   film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
+   readout.textContent+=' · Двигатель '+Math.round(care.c.temperature)+' °C · Грязь на кузове '+Math.round((finish.x+finish.y)*50)+'%';
    panel.showModal();filmOptions.quiet(true);
   }
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},

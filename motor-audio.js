@@ -99,6 +99,8 @@ const MotorAudio=(()=>{
     const grit=layer(rubber,'bandpass',1550,4.2);
     const whistling=tone(turbo,900),bypass=layer(turbo,'highpass',1800,.5);
     const rain=layer(weather,'highpass',2400,.45),roof=layer(weather,'bandpass',620,.8);
+    const pump=tone(wipers,385,'triangle'),jets=layer(wipers,'highpass',2900,.6);
+    const washWater=layer(weather,'bandpass',1350,.7),rollers=layer(weather,'lowpass',290,.8);
     const blade=layer(wipers,'bandpass',750,1.8),bladeMotor=tone(wipers,135,'triangle');
     const snow=layer(rubber,'bandpass',290,.75);
     const passing=layer(exterior,'bandpass',375,.7);
@@ -280,6 +282,10 @@ const MotorAudio=(()=>{
         burst(inside?680+rand()*1400:2700+rand()*2100,2,.065,.045+rand()*.09,weather,t);
         dropIn=(.035+rand()*.12)/rainLevel;
       }
+      set(pump.g,wx.pump?.045:0,.028);set(pump.f,392+16*Math.sin(clock*28));
+      set(jets.g,wx.pump?.105:0,.06);
+      set(washWater.g,(wx.bayWater||0)*(inside?.14:.31),.1);
+      set(rollers.g,(wx.brush||0)*(.25+.065*Math.sin(clock*16)),.1);
       const movement=clamp(Math.abs((wx.a||0)-(wx.from||0))/Math.max(.001,dt*5.2));
       const dryGlass=wx.w===3?.65:clamp(1-rainLevel);
       set(blade.g,movement*(.15+.09*dryGlass),.021);

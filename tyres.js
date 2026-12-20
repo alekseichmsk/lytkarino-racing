@@ -91,13 +91,14 @@ const Tyres=(()=>{
   // engine speed without changing the speedometer or causing a false upshift.
   function rpm(st,roadSpeed,gearFactor,extra){
     if(!st.on)return 0;
+    const lift=(st.idleLift||0)*(1-ramp(st.thr,0,.32));
     if(st.crank>0){
       const t=1-st.crank/.9;
-      return 280+1100*ramp(t,.04,.33)-580*ramp(t,.33,1);
+      return 280+1100*ramp(t,.04,.33)-580*ramp(t,.33,1)+lift*ramp(t,.17,.64);
     }
-    if(st.sel!=='D'&&st.sel!=='R')return 800+st.thr*5200;
+    if(st.sel!=='D'&&st.sel!=='R')return 800+lift+st.thr*5200;
     if(st.launch===1)return 3500;
-    const floor=800+st.thr*(st.hb?1250:1920)*(1-ramp(roadSpeed,4,12));
+    const floor=800+lift*(1-ramp(roadSpeed,.3,3))+st.thr*(st.hb?1250:1920)*(1-ramp(roadSpeed,4,12));
     const shaft=roadSpeed*gearFactor;
     const flare=extra*gearFactor;
     return Math.min(6650,Math.max(floor+flare*.47,shaft,Math.min(6350,shaft+flare),800));
