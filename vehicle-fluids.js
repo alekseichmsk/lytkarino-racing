@@ -70,7 +70,7 @@ const VehicleFluids=(()=>{
       if(st.on)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
       st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
       st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;
-      const oil=ratio('oil'),atf=ratio('atf');
+      const oil=ratio('oil'),atf=ratio('atf');st.gearOil=atf;
       st.fluidOilPressure=st.on?clip((oil-.07)/.55):0;
       if(st.on&&oil<.37)wear=clip(wear+dt*(.37-oil)*.15*(1+(st.thr||0)));
       st.diffTemp=(st.diffTemp??(st.brakeAmbient??19));
@@ -93,7 +93,7 @@ const VehicleFluids=(()=>{
       const fuel=reservoirs.fuel.level;
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
       if(keepFuel)reservoirs.fuel.level=fuel>.01*reservoirs.fuel.cap?fuel:.1*reservoirs.fuel.cap;
-      st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
+      st.gearOil=1;st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
       st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
       st.fluidOilPressure=st.on?1:0;
     }
@@ -104,7 +104,7 @@ const VehicleFluids=(()=>{
       if(reservoirs.oil.hole)return 'Потеря моторного масла';
       if(reservoirs.fuel.hole)return 'Повреждён топливный бак';
       if(reservoirs.differential.hole)return 'Течь редуктора';
-      if(reservoirs.atf.hole)return 'Потеря масла АКПП';
+      if(reservoirs.atf.hole)return 'Потеря масла КПП';
       if(reservoirs.washer.hole)return 'Повреждён бачок омывателя';
       return '';
     }

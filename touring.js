@@ -2,7 +2,7 @@
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
  const wheelNames=['переднее левое','переднее правое','заднее левое','заднее правое'];
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,inflation:24,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,inflation:24,rubber:0,drive:0,transmission:0,diffLock:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   s.contactLoad=[1,1,1,1];s.casings=wheels;
@@ -212,7 +212,7 @@ const Touring=(()=>{
  function create(T,{S,garageSlot,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,2],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,2],['transmission',0,2],['diffLock',0,2],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -422,7 +422,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=s.vaporLock?'Перегрев тормозной жидкости':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
+   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -618,9 +618,11 @@ const Touring=(()=>{
   climateSelect('recirc','Рециркуляция',['Выкл','Вкл']);
   climateSelect('ac','Кондиционер',['Выкл','Вкл']);
   climateSelect('summerWash','Омыватель',['Зимний −25 °C','Летний 0 °C']);
+  let gearbox;
   function field(i,k,label,values){
    const l=document.createElement('label');l.textContent=label;tabs[i].append(l);
    const b=document.createElement(Array.isArray(values)?'select':'input');l.append(b);
+   if(k==='transmission')gearbox=b;
    if(Array.isArray(values))values.forEach((v,j)=>b.add(new Option(v,k==='inflation'?j+16:j)));
    else Object.assign(b,values);
    b.value=+c[k]===c[k]||typeof c[k]==='boolean'?+c[k]:c[k];
@@ -637,6 +639,9 @@ const Touring=(()=>{
   field(1,'paint','Кузов',{type:'color'});field(1,'rim','Диски',{type:'color'});
   field(1,'plate','Номер',{type:'text',maxLength:8});field(1,'height','Клиренс, см',{type:'number',min:-5,max:7});
   field(1,'tint','Тонировка',{type:'range',min:12,max:87});
+  field(1,'transmission','Коробка (на стоянке)',['АКПП · 8 ступеней','МКПП · автосцепление','МКПП · педаль']);
+  field(1,'diffLock','Дифференциал',['Авто','Свободный','Блокировка до 45 км/ч']);
+  el('p','gearHelp',tabs[1]).textContent='МКПП · Нажмите + для первой передачи. Удерживайте «Сцепл.» или 0 при переключении с педалью. Клавиши − и + меняют передачу. Нажмите на спидометр или 7 для просмотра приборов.';
   field(1,'drive','Привод',['Полный','Задний','Передний']);
   field(1,'rubber','Шины',['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные']);
   field(1,'inflation','Давление, бар',Array.from({length:18},(_,i)=>((16+i)/10).toFixed(1)));
@@ -697,12 +702,13 @@ const Touring=(()=>{
   button(net,names[9],()=>{if(peer.ch?.readyState==='open'){start(9);panel.close()}else status.textContent='Сначала установите соединение'});
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
+   gearbox.disabled=trial.active||Math.hypot(s.v,s.vl)>.1;
    film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fluids.ratio('fuel')*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
    readout.textContent+=' · Двигатель '+Math.round(care.c.temperature)+' °C · Грязь на кузове '+Math.round((finish.x+finish.y)*50)+'%';
    const temperatures=(s.brakes||[]).map(b=>Math.round(b.temperature)+'°').join(' / ');
    const c=care.c;
    readout.textContent+=' · Тормоза '+temperatures+' · Салон '+Math.round(c.cabin||0)+' °C · Стекло '+Math.round(c.zones[0].temp)+' °C · АКБ '+Math.round(c.battery*100)+'%';
-   const labels={coolant:'Антифриз',oil:'Масло',atf:'АКПП',brakeA:'Контур A',brakeB:'Контур B',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
+   const labels={coolant:'Антифриз',oil:'Масло',atf:'Масло КПП',brakeA:'Контур A',brakeB:'Контур B',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
    for(const r of Object.values(fluids.reservoirs)){
     if(r.id==='fuel'&&!r.hole)continue;
     readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+' л'+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
@@ -717,7 +723,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

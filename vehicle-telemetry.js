@@ -7,6 +7,9 @@ const VehicleTelemetry=(()=>{
   return {
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
    booster:s.booster,bas:s.bas,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
+   transmission:s.transmission,clutch:s.clutch,clutchPedal:s.clutchPedal,slipRPM:s.slipRPM,converterLock:s.converterLock,
+   engineNm:s.engineNm,ratio:s.driveRatio,diffLock:s.lockedDiff,fordM:s.fordDepth,
+   mechanics:s.mechanics?{...s.mechanics,axles:s.mechanics.axles.slice()}:null,
    boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
    bladeBlocked:wx.blocked,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
@@ -44,11 +47,12 @@ const VehicleTelemetry=(()=>{
     String(pct(w.hydro)).padStart(3),w.missing?'×':w.jam?'КЛИН':w.lock?'БЛОК':w.abs?'ABS':''].join(' '));
    box.textContent=[
     n(f.speedKmh)+' км/ч   '+n(f.massKg)+' кг   '+(f.accel||0).toFixed(1)+' м/с²',
+    n(f.rpm)+' об/мин   '+n(f.engineNm)+' Н·м   КПП '+n(f.gearbox)+'°   Масло '+n(f.oil)+'°',
     '   Нагр.Н бар  °C  Н·м  Аква%',
     ...rows,
     'Стекло '+n(c.zones[0].temp)+'°  Край '+n(c.zones[1].temp)+'°  Лёд '+pct(c.zones[1].ice)+'%',
     'Салон '+n(c.cabin)+'°  ОЖ '+n(c.temperature)+'°  АКБ '+pct(c.battery)+'%',
-    [s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
+    [s.driveWarning,s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
    ].filter(Boolean).join('\n');
   }
   function data(){

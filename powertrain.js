@@ -41,16 +41,165 @@ const Powertrain=(()=>{
     st.waitGear=st.shift+.17;
     st.g=next;
   }
+  const manualRatios=[4.18,2.49,1.66,1.24,1,.81];
+  function fresh(){
+    return {wear:0,clutchWear:0,clutchC:20,shaft:0,axles:[0,0,0,0],hydrolock:false,water:0,intercooler:0};
+  }
+  function configure(st,settings,trial,pedal,dt=1/60){
+    const next=trial?0:settings.transmission||0;
+    if(st.transmission!==next){
+      st.g=0;st.shift=st.waitGear=st.stallTime=st.converterLock=0;
+      st.manualCoupling=st.launch=st.clutch=st.shiftWarning=0;st.transmission=next;
+      if(next===2&&st.sel==='D')st.sel='N';
+    }
+    st.manual=next>0;
+    st.clutchPedal=st.manual?clip(pedal||0):0;
+    st.lockMode=trial?0:settings.diffLock||0;
+    st.lockedDiff=st.lockMode===2&&!st.hb&&Math.hypot(st.v,st.vl||0)<45/3.6;
+    st.mechanics??=fresh();
+    st.shiftWarning=Math.max(0,(st.shiftWarning||0)-dt);
+  }
+  function message(st,reason){
+    st.shiftWarning=1.45;st.gearMessage=reason;return false;
+  }
+  function change(st,direction){
+    if(!st.manual||st.sel!=='D'||st.shift>0)return false;
+    const next=st.g+direction;
+    if(!Number.isInteger(next)||next<0||next>=manualRatios.length)return false;
+    if(st.transmission===2&&st.clutchPedal<.75)return message(st,'Выжмите сцепление');
+    if(Math.abs(st.v)*rpmPerSpeed*manualRatios[next]>6600)return message(st,'Слишком высокие обороты');
+    st.fromRatio=manualRatios[st.g];st.downshift=direction<0;
+    st.g=next;st.shift=st.shiftDuration=.22;st.shiftWarning=0;
+    return true;
+  }
+  function label(st){
+    return st.sel==='D'?(st.manual?'M':'D')+(st.g+1):st.sel;
+  }
+  function damage(st,e){
+    if(!(e.speed>10))return;
+    const d=st.mechanics??=fresh(),c=Math.cos(st.h),s=Math.sin(st.h);
+    const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
+    const forward=e.nx*s+e.nz*c;
+    if(z>1.7&&forward<-.45&&Math.abs(x)<.76)
+      d.intercooler=clip(d.intercooler+clip((e.speed-16)/18));
+    if(Math.abs(x)>.56&&Math.abs(z-(z>0?1.59:-1.38))<.73){
+      const i=(z>0?0:2)+(x<0?1:0);
+      d.axles[i]=clip(d.axles[i]+clip((e.speed-13)/17));
+    }
+    if((z< -1.45&&forward>.46&&Math.abs(x)<.62)||
+      (Math.abs(z)<.82&&Math.abs(x)>.66&&Math.abs(forward)<.52))
+      d.shaft=clip(d.shaft+clip((e.speed-21)/17));
+    if(Math.abs(z)<.76)d.wear=clip(d.wear+clip((e.speed-23)/35));
+  }
+  function warning(st){
+    const d=st.mechanics;
+    if(!d)return '';
+    if(d.hydrolock)return 'Гидроудар · нужен ремонт';
+    if(st.stalled&&!st.on&&st.sel!=='N'&&st.sel!=='P')return 'Заглох · выжмите сцепление и запустите мотор';
+    if(st.shiftWarning>0)return st.gearMessage;
+    if(d.water>.08)return 'Вода во впуске';
+    if(st.on&&st.fluidOilPressure<.35)return 'Низкое давление масла';
+    if(st.gearC>133)return 'Перегрев коробки';
+    if(d.clutchC>235)return 'Перегрев сцепления';
+    if(d.shaft>=1&&!st.fwd)return 'Обрыв кардана';
+    if(d.axles.some(x=>x>=1))return 'Обрыв полуоси';
+    if(d.wear>=.95)return 'Износ коробки';
+    if(d.clutchWear>=.9)return 'Пробуксовка сцепления';
+    if(d.intercooler>.35)return 'Потеря наддува';
+    return '';
+  }
+  function intake(st,depth,dt){
+    const d=st.mechanics??=fresh();
+    const velocity=Math.abs(st.v||0);
+    st.fordDepth=depth;
+    st.waterDrag=(st.waterDrag||0)+Math.min(14000,depth*velocity*(210+velocity*52));
+    const surge=depth+Math.min(.25,depth*velocity*.048);
+    const above=clip((surge-(st.clearance??.21)-.45)/.22);
+    const ingress=st.on&&!st.free?above*(.88+1.7*st.thr+clip(st.rpm/6200)):0;
+    d.water=clip(d.water+dt*(ingress||-.14));
+    if(d.water>=1)d.hydrolock=true;
+    if(d.hydrolock){st.on=false;st.thr=st.crank=st.cruise=0;}
+  }
+  // Map polygons have no bed heights. Sample an approximate shore slope
+  // near the intake, skipping holes (islands) and road decks.
+  function waterMap(ponds,river){
+    const entries=[];
+    function add(ring,holes=[]){
+      if(ring.length<3)return;
+      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+      for(const [x,z] of ring){x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
+      entries.push({ring,holes,x0,x1,z0,z1});
+    }
+    for(const p of ponds)add(p);
+    for(const [ring,holes] of river)add(ring,holes);
+    function sample(x,z,r){
+      let inside=false,min=36;
+      for(let i=0,j=r.length-1;i<r.length;j=i++){
+        const a=r[i],b=r[j],dx=b[0]-a[0],dz=b[1]-a[1];
+        if((a[1]>z)!==(b[1]>z)&&x<a[0]+dx*(z-a[1])/dz)inside=!inside;
+        const t=clip(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1));
+        min=Math.min(min,(x-a[0]-dx*t)**2+(z-a[1]-dz*t)**2);
+      }
+      return inside?Math.sqrt(min):-Math.sqrt(min);
+    }
+    return (x,z)=>{
+      for(const p of entries){
+        if(x<p.x0||x>p.x1||z<p.z0||z>p.z1)continue;
+        let dist=sample(x,z,p.ring);
+        if(dist<=0)continue;
+        for(const hole of p.holes)dist=Math.min(dist,-sample(x,z,hole));
+        if(dist>0)return Math.min(1.1,.21*dist);
+      }
+      return 0;
+    };
+  }
   function drive(st,dt,v,tyres,program,turbo=0){
     const speed=Math.abs(v),reverse=st.sel==='R';
-    gear(st,dt,speed,program);
-    const ratio=reverse?3.5:ratios[st.g];
+    const d=st.mechanics??=fresh(),manual=st.manual;
+    if(manual){
+      st.g=clip(st.g,0,manualRatios.length-1);
+      st.shift=Math.max(0,(st.shift||0)-dt);
+    }else gear(st,dt,speed,program);
+    const ratio=reverse?3.5:(manual?manualRatios:ratios)[st.g];
     const phase=st.shift?clip(1-st.shift/st.shiftDuration):1;
     const blend=phase*phase*(3-2*phase);
     const connected=st.shift?st.fromRatio+(ratio-st.fromRatio)*blend:ratio;
     const dip=st.shift?Math.sin(phase*Math.PI)**2:0;
     st.clutch=1-dip*(st.downshift?.69:.56);
-    const coupled=Tyres.rpm(st,speed,connected*rpmPerSpeed,tyres.extra);
+    const engaged=st.on&&(st.sel==='D'||reverse)&&!st.impactCut&&!st.free;
+    const inputRpm=(speed+tyres.extra)*rpmPerSpeed*connected;
+    const converter=engaged&&!manual&&!st.hb&&speed>7&&st.thr<.81&&!st.shift&&inputRpm>1200;
+    st.converterLock=approach(st.converterLock||0,converter?1:0,dt,converter?3:12);
+    if(manual){
+      const assist=st.transmission===1;
+      const match=clip(speed/3.7+st.thr*.95);
+      const release=assist?Math.min(1-(st.clutchPedal||0),match):1-(st.clutchPedal||0);
+      const target=engaged&&!st.crank&&!st.shift?release:0;
+      st.manualCoupling=approach(st.manualCoupling||0,target,dt,target>.05?5:34);
+      st.clutch=st.manualCoupling*(1-.9*d.clutchWear)*(1-.6*clip((d.clutchC-250)/150));
+      if(st.clutchPedal>=.98)st.clutch=0;
+      st.stallTime=!assist&&engaged&&st.clutch>.79&&inputRpm<480&&st.thr<.13&&!st.crank?(st.stallTime||0)+dt:0;
+      if(st.stallTime>.24){st.stalled=true;st.on=false;st.cruise=st.thr=st.clutch=0;}
+    }
+    if(st.on)st.stalled=false;
+    let coupled=Tyres.rpm(st,speed,connected*rpmPerSpeed,tyres.extra);
+    if(manual&&engaged&&st.on&&!st.crank){
+      const idle=800+(st.idleLift||0);
+      const free=idle+st.thr*(6600-idle);
+      coupled=free+(Math.max(inputRpm,st.transmission===1?idle:0)-free)*st.clutch;
+    }else if(converter)coupled+=(inputRpm-coupled)*st.converterLock;
+    if(!st.on)coupled=0;
+    st.slipRPM=engaged&&st.on?Math.abs(st.rpm-inputRpm):0;
+    const work=engaged?clip(st.slipRPM/2800)*st.thr*st.clutch:0;
+    const lube=st.gearOil??1,temp=st.gearC??20;
+    st.gearHeat=engaged?work*(manual?12:115)*(1-st.converterLock)+Math.max(0,1-lube)*95:0;
+    d.clutchC=approach(d.clutchC,manual&&engaged?Math.max(28,temp)+work*710:st.brakeAmbient??19,dt,manual&&work>.1?.072:.037);
+    if(!st.competition&&engaged){
+      d.clutchWear=clip(d.clutchWear+dt*(manual?work*(.00038+.007*clip((d.clutchC-210)/130)):0));
+      d.wear=clip(d.wear+dt*(.000002*st.thr+.00009*dip+.002*clip((temp-119)/42)+.007*clip((.55-lube)/.55)*st.thr));
+    }
+    // Initial wear does not cause appreciable slip.
+    st.clutch*=1-clip((d.wear-.1)/.9);
     const blip=st.downshift&&st.on?dip*(150+115*st.mode):0;
     st.crank=Math.max(0,(st.crank||0)-dt);
     st.rpm=approach(st.rpm,Math.min(6650,coupled+blip),dt,st.shift?24:11);
@@ -58,13 +207,16 @@ const Powertrain=(()=>{
     // take more time to spool and add torque only under load.
     st.turbo=turbo===1||turbo===2?turbo:0;
     const coupledDrive=(reverse||st.sel==='D')&&!st.free&&!st.impactCut;
-    const load=st.on?st.thr*clip((st.rpm-760)/1340)*(coupledDrive?1:.18):0;
+    const load=st.on?st.thr*clip((st.rpm-760)/1340)*(coupledDrive?1:.18)*(1-.88*d.intercooler):0;
     const response=load>(st.boost||0)?5.6+st.mode-st.turbo*1.35:8.2;
     st.boost=approach(st.boost||0,load,dt,response);
     const target=coupledDrive?st.turbo*st.boost*clip((st.rpm-1500)/1700):0;
     st.extraBoost=Math.min(st.turbo,approach(st.extraBoost||0,target,dt,target>(st.extraBoost||0)?5:12));
+    st.converterGain=manual||!engaged?1:1+.19*clip((st.rpm-inputRpm)/2100)*(1-st.converterLock);
+    st.engineNm=st.on?torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*st.thr:0;
+    st.driveRatio=connected;
     if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
-    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.thr*st.clutch;
+    const force=st.engineNm*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.converterGain*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?
       clip((speed*rpmPerSpeed*connected-1100)/3200)*clip(1-st.thr*6)*(780+st.mode*630)*st.clutch:0;
@@ -79,7 +231,11 @@ const Powertrain=(()=>{
     const available=(left-right)/Math.max(.01,left+right);
     const wheelSlip=(b.spin-a.spin);
     const lock=st.fwd||st.hb||st.free||!st.on?0:clip(st.thr*1.6);
-    const target=clip(available*.76+wheelSlip*.24,-.58,.58)*lock;
+    const target=st.lockMode===1?0:clip(available*.76+wheelSlip*.24,-.58,.58)*lock;
+    // In lock mode the contact solver redistributes torque between both
+    // sides and couples their rotation without creating net wheel torque.
+    const front=(wheels[1].spin-wheels[0].spin)*.24;
+    st.frontBias=approach(st.frontBias||0,st.lockedDiff&&!st.rwd?clip(front,-.35,.35):0,dt,13);
     st.rearBias=approach(st.rearBias||0,target,dt,lock?12:26);
     const transfer=clip((st.muF||1)-(st.muR||1),-.5,.5);
     const spinning=(a.spin+b.spin-wheels[0].spin-wheels[1].spin)*.5;
@@ -88,7 +244,8 @@ const Powertrain=(()=>{
   }
   function reset(st){
     st.extraBoost=st.boost=st.shift=st.waitGear=st.rearBias=st.axleBias=st.coastTime=0;
-    st.clutch=1;
+    st.clutch=1;st.manualCoupling=st.converterLock=st.stallTime=st.shiftWarning=st.gearHeat=st.frontBias=0;
+    st.driveWarning='';st.stalled=false;st.clutchPedal=0;st.fordDepth=0;st.mechanics=fresh();
   }
-  return {drive,torque,differential,gear,reset};
+  return {drive,torque,differential,gear,reset,fresh,configure,change,label,damage,warning,waterMap,intake};
 })();

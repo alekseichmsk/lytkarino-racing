@@ -79,7 +79,9 @@ const Tyres=(()=>{
         const slide=front?0:(st.slide||0)*st.thr;
         // Reverse has a lower force cap. Use its own demand range for
         // wheel flare without raising the force that moves the vehicle.
-        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd);
+        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd)&&
+          (st.mechanics?.axles[i]??0)<1&&(st.lockMode!==1||(st.mechanics?.axles[i^1]??0)<1)&&
+          (front||(st.mechanics?.shaft??0)<1)&&(!st.manual||st.clutch>.01);
         const stall=driven?load*ramp(use,reverse?.08:.24,reverse?.34:.94):0;
         const excessLimit=Math.max(4,14-speed*.23);
         const solved=rotor?.omega!=null;

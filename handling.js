@@ -152,7 +152,14 @@ const Handling=(()=>{
   // Wheel torque balance in SI units. The contact impulse needed to roll
   // is bounded by the local friction circle. Remaining torque accelerates
   // the rotor instead of being credited to chassis acceleration.
-  function patch(st,i,h,u,v,yaw,axle,thrust,latScale,dir,handbrake,tc,slack){
+  function diffForce(st,a,b,i){
+    if(!st.lockedDiff||st.brk>.02||st.hb||a.locked||b.locked||
+      (i?st.fwd:st.rwd)||((st.missing|st.jammed)&(3<<i)))return 0;
+    const d=st.mechanics;
+    const link=d?(1-Math.max(d.axles[i],d.axles[i+1]))*(i?1-d.shaft:1):1;
+    return link*clamp(((b.omega||0)-(a.omega||0))*80,-2400,2400);
+  }
+  function patch(st,i,h,u,v,yaw,axle,thrust,latScale,dir,handbrake,tc,slack,coupling){
     const b=st.brakes[i],front=i<2,side=i%2?-1:1;
     const offset=rotors.track[i>>1]*side;
     const angle=st.roadAngles[i]+(st.hubs?.[i]?.toe||0);
@@ -166,9 +173,12 @@ const Handling=(()=>{
       b.omega=b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=0;
       return;
     }
-    const bias=front?0:st.rearBias||0;
+    const bias=st.lockMode===1?0:(front?st.frontBias:st.rearBias)||0;
     const share=.5*(1+side*bias);
-    let drive=parked?0:thrust*share;
+    const damage=st.mechanics?.axles;
+    const loss=damage?(st.lockMode===1?Math.max(damage[i],damage[i^1]):damage[i]):0;
+    const link=(1-loss)*(front?1:1-(st.mechanics?.shaft||0));
+    let drive=parked?0:thrust*share*link;
     const local=front?tyre(b.alpha,15.4-3.1*st.slick):tyre(b.alpha,20.5-6.5*st.slick,1.28);
     const cap=b.capacity;
     const brake=parked?cap*.84*Math.abs(u)/Math.max(.35,Math.hypot(u,y)):b.force;
@@ -189,6 +199,7 @@ const Handling=(()=>{
       // A coasting or speed-matched wheel receives no such torque cut.
       const excess=Math.max(4,14-Math.abs(roll)*.23);
       drive*=1-.46*ramp((prior-roll)*Math.sign(drive),.1,excess);
+      drive+=side*coupling;
       const demand=drive-brake*dir;
       const stick=demand+(prior-roll)*mass/h;
       const bound=Math.min(cap,Math.max(brake,longitudinal));
@@ -404,9 +415,15 @@ const Handling=(()=>{
       const tc=st.tcOn&&!handbrake&&slide<.08;
       const scrub=fxR>0&&!tc&&u>4?ramp(Math.abs(ar),.025,.21)*(.82+.13*slick):0;
       const rearReserve=tc?.97:scrub;
+      // Snapshot both sides before the first contact advances its rotor.
+      const lockF=diffForce(st,fl,fr,0),lockR=diffForce(st,rl,rr,2);
+      if(st.lockMode===1){
+        const f=2*Math.min(fl.capacity,fr.capacity),a=2*Math.min(rl.capacity,rr.capacity);
+        fxF=clamp(fxF,-f,f);fxR=clamp(fxR,-a,a);
+      }
       for(let j=0;j<2;j++){
-        patch(st,j,h,u,v,r,front,fxF,1,dir,handbrake,tc,tc?.97:0);
-        patch(st,j+2,h,u,v,r,-rear,fxR,1-Math.max(lost,powerSlide),dir,handbrake,tc,rearReserve);
+        patch(st,j,h,u,v,r,front,fxF,1,dir,handbrake,tc,tc?.97:0,lockF);
+        patch(st,j+2,h,u,v,r,-rear,fxR,1-Math.max(lost,powerSlide),dir,handbrake,tc,rearReserve,lockR);
       }
       fxF=fl.fx+fr.fx;fxR=rl.fx+rr.fx;
       const fyF=fl.fy+fr.fy,fyR=rl.fy+rr.fy;
@@ -475,7 +492,10 @@ const Handling=(()=>{
     }
     brakeHeat(st);
     for(let j=0;j<4;j++){
-      if(j<2?!st.rwd:!st.fwd)st.shaftReaction+=st.brakes[j].reactionNm;
+      if(j<2?st.rwd:st.fwd)continue;
+      const d=st.mechanics;
+      const connected=d?(1-d.axles[j])*(j<2?1:1-d.shaft):1;
+      st.shaftReaction+=connected*st.brakes[j].reactionNm;
     }
     st.afR=af;st.arR=ar;
     // Reverse gear limits drive torque in the gearbox. Never clamp a

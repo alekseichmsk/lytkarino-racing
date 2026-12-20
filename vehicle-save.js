@@ -8,10 +8,10 @@ const VehicleSave=(()=>{
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
  const spills='level hole x z';
- function create({s,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+ function create({s,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
   function capture(){
    const c=care.c;
-   return {version:2,booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+   return {version:2,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:['loose','packed','ice'].map(k=>pack.body[k]||0),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
@@ -36,6 +36,8 @@ const VehicleSave=(()=>{
       h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
    const baseline=capture();
    if(!matches({...v,hits:[]},{...baseline,hits:[]}))return false;
+   if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
+      !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
@@ -65,8 +67,11 @@ const VehicleSave=(()=>{
     data.booster=1;
     data.care={...data.care,wetClothes:0};
    }
+   if(powertrain&&data?.version===2&&!Object.hasOwn(data,'mechanics'))data.mechanics=powertrain.fresh();
    if(!valid(data))return false;
-   repair();s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
+   repair();
+   if(powertrain)s.mechanics=data.mechanics;
+   s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
    weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
    if(pits)pits.fill.set(data.roadWater,0,data.roadIce);
    wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;

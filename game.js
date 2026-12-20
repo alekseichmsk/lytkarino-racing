@@ -426,6 +426,7 @@ const waterM=new THREE.MeshPhongMaterial({color:0x2f5566,specular:0x8fb4c8,shini
   [s1,s2].forEach(Qd=>{SP.push(...Qd[0],...Qd[1],...Qd[2],...Qd[0],...Qd[2],...Qd[3]);SP.push(...Qd[0],...Qd[2],...Qd[1],...Qd[0],...Qd[3],...Qd[2]);});}}));
  if(SP.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(SP,3));g.computeVertexNormals();S.add(new THREE.Mesh(g,stoneM));}
  window.__river=RV.length;}
+window.__fordDepth=Powertrain.waterMap(C.w||[],window.RIVER||[]);
 window.__waterTick=dt=>{wN.offset.x+=dt*.004;wN.offset.y+=dt*.0025;};
 PT('trees & lamps (i');// ---------- trees & lamps (instanced) ----------
 const trees=[],lamps=[],rs=[];
@@ -1678,7 +1679,7 @@ function drawMiniMap(g){
  g.drawImage(mapC,(-mapC.width/2-st.x*MS)/mapScale,(-mapC.height/2-st.z*MS)/mapScale,mapC.width/mapScale,mapC.height/mapScale);
 }
 // BMW Curved Display, OS 8 style. Logical canvas 1200x200: cluster 0..520, glass bridge 520..640, CID 640..1200
-function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=st.sel==='D'?'D'+(st.g+1):st.sel,rpm=st.rpm,MC=['#3fa8ff','#ff8a1e','#ff2a2a'][st.mode],night=tod==2;
+function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=Powertrain.label(st),rpm=st.rpm,MC=['#3fa8ff','#ff8a1e','#ff2a2a'][st.mode],night=tod==2;
  const fuel=fluids.ratio('fuel'),range=Math.round(fluids.reservoirs.fuel.level/10.5*100);
  g.fillStyle='#000';g.fillRect(0,0,1200,200);
  // ---- cluster
@@ -1744,12 +1745,16 @@ const fluids=VehicleFluids.create(st);
 const fluidStains=VehicleFluids.stains(THREE,S,mobile,onRoad);
 
 const leaveFluidMark=(r,amount)=>fluidStains.drop(r,amount,st);
-const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,repairCar);
+const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,()=>{
+ // The repair button also recovers a flooded car still submerged.
+ if(st.mechanics?.hydrolock&&st.fordDepth>.35)resetToRoad();
+ else repairCar();
+});
 function reportImpact(e){
  const damage={...e,speed:e.damageSpeed??e.speed,closingSpeed:e.speed};
  if(!driveFx.hit(damage))return;
  st.lastHit={kind:e.kind,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz};
- fluids.hit(damage,st.h);
+ fluids.hit(damage,st.h);Powertrain.damage(st,damage);
  window.__tour?.impact(damage);patrol.crash(e);
  const k=Math.min(1,.17+damage.speed/23);
  COLX.shk=Math.max(COLX.shk,k);
@@ -1759,7 +1764,7 @@ function reportImpact(e){
  COLX.log.push([e.broken?'break':'hit',e.kind,Math.round(e.speed*3.6)]);
 }
 function repairCar(){
- window.__tour?.repair();driveFx.repair();fluids.reset(true);care.repaired();WX.bladeWear=WX.motorHeat=0;WX.cutout=false;Handling.resetBrakes(st);st.lastHit=null;st.scrape=0;COLX.shk=0;
+ window.__tour?.repair();Powertrain.reset(st);driveFx.repair();fluids.reset(true);care.repaired();WX.bladeWear=WX.motorHeat=0;WX.cutout=false;Handling.resetBrakes(st);st.lastHit=null;st.scrape=0;COLX.shk=0;
 }
 // ---------- COL: full collisions (trees, posts, fences/walls/guardrails, bus shelters) on top of building/parked-car polygons ----------
 // spatial hash (8 m cells); car = OBB 1.95 x 4.9; impulse response with yaw; thin trees / posts break above ~30-40 km/h
@@ -1816,11 +1821,21 @@ function onInputReset(reset){inputResets.push(reset);}
 function clearDrivingInput(){for(const reset of inputResets)reset();}
 addEventListener('blur',clearDrivingInput);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearDrivingInput();});
-onInputReset(()=>{for(const key in K)K[key]=0;});
-addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){clearDrivingInput();Impacts.reset(st);Powertrain.reset(st);tyres.reset();repairCar();Object.assign(st,JSON.parse(JSON.stringify(start)));}if(e.code=='Space')e.preventDefault();audioInit();});
+onInputReset(()=>{for(const key in K)K[key]=0;T.clutch=T.shiftRequest=0;});
+addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){resetToRoad();}if(e.code=='Space')e.preventDefault();audioInit();});
 addEventListener('keyup',e=>K[e.code]=0);
-const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
-function setGear(g){const sp=Handling.groundSpeed(st)*3.6;if(g===st.sel)return;if(sp>3&&!(g==='N'))return flash();st.sel=g;st.rev=g==='R';if(window.__PLY&&__PLY.onGear)__PLY.onGear(g);if(g!=='D')st.g=0;updGsel();}
+const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0,clutch:0,shiftRequest:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
+function resetToRoad(){
+ clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();
+ Object.assign(st,JSON.parse(JSON.stringify(start)));
+ if(st.transmission===2)st.sel='N';
+ updGsel();
+}
+function setGear(g){const sp=Handling.groundSpeed(st)*3.6;if(g===st.sel)return;if(sp>3&&!(g==='N'))return flash();
+ if((g==='D'||g==='R')&&st.transmission===2&&!K.Digit0&&!T.clutch){
+  st.gearMessage='Выжмите сцепление';st.shiftWarning=1.45;return;
+ }
+ st.sel=g;st.rev=g==='R';if(window.__PLY&&__PLY.onGear)__PLY.onGear(g);if(g!=='D')st.g=0;updGsel();}
 function flash(){const e=document.getElementById('lever');if(e){e.style.outline='2px solid #f44';setTimeout(()=>e.style.outline='',300);}}
 function gearMove(d){const ord=['R','N','D'];const i=ord.indexOf(st.sel);if(st.sel==='P')setGear(d<0?'R':'D');else setGear(ord[Math.max(0,Math.min(2,i+d))]);knobKick=d;}
 let knobKick=0;
@@ -2034,9 +2049,16 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  // reverse logic
  st.hb=hb;st.rev=st.sel==='R';
  if(st.cruise){if(hb||brkIn>.1)st.cruise=0;else thrIn=Math.max(thrIn,Math.max(0,Math.min(1,(st.cruise-st.v)*.35+.22)));}
- if(st.mode==2&&st.on&&st.sel==='D'&&Handling.groundSpeed(st)<.5&&brkIn>.5&&thrIn>.8)st.launch=1;else if(st.launch==1&&brkIn<.2&&thrIn>.8)st.launch=2;else if(st.launch==1)st.launch=0;if(st.launch==2&&(thrIn<.5||st.v>28))st.launch=0;
+ Powertrain.configure(st,tour.c,trial.active,K.Digit0?1:T.clutch,dt);
+ if(T.shiftRequest){
+  if(st.manual&&T.shiftRequest>0&&(st.sel==='P'||st.sel==='N'))setGear('D');
+  else if(st.manual&&T.shiftRequest<0&&st.sel==='D'&&!st.g&&Handling.groundSpeed(st)<.5)setGear('N');
+  else Powertrain.change(st,T.shiftRequest);
+  T.shiftRequest=0;
+ }
+ if(!st.manual&&st.mode==2&&st.on&&st.sel==='D'&&Handling.groundSpeed(st)<.5&&brkIn>.5&&thrIn>.8)st.launch=1;else if(st.launch==1&&brkIn<.2&&thrIn>.8)st.launch=2;else if(st.launch==1)st.launch=0;if(st.launch==2&&(thrIn<.5||st.v>28))st.launch=0;
  // failsafe: gas in P/N (e.g. lever accidentally tapped next to HB) -> auto D; gas always releases EPB/AutoHold/HB latch
- if(thrIn>.3&&!hb&&(st.sel==='P'||st.sel==='N')){st.pnT=(st.pnT||0)+dt;if(st.pnT>.35){setGear('D');st.pnT=0;}}else st.pnT=0;if(thrIn>.1){st.epb=false;st.held=false;}
+ if(!st.manual&&thrIn>.3&&!hb&&(st.sel==='P'||st.sel==='N')){st.pnT=(st.pnT||0)+dt;if(st.pnT>.35){setGear('D');st.pnT=0;}}else st.pnT=0;if(thrIn>.1){st.epb=false;st.held=false;}
  if(st.autohold&&Handling.groundSpeed(st)<.3&&brkIn>.3&&st.sel!=='P')st.held=true;if(thrIn>.1){st.held=false;if(st.sel==='D'||st.sel==='R')st.epb=false;}
  st.impactCut=Math.max(0,(st.impactCut||0)-dt);
  if(!st.on||st.impactCut>0||(st.crank||0)>.35)thrIn=0;
@@ -2060,11 +2082,14 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.clearance=.21+(trial.active?0:tour.c.height*.01);
  if(WX.w===3&&!DYNO)pack.contact(st,s,c,dt);
  if(!DYNO&&!trial.active)fluidStains.contact(st,s,c);
+ const depth=!st.road&&!DYNO&&!trial.active&&window.__fordDepth?window.__fordDepth(st.x+1.9*s,st.z+1.9*c):0;
+ Powertrain.intake(st,depth,dt);
  fluids.update(dt,DYNO?null:leaveFluidMark);
  care.engine(st,WX.w,dt,trial.active);
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
+ st.driveWarning=Powertrain.warning(st);
  st.brakeAmbient=CarCare.ambient(WX.w);
  Handling.integrate(st,dt,vf,vl,drive*st.limit*(drive>0||st.rev?st.fluidDrive:1),hb,SF,st.mass);
  vf=st.v;vl=st.vl;
@@ -2106,7 +2131,7 @@ let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
  pb.instanceMatrix.needsUpdate=ph.instanceMatrix.needsUpdate=pl.instanceMatrix.needsUpdate=true;}
 if(/ff=(\d+)/.test(Q)){const n=+/ff=(\d+)/.exec(Q)[1];for(let i=0;i<n;i++){step(1/60);{const k=st.v*3.6;window.__m=window.__m||{};[100,200,250,280].forEach(x=>{if(k>=x-.05&&!window.__m[x]){window.__m[x]=(i/60).toFixed(2);console.log('REACH',x,'kmh at',window.__m[x],'s');}});if(i%600==0)console.log('T',(i/60).toFixed(0),'kmh',k.toFixed(1),'g',st.g+1);if((DRIFT||HBT)&&i%30==0)console.log('D t',(i/60).toFixed(1),'kmh',k.toFixed(0),'beta',((st.beta||0)*57.3).toFixed(1),'yaw',st.r.toFixed(2),'slip',(st.slip||0).toFixed(2),'spin',(st.spin||0).toFixed(2),'steer',st.steer.toFixed(2),'rpm',st.rpm|0,'epb',st.epb,'held',st.held,'thr',st.thr.toFixed(2),'sel',st.sel,'on',st.on);}}}
 let LK=null;{const m=/view=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?(?:,([\d.]+))?/.exec(Q);if(m){const a=+(m[3]||0.8),k=+(m[4]||1.6);LK=[+m[1],+m[2],Math.cos(a)*k,Math.sin(a)*k,k];}}{const m=/lm=([^&]+)/.exec(Q);if(m){const n=decodeURIComponent(m[1]),b=C.b.find(b=>b.n&&b.n.includes(n));if(b){let cx=0,cz=0;b.p.forEach(q=>{cx+=q[0];cz+=q[1];});cx/=b.p.length;cz/=b.p.length;const ang=+(/ang=([-\d.]+)/.exec(Q)||[0,0.6])[1];LK=[cx,cz,Math.cos(ang),Math.sin(ang)];}}}
-let last=performance.now(),fr=0;
+let last=performance.now(),fr=0,cabinGear='';
 const physicsClock=SimulationClock.create();
 document.addEventListener('visibilitychange',()=>{physicsClock.reset();last=performance.now();});
 // static-transform freezer: top-level leaf meshes that never move skip per-frame matrix compose; any later move is detected same frame and applied
@@ -2202,7 +2227,9 @@ function frame(t){
  const vib=st.rpm>4500?(Math.random()-.5)*.0006*(st.rpm-4500)/2000:0;if(lookBack){cam.position.set(0,1.32,-.15);}else {st.gs=(st.gs||0)+((st.along||0)-(st.gs||0))*Math.min(1,dt*5);const ga=Math.max(-10,Math.min(9,st.gs)),sh=st.thr>.8&&ga>2?(Math.random()-.5)*.0025*ga/8:0;cam.position.set((XM.cabOk?XM.eye[0]:-.37)+GFX.x+sh,(XM.cabOk?XM.eye[1]:1.34)+SEAT.h+vib+GFX.y+sh,(XM.cabOk?XM.eye[2]:.05)+SEAT.f+GFX.z);const fv=(innerWidth<innerHeight?95:68)+(GFX.on?Math.max(0,ga)*.35+speedLens*3.6:0);if(Math.abs(cam.fov-fv)>.05){cam.fov=fv;cam.updateProjectionMatrix();}}lookTick(dt);cam.rotation.set(lookBack?-.05:-.15+SEAT.t+GFX.p+lookP,lookBack?Math.PI:lookY+(st.beta||0)*.4,-st.alat*.004*GFX.k);
  if(COLX.shk>0){const k=COLX.shk**2,t=WIND.value*55;cam.position.z+=k*.048*Math.cos(t);cam.rotation.x+=k*.033*Math.sin(t*.8);cam.rotation.z+=k*.021*Math.cos(t*1.1);}
  sun.position.set(st.x-80,tod===1?36:67,st.z-60);sun.target.position.set(st.x,0,st.z);
- if(fr++%(mobile?8:6)==0&&!chase)drawDisp(Handling.groundSpeed(st),st.steer);PF.m(3);// 7.5-10 Hz
+ if((fr++%(mobile?8:6)==0||cabinGear!==Powertrain.label(st))&&!chase){
+  cabinGear=Powertrain.label(st);drawDisp(Handling.groundSpeed(st),st.steer);
+ }PF.m(3);// 7.5-10 Hz
  if(LK||topv)R.shadowMap.needsUpdate=true;if(LK){if(LK.c!==TREECH.length||window.__TG!==LK.tg){LK.tg=window.__TG;LK.c=TREECH.length;TREECH.forEach(g=>{const c=g.userData.c;g.visible=!window.__TG&&Math.hypot(c[0]-LK[0],c[1]-LK[1])<300*(g.userData.r||1);});}topCam.position.set(LK[0]+LK[2]*45,LK[4]<1?12:30,LK[1]+LK[3]*45);topCam.lookAt(LK[0],LK[4]<1?3:6,LK[1]);R.render(S,topCam);}else if(topv){const far=Q.includes("city");topCam.position.set(far?0:st.x-200,far?5200:300,far?2600:st.z+250);topCam.lookAt(far?0:st.x,0,far?-300:st.z);R.render(S,topCam);}else{__waterTick(dt);if(window.__recull){window.__recull=0;cullN=0;}if((cullN++)%15==0){for(const cell of cityCells.values())cell.visible=false;const R2=topv?4000:Math.min(S.fog.far+55,(mobile?260:340)*Math.max(.5,GSET.dist));TREECH.forEach(g=>{const c=g.userData.c;{const d=Math.hypot(c[0]-st.x,c[1]-st.z);g.visible=d<R2*(g.userData.r||1)*(IMP.ready&&g.userData.L&&IMP.mat[g.userData.k]&&g.userData.k!='bush'?1.3:1);if(g.visible&&g.userData.k&&IMP.ready&&IMP.mat[g.userData.k]&&g.userData.L){const im=PHV||d-(g.userData.rad||120)>GSET.imp*(1-.09*DRS.level)*(GSET.dist<1?Math.max(.6,GSET.dist):GSET.dist>=3?1.3:1);if(g.userData.im!==im){g.userData.im=im;if(im&&!g.userData.ip)IMP.attach(g);g.children.forEach(m=>{m.visible=!im;});}IMP.set(g,!!(g.visible&&g.userData.im));}else if(g.userData.ipr)IMP.set(g,false);_mwf(g);if(g.visible&&g.userData.k){const T=TT[g.userData.k],hi=d<(PCMAX?240:170)*(1-.09*DRS.level);if(g.userData.hi!==hi){g.userData.hi=hi;g.children.forEach(m=>{if(m.userData.ci!==undefined)m.geometry=hi?m.userData.hiG:m.userData.loG;if(!T.ns)m.castShadow=hi;});}}}});FURNCH.forEach(o=>{const c=o.userData.c;o.visible=Math.hypot(c[0]-st.x,c[1]-st.z)<(topv?4000:(o.userData.cd0?o.userData.cd0*GSET.dist:o.userData.cd||(mobile?170:PCMAX?345:240))*(1-.085*DRS.level));_mwf(o);});SMALL.forEach(o=>{const c=o.userData.c;o.visible=Math.hypot(c[0]-st.x,c[1]-st.z)<(topv?4000:280*Math.min(2,Math.max(.5,GSET.dist)));_mwf(o);});}if(cullN%15==1)CHUNKS.forEach(m=>{const c=m.geometry.boundingSphere.center;m.visible=Math.hypot(c.x-st.x,c.z-st.z)-m.geometry.boundingSphere.radius<(topv?3000:S.fog.far+60);_mwf(m);});if(cullN%15===1&&ground.userData.lod)ground.userData.lod(st.x,st.z,S.fog.far);
  PF.m(4);drsTick(elapsed);if(window.__PED&&__PED.tick)__PED.tick(dt);PF.m(5);if(window.__AMB&&__AMB.tick){try{__AMB.tick(dt);}catch(e){if((__AMB.err=(__AMB.err||0)+1)<3)console.error("AMB tick",e.stack);}}if(window.__NAV){__NAV.tick(dt);if(__NAV.hud)__NAV.hud();if(__NAV.arrived>0)__NAV.arrived-=dt;const e=document.getElementById('adrHud');if(e&&(__NAV.on||__NAV.arrived>0))e.textContent=__NAV.txt();}PF.m(6);
  // Keep the solar and lamp masks available throughout dusk. Their strength
@@ -2636,7 +2663,9 @@ const ADR={txt:'Лыткарино',t:0};window.__ADR=ADR;{const A=window.ADDR;i
  setInterval(()=>{try{ADR.upd&&ADR.upd();}catch(e){}},1000);}
 // ---------- BMW features: Start/Stop, indicators, cruise, PDC + rear camera, HUD, EPB/Auto Hold, Launch, ambient ----------
 function blip(f,d,v){if(!AU)return;const o=AU.ac.createOscillator(),g=AU.ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=v||.05;o.connect(g);g.connect(AU.dashboard);const t=AU.ac.currentTime;g.gain.setTargetAtTime(0,t+d*.6,d*.2);o.start(t);o.stop(t+d+.05);}
-function engineToggle(){if(st.on){st.on=false;st.crank=0;st.cruise=0;return;}if(Handling.groundSpeed(st)>1||!fluids.canStart())return;if(!care.start(st,WX.w))return;st.on=true;st.rpm=260;}
+function engineToggle(){if(st.on){st.on=false;st.crank=0;st.cruise=0;return;}if(Handling.groundSpeed(st)>1||!fluids.canStart()||st.mechanics?.hydrolock)return;
+ if(st.transmission===2&&(st.sel==='D'||st.sel==='R')&&!K.Digit0&&!T.clutch){st.gearMessage='Выжмите сцепление';st.shiftWarning=1.45;return;}
+ if(!care.start(st,WX.w))return;st.on=true;st.rpm=260;}
 function ind(d){if(d==='h'){st.haz=!st.haz;return;}st.ind=st.ind===d?0:d;st.indArm=0;}
 function cruise(){if(st.cruise)st.cruise=0;else if(st.on&&st.v>8)st.cruise=st.v;}
 const AMBC=[0xff9248,0x6fc8ff,0xff3040,0xa060ff,0x40e080,0xffffff];let ambI=0;function ambApply(){try{AMBC;}catch(e){return;}const k=tod==2?1.6:tod==1?1:.55;mAmb.color.setHex(AMBC[ambI]).multiplyScalar(k);ambL.color.setHex(AMBC[ambI]);ambL.intensity=tod==2?.45:.25;if(XM.disp)XM.disp.material.color.setScalar(tod==2?.8:1);}function ambient(){ambI=(ambI+1)%AMBC.length;ambApply();}{const m=/amb=(\d)/.exec(Q);if(m)ambI=+m[1]%AMBC.length;}setTimeout(ambApply,0);
@@ -2644,7 +2673,7 @@ const AMBC=[0xff9248,0x6fc8ff,0xff3040,0xa060ff,0x40e080,0xffffff];let ambI=0;fu
 const hudC=document.createElement('canvas');hudC.width=256;hudC.height=128;const hudG=hudC.getContext('2d'),hudT=new THREE.CanvasTexture(hudC);
 const hudM=new THREE.Mesh(new THREE.PlaneGeometry(.3,.15),new THREE.MeshBasicMaterial({map:hudT,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));hudM.position.set(-.37,1.16,-.92);hudM.rotation.x=.08;hudM.scale.set(.8,.8,1);cab.add(hudM);hudM.visible=false;
 function drawHud(){const g=hudG;g.clearRect(0,0,256,128);g.fillStyle='rgba(120,230,255,.95)';g.textAlign='center';g.font='bold 54px sans-serif';g.fillText(Math.round(Handling.groundSpeed(st)*3.6),90,70);g.font='16px sans-serif';g.fillText('км/ч',90,92);
- g.font='bold 30px sans-serif';g.fillText(st.sel==='D'?'D'+(st.g+1):st.sel,190,62);if(st.cruise){g.font='14px sans-serif';g.fillText('⏲ '+Math.round(st.cruise*3.6),190,92);}hudT.needsUpdate=true;}
+ g.font='bold 30px sans-serif';g.fillText(Powertrain.label(st),190,62);if(st.cruise){g.font='14px sans-serif';g.fillText('⏲ '+Math.round(st.cruise*3.6),190,92);}hudT.needsUpdate=true;}
 // rear camera (shown over centre screen in R)
 // BMW-style rear view camera: full CID takeover (cam view left 68% + top-down PDC tile right), tailgate camera on the model
 const RCW=470,RCV=688,RCH=254;const rcRT=new THREE.WebGLRenderTarget(mobile?288:416,mobile?156:224),rcCam=new THREE.PerspectiveCamera(78,RCW/RCH,.05,120);rcCam.position.set(0,1.0,-2.47);rcCam.rotation.set(-.62,0,0,'YXZ')/* tilted down so the bumper and 0..3 m of ground are in view */;car.add(rcCam);window.__RCRT=rcRT;
@@ -2872,6 +2901,11 @@ addEventListener('keydown',e=>{
  if(e.code==='Digit2')defog();
  if(e.code==='Digit3')care.c.electric=!care.c.electric;
  if(e.code==='Digit4')care.c.rearHeat=!care.c.rearHeat;
+ if(e.code==='Digit7')window.__instruments.toggle();
+ if(st.manual){
+  if(e.code==='BracketLeft'||e.code==='Minus')T.shiftRequest=-1;
+  if(e.code==='BracketRight'||e.code==='Equal')T.shiftRequest=1;
+ }
  if(e.code==='Digit6')window.__vehicleLog.toggle();
  if(e.code==='Digit5')WX.single=true;
 });
@@ -3051,6 +3085,7 @@ setTimeout(gsetApply,0);
   ['Сиденье',()=>__seatPanel(true),()=>false,()=>'Настройки',true],
   ['Авторы',()=>document.getElementById('bCr').click(),()=>false,()=>'Источники',true],
   ['Трафик',()=>{GSET.traffic=(trafficSetting()+1)%4;gsetSave();},()=>trafficSetting()>0,()=>['Выкл','Мало','Обычно','Много'][trafficSetting()]],
+  ['Приборы',()=>window.__instruments.toggle(),()=>window.__instruments.open,undefined,true],
   ['Телеметрия',()=>window.__vehicleLog.toggle(),()=>window.__vehicleLog.enabled],
   ['Счётчик FPS',()=>{GSET.fps=!GSET.fps;gsetSave();},()=>GSET.fps],
   ['Закрыть',()=>{},()=>false,()=>'×',true]
@@ -3107,7 +3142,7 @@ setTimeout(gsetApply,0);
 let previousDestination;
 function trialStop(){
  physicsClock.reset();
- clearDrivingInput();Impacts.reset(st);Powertrain.reset(st);tyres.reset();repairCar();fluids.refuel();fluidStains.clear();st.moisture=undefined;
+ clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();fluids.refuel();fluidStains.clear();st.moisture=undefined;
  Object.assign(st,{v:0,vl:0,vx:0,vz:0,r:0,afR:0,arR:0,beta:0,gs:0,along:0,alat:0,
    thr:0,brk:0,steer:0,frontAngle:0,rearAngle:0,cruise:0,g:0,shift:0,rpm:800,
    tc:0,abs:0,dsc:0,spin:0,lock:0,slip:0,launch:0,epb:false,held:true,pnT:0,
@@ -3169,7 +3204,7 @@ const driveUI=(()=>{
  return ()=>{
   const walking=!!window.__PLY?.foot;
   if(foot!==walking){foot=walking;document.body.classList.toggle('walking',foot);}
-  const k=String(Math.round(Handling.groundSpeed(st)*3.6)),g=st.sel==='D'?'D'+(st.g+1):st.sel;
+  const k=String(Math.round(Handling.groundSpeed(st)*3.6)),g=Powertrain.label(st);
   if(speed.textContent!==k)speed.textContent=k;
   if(gear.textContent!==g)gear.textContent=g;
   const ice=WX.w>=3,spinning=tyres.spin>.16;
@@ -3185,7 +3220,7 @@ const driveUI=(()=>{
   if(label.textContent!==txt){label.textContent=txt;power.classList.toggle('pon',!!st.on);}
  };
 })();
-function uiTick(){driveUI();}
+function uiTick(){driveUI();window.__instruments?.tick();}
 // Tyre strips vary by surface and share one geometry. Never bridge a
 // teleport, a tyre lifted by reset, or a change of weather.
 const tyreSmoke=DriveEffects.smoke(THREE,S,mobile);
@@ -3445,7 +3480,7 @@ AMB.tick=dt=>{dt=Math.min(dt,.05)*FAST;tt+=dt;
 fit();
 // shared handles for player.js (on-foot mode, driver IK)
 window.__tourRoll=()=>reportImpact({speed:10,nx:Math.sin(st.h),nz:Math.cos(st.h),cx:0,cz:0,kind:'kerb'});
-const garageSlot=VehicleSave.create({s:st,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
+const garageSlot=VehicleSave.create({s:st,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
  repair:repairCar,weather:setWeather,storage:()=>localStorage});
 const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
  stream:(x,z)=>{
@@ -3456,6 +3491,7 @@ const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:(
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
 }},care,fluids,clearSnow:()=>{pack.cleanBody();WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
+window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'));
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
 requestAnimationFrame(frame);

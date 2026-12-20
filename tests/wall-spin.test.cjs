@@ -11,14 +11,14 @@ const modules=['impacts','handling','tyres','touring','weather','car-care','vehi
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true}={}){
+function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
   const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
   const noop=()=>{},impacts=[];
-  const ctx={st,T:inputs,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{},swHeld:false,
-    swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>true,
+  const ctx={st,T:inputs,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
+    swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>road,
     SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop},tyreSurface:()=>0};
@@ -158,4 +158,13 @@ test('mixed braking run settles in each weather mode and reports speed before br
   assert.ok(Math.hypot(st.vl,st.v)<.01);
   console.log('mixed',weather,(peak*3.6).toFixed(1),course.toFixed(3),stop.toFixed(2));
  }
+});
+
+test('real physics step ignores mapped water under a road deck, but flooding off road stops the motor',()=>{
+ const bridge=rig({depth:1,road:true,wall:false,weather:2});
+ const ford=rig({depth:1,road:false,wall:false,weather:2});
+ bridge.tick(2);ford.tick(2);
+ assert.ok(bridge.st.on&&bridge.st.fordDepth===0&&bridge.st.v>0);
+ assert.ok(!ford.st.on&&ford.st.mechanics.hydrolock&&ford.st.fordDepth===1);
+ assert.match(ford.st.driveWarning,/Гидроудар/);
 });

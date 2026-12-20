@@ -81,7 +81,7 @@ const CarCare=(()=>{
    const accessories=(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
    c.battery=clamp(c.battery+dt*(s.on?.00084:-.000016)-dt*accessories*.00014);
    c.oilTemp=approach(c.oilTemp??ambient,s.on?c.temperature+10+17*s.thr:ambient,dt,s.on?49:260);
-   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr:ambient,dt,s.on?110:290);
+   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr+(trial?0:s.gearHeat||0):ambient,dt,s.on?(s.gearHeat>55?48:110):290);
    s.oilC=c.oilTemp;s.gearC=c.gearTemp;
    s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
    const loss=1-clamp(s.fluidCoolant??1);
@@ -145,7 +145,7 @@ const CarCare=(()=>{
    for(const z of c.zones){z.ice=0;z.water=1;}c.frozen=false;
    finish.set(0,0,1,0);c.film=c.side=c.jet=c.cycles=c.wet=0;stopBay();return true;
   }
-  return {c,start,engine,spray,climate,parked,wash,stopBay,repaired(){c.battery=1;if(c.temperature>91)c.temperature=91;}};
+  return {c,start,engine,spray,climate,parked,wash,stopBay,repaired(){c.battery=1;if(c.gearTemp>95)c.gearTemp=95;if(c.temperature>91)c.temperature=91;}};
  }
  function inBay(x,z,yaw,speed){
   return Math.abs(x)<.44&&Math.abs(z)<.85&&Math.abs(Math.sin(yaw))<.23&&speed<.22;

@@ -5,9 +5,9 @@ const fs=require('node:fs'),vm=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=name=>fs.readFileSync(require.resolve('../'+name+'.js'),'utf8');
 const document={body:{append(){}},createElement:()=>({style:{}})};
-const {H,C,W,S,F,Y,V,L,A}=vm.runInNewContext(
- ['handling','car-care','weather','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save']
- .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave})',{document});
+const {H,C,W,S,F,Y,V,L,A,P}=vm.runInNewContext(
+ ['handling','car-care','weather','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save','powertrain']
+ .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave,P:Powertrain})',{document});
 const dry=[1,.72,0,0,0];
 function rig(){
  const s={on:true,thr:0,brk:0,h:0,x:0,z:0,v:0,r:0,vl:0,steer:0,mode:1,road:true,
@@ -105,9 +105,10 @@ test('garage round trip preserves ruptured lines, empty tank, thermal zones and 
 test('diagnostic overlay samples four contacts and holds at most 1200 immutable readings',()=>{
  const {s,tyres,care,fluids,wx,step,tick}=rig();
  tick(.1);W.contact(s,0,dry,0,1);step();
- const log=L.create(s,tyres,care,fluids,wx,true);
+ P.reset(s);const log=L.create(s,tyres,care,fluids,wx,true);
  for(let i=0;i<1300;i++)log.tick(.1);
  assert.equal(log.data().length,1200);const sample=log.data()[0];assert.equal(sample.wheels.length,4);
+ s.mechanics.axles[0]=1;assert.equal(sample.mechanics.axles[0],0);
  assert.ok(sample.seconds>=10);care.c.zones[0].ice=1;assert.notEqual(sample.glass[0].ice,1);
  log.toggle();log.tick(.2);assert.equal(log.data()[0],sample);
 });
@@ -237,4 +238,18 @@ test('DSC brakes the outside wheel on excess yaw, respects the diagonal and dise
  assert.ok(right[0].stabilityForce>0&&right[1].force===0);
  assert.ok(yaw(1,false).every(b=>!b.stabilityForce));
  assert.ok(yaw(1,true,0).every(b=>!b.stabilityForce));
+});
+test('garage validates drive damage before repair and accepts earlier version 2 snapshots',()=>{
+ const r=rig(),{s}=r;r.tick(1);r.step();P.reset(s);
+ let slot;
+ const store=A.create({...r,powertrain:P,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  weather(){},repair(){P.reset(s)},storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v})});
+ Object.assign(s.mechanics,{shaft:1,wear:.4,hydrolock:true});s.mechanics.axles[2]=.6;
+ assert.ok(store.save());P.reset(s);assert.ok(store.load());
+ assert.equal(s.mechanics.axles[2],.6);assert.equal(s.mechanics.shaft,1);
+ assert.ok(!s.on&&s.mechanics.hydrolock);
+ const data=JSON.parse(slot);data.mechanics.axles[2]=2;slot=JSON.stringify(data);
+ assert.ok(!store.load());assert.equal(s.mechanics.wear,.4);
+ delete data.mechanics;slot=JSON.stringify(data);
+ assert.ok(store.load());assert.equal(s.mechanics.wear,0);
 });
