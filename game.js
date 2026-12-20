@@ -1754,7 +1754,7 @@ function reportImpact(e){
  COLX.log.push([e.broken?'break':'hit',e.kind,Math.round(e.speed*3.6)]);
 }
 function repairCar(){
- window.__tour?.repair();driveFx.repair();COLX.shk=0;
+ window.__tour?.repair();driveFx.repair();Handling.resetBrakes(st);COLX.shk=0;
 }
 // ---------- COL: full collisions (trees, posts, fences/walls/guardrails, bus shelters) on top of building/parked-car polygons ----------
 // spatial hash (8 m cells); car = OBB 1.95 x 4.9; impulse response with yaw; thin trees / posts break above ~30-40 km/h
@@ -2042,6 +2042,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
+ st.brakeAmbient=CarCare.ambient(WX.w);
  Handling.integrate(st,dt,vf,vl,drive*st.limit,hb,SF,MASS);
  vf=st.v;vl=st.vl;
  if(!st.free&&(st.sel==='P'||st.launch===1||((st.epb||st.held)&&st.thr<.1&&Handling.groundSpeed(st)<1.5))){
@@ -2136,6 +2137,7 @@ const PF=(()=>{const on=/[?&]perf/.test(Q),N=['stream','physics','npc-ai','cabin
   const ri={calls:P.calls,triangles:P.tris},f=(x)=>x.toFixed(1).padStart(5);let o='FPS '+(1000*n/ft||0).toFixed(0)+'  frame '+(ft/n).toFixed(1)+' ms (max '+fmax.toFixed(0)+')\nCPU '+(cpu/n).toFixed(2)+' ms (max '+cmax.toFixed(1)+')  GPU '+(ext?gpuMs.toFixed(2)+' ms':'n/a, idle~'+Math.max(0,ft/n-cpu/n).toFixed(1)+' ms (GPU-bound if large and FPS<60)')+'  px '+((R.domElement.width*R.domElement.height/1e3)|0)+'k'+'\n';
   for(let k=0;k<12;k++)o+=N[k].padEnd(11)+f(acc[k]/n)+f(mx[k])+'\n';
   o+='calls '+ri.calls+' (mir '+(P.cc[9]-P.cc[8])+' rc '+(P.cc[10]-P.cc[9])+' main '+(P.cc[11]-P.cc[10])+')'+' tris '+(ri.triangles/1000|0)+'k  pr '+R.getPixelRatio().toFixed(2)+' '+GSET.preset+(GSET.dres?' drs '+DRS.f.toFixed(2)+(DRS.cap30?' cap30':'')+' L'+DRS.level:'')+'\n'+innerWidth+'x'+innerHeight+' dpr '+devicePixelRatio+(mobile?' mobile':'')+' frz '+FRZ.a.length+' icull '+IBS.n+'\n'+P.gpuName+(/SwiftShader|llvmpipe|Basic Render/i.test(P.gpuName)?'\n!! видеокарта не используется: включи аппаратное ускорение в браузере':'')+((1000*n/ft)<32&&(1000*n/ft)>27&&cpu/n<14&&(ext?gpuMs<14:DRS.cap30)?'\n!! упор в 30 FPS не от игры: режим энергосбережения / Low Power Mode / ограничение браузера':'');
+  o+='\nBrake F/R '+(st.brakeTempF??19).toFixed(0)+'/'+(st.brakeTempR??19).toFixed(0)+' °C  capacity '+Math.round((st.brakeFadeF??1)*100)+'/'+Math.round((st.brakeFadeR??1)*100)+'%';
   el.textContent=o;window.__PFS={fps:1000*n/ft,frame:ft/n,cpu:cpu/n,gpu:gpuMs,calls:P.calls,tris:P.tris,cMir:P.cc[9]-P.cc[8],cRc:P.cc[10]-P.cc[9],cMain:P.cc[11]-P.cc[10],parts:Object.fromEntries(N.map((x,k)=>[x,+(acc[k]/n).toFixed(2)]))};acc.fill(0);mx.fill(0);n=0;ft=0;fmax=0;cpu=0;cmax=0;}};return P;})();window.__PF=PF;
 function frame(t){
  if(tour.playing){tour.playback(Math.min(.06,(t-last)/1000));last=t;requestAnimationFrame(frame);return;}

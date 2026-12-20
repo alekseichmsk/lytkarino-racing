@@ -70,16 +70,6 @@ const Windshield=(()=>{
   function swept(drop,blades,width,height,from,to){
     return !!hit(drop,blades,width,height,from,to);
   }
-  function carry(d,from,to,peak,locate,width,height){
-    const b=d.carried,out=d.outward;
-    const end=out?(peak||to<from||to===travel):(to>from||!to);
-    const a=angle(b,end?(out?travel:0):to)+(out?1:-1)*(.015/d.r);
-    d.u=b.pu+Math.cos(a)*d.r/width;
-    d.v=(b.pv??.03)+Math.sin(a)*d.r/height;
-    if(!locate(d)){d.life=0;return;}
-    if(end)d.carried=null;
-    d.ox=d.x;d.oy=d.y;d.oz=d.z;
-  }
 
   // Flex blades follow the same sampled glass as the beads. All sections,
   // both hinges and both sprung arms share one indexed draw.
@@ -345,11 +335,11 @@ const Windshield=(()=>{
     const mesh=new T.Points(g,mat);
     mesh.frustumCulled=false;mesh.renderOrder=9;mesh.visible=false;
     mesh.name='Windshield precipitation';
-    let cursor=0,acc=0,spawn=0,last=0,layer,dryTime=0;
+    let cursor=0,acc=0,spawn=0,last=0,layer;
     function clear(keepSnow=false){
       if(!keepSnow)layer?.clear();
       for(const d of pool)d.life=0;
-      cursor=acc=spawn=dryTime=0;mesh.visible=false;g.setDrawRange(0,0);
+      cursor=acc=spawn=0;mesh.visible=false;g.setDrawRange(0,0);
     }
     function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false){
       const active=visible&&w>=1&&w<=3;
@@ -358,12 +348,6 @@ const Windshield=(()=>{
         last=active?w:0;
         if(!active)return;
       }
-      // Drain the carried beads at park, including any new drops that
-      // landed behind the rubber on the return stroke.
-      if(w!==3&&from>0&&to===0&&blades.length){
-        clear();dryTime=w===2?.115:.21;return;
-      }
-      if(dryTime>0){dryTime-=dt;return;}
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;
@@ -386,7 +370,7 @@ const Windshield=(()=>{
         if(edge)d.v*=.21;
         if(!locate(d))continue;
         const r=Math.random()**2;
-        d.age=0;d.carried=null;
+        d.age=0;
         d.radius=snow?(edge?.011:.0035)+.008*r:.00125+.0057*r;
         d.life=snow?(edge?7:.4+1.3*r):3.6+3.1*r;
         d.seed=(snow?-1:1)*(1+Math.random()*39);
@@ -398,12 +382,6 @@ const Windshield=(()=>{
         if(d.life<=0)continue;
         d.age+=elapsed;d.life-=elapsed;
         if(d.life<=0)continue;
-        // The lip carries a fraction of the water towards the edge.
-        // Leave those beads just beyond the arc at reversal.
-        if(d.carried){
-          carry(d,from,to,peak,locate,width,height);
-          continue;
-        }
         if(!snow&&d.age>.16){
           // Small drops pin to the glass. Larger ones break loose as
           // mass and air speed overcome surface tension.
@@ -417,16 +395,9 @@ const Windshield=(()=>{
             if(!locate(d)){d.life=0;continue;}
           }
         }
-        const b=moving&&hit(d,blades,width,height,low,high);
-        if(b){
-          if(snow||d.radius<.004||d.seed%1>.48||peak||!to){d.life=0;continue;}
-          d.carried=b;d.outward=to>from;
-          d.r=Math.hypot((d.u-b.pu)*width,(d.v-(b.pv??.03))*height);
-          d.trail=0;d.life=Math.min(d.life,1.8);
-          d.radius*=.83;
-          carry(d,from,to,peak,locate,width,height);
-          continue;
-        }
+        // The rubber clears water as it crosses the glass. At park, leave
+        // drops outside the sweep and drops that landed behind the blade.
+        if(moving&&hit(d,blades,width,height,low,high)){d.life=0;continue;}
         if(!snow){
           // One candidate per bin bounds the cost even in heavy rain.
           const cell=Math.floor(d.v*48)*96+Math.floor(d.u*96);

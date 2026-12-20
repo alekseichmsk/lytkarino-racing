@@ -45,10 +45,26 @@ const Handling=(()=>{
   const reserve=(force,limit)=>Math.sqrt(Math.max(0,1-(force/limit)**2));
 
   const groundSpeed=st=>Math.hypot(st.v,st.vl||0);
+  // Axle-level rotor/pad approximation. Capacity is expressed in J/°C.
+  // Tyre scrub and the handbrake do not heat the service brake rotors.
+  function resetBrakes(st){
+    st.brakeTempF=st.brakeTempR=st.brakeAmbient??19;
+    st.brakeFadeF=st.brakeFadeR=1;
+  }
+  const brakeEfficiency=t=>1-.82*ramp(t,350,670);
+  function brakeHeat(st,dt,speed,workF,workR){
+    const air=st.brakeAmbient??19;
+    const keep=Math.exp(-dt*(.009+Math.min(55,speed)*.00068+(st.water||0)*.015));
+    st.brakeTempF=clamp(air+((st.brakeTempF??air)-air)*keep+workF/14200,air,850);
+    st.brakeTempR=clamp(air+((st.brakeTempR??air)-air)*keep+workR/10500,air,850);
+    st.brakeFadeF=brakeEfficiency(st.brakeTempF);
+    st.brakeFadeR=brakeEfficiency(st.brakeTempR);
+  }
 
   function integrate(st,dt,u,v,drive,handbrake,surface,mass){
     const speed=Math.hypot(u,v), fast=ramp(speed,12,27);
     if(st.free){
+      brakeHeat(st,dt,speed,0,0);
       // Conserve world-space velocity through yaw. Only body contact
       // dissipates horizontal momentum when no tyre supports the car.
       const factor=st.air>0?1:Math.max(0,1-dt*6.1/Math.max(.01,speed));
@@ -110,7 +126,9 @@ const Handling=(()=>{
     const targetSlip=-side*slide*angleLimit*clamp(request,.05,1.12)*ramp(u,5-1.6*slick,12-4*slick);
     const n=Math.max(2,Math.ceil(dt*240)),h=dt/n;
     let r=st.r,ax=st.along||0,ay=st.alat||0;
-    let slip=0,yawStep=0;
+    let slip=0,yawStep=0,workF=0,workR=0;
+    const powerF=brakeEfficiency(st.brakeTempF??st.brakeAmbient??19);
+    const powerR=brakeEfficiency(st.brakeTempR??st.brakeAmbient??19);
     st.lock=st.dsc=st.abs=st.tc=0;
     st.demandF=st.demandR=0;
     let af=st.afR||0,ar=st.arR||0;
@@ -169,7 +187,7 @@ const Handling=(()=>{
       }
       const turn=Math.max(ramp(Math.abs(delta),.003,.06),ramp(Math.abs(beta),.01,.06));
       const pedal=st.brk*52000;
-      let brakeF=pedal*.62,brakeR=pedal*.38,locked=false;
+      let brakeF=pedal*.62*powerF,brakeR=pedal*.38*powerR,locked=false;
       if(st.absOn){
         // ABS reserves part of each tyre's force for steering. Rear reserve
         // stays larger under heavy deceleration as the front takes the load.
@@ -181,6 +199,10 @@ const Handling=(()=>{
         if(brakeF>limF){locked=true;st.lock=1;brakeF=.84*limF;}
         brakeR=Math.min(brakeR,.96*limR);
       }
+      const brakeTravel=Math.abs(u)>.12?h*Math.abs(u):0;
+      workF+=brakeF*brakeTravel;
+      // Exclude the locked rear tyre's friction work from rotor heat.
+      if(!handbrake)workR+=brakeR*brakeTravel;
       const rearSideSpeed=v-rear*r;
       const rearSpeed=Math.max(.35,Math.hypot(u,rearSideSpeed));
       if(handbrake){
@@ -292,6 +314,7 @@ const Handling=(()=>{
       slip=Math.max(slip,ramp(Math.abs(af),.074,.19),ramp(Math.abs(ar),.062,.17),
         (handbrake||locked)&&rollingSpeed>2?.8:0);
     }
+    brakeHeat(st,dt,speed,workF,workR);
     st.afR=af;st.arR=ar;
     // Reverse gear limits drive torque in the gearbox. Never clamp a
     // backwards slide to the powered reversing limit.
@@ -302,5 +325,5 @@ const Handling=(()=>{
     st.alat=groundSpeed(st)>1?ay:0;
     st.slip=slip*(st.road?1:.5);
   }
-  return {groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
+  return {resetBrakes,groundSpeed,rack,touchSteer,touchLock,steeringLock,modes,integrate};
 })();

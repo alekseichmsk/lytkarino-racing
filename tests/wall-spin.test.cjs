@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
-const modules=['impacts','handling','tyres','touring','weather','powertrain','drive-effects'].map(read).join('\n');
+const modules=['impacts','handling','tyres','touring','weather','car-care','powertrain','drive-effects'].map(read).join('\n');
 // Run the game's actual pedal, drivetrain, collision and tyre update order.
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
