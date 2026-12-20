@@ -6,7 +6,7 @@ const {runInNewContext}=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
 const clock=runInNewContext(read('simulation-clock')+'\nSimulationClock');
-const modules=['impacts','handling','tyres','touring','weather','car-care','powertrain','drive-effects'].map(read).join('\n');
+const modules=['impacts','handling','tyres','touring','weather','car-care','vehicle-fluids','powertrain','drive-effects'].map(read).join('\n');
 // Run the game's actual pedal, drivetrain, collision and tyre update order.
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
@@ -23,6 +23,7 @@ function rig({reverse=false,tc=true,rwd=false,gas=1,weather=0,rate=60,wall=true}
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
+    const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{};
     const tyres=Tyres.create(),c={...Touring.presets,drive:rwd?1:0},mech=Touring.vehicle(st,c);
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
     ({step,tyres,DriveEffects,Impacts})`,ctx);

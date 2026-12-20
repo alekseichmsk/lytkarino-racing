@@ -14,7 +14,15 @@ const CarCare=(()=>{
    const ambient=outside[w]??19;
    if(!c.started)c.temperature=ambient;
    if(s.on)c.started=true;
-   c.temperature=approach(c.temperature,s.on?91:ambient,dt,s.on?86/(1+1.45*s.thr):245);
+   const loss=1-clamp(s.fluidCoolant??1);
+   const warmup=86/(1+1.45*s.thr);
+   const target=s.on?91+loss*(67+25*s.thr):ambient;
+   c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
+   s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
+   s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
+   s.dead=s.fluidOverheat||s.fluidStop==='oil';
+   if(s.dead){s.on=false;s.crank=0;s.cruise=0;}
+   if(c.temperature>107)s.fluidDrive=Math.min(s.fluidDrive??1,1-.73*clamp((c.temperature-107)/22));
    c.cold=clamp((68-c.temperature)/82);
    s.idleLift=trial?0:Math.round(520*c.cold);
   }
@@ -62,7 +70,7 @@ const CarCare=(()=>{
    if(elapsed<6)return false;
    finish.set(0,0,1,0);c.film=c.side=c.jet=c.cycles=c.wet=0;stopBay();return true;
   }
-  return {c,engine,spray,climate,parked,wash,stopBay};
+  return {c,engine,spray,climate,parked,wash,stopBay,repaired(){if(c.temperature>91)c.temperature=91;}};
  }
  function inBay(x,z,yaw,speed){
   return Math.abs(x)<.44&&Math.abs(z)<.85&&Math.abs(Math.sin(yaw))<.23&&speed<.22;

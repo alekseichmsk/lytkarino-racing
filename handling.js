@@ -129,6 +129,9 @@ const Handling=(()=>{
     let slip=0,yawStep=0,workF=0,workR=0;
     const powerF=brakeEfficiency(st.brakeTempF??st.brakeAmbient??19);
     const powerR=brakeEfficiency(st.brakeTempR??st.brakeAmbient??19);
+    const circuitA=st.fluidBrakeA??1,circuitB=st.fluidBrakeB??1;
+    const circuitLoad=(circuitA+circuitB)*.5;
+    const circuitSplit=(circuitA-circuitB)/Math.max(.01,circuitA+circuitB);
     st.lock=st.dsc=st.abs=st.tc=0;
     st.demandF=st.demandR=0;
     let af=st.afR||0,ar=st.arR||0;
@@ -187,22 +190,23 @@ const Handling=(()=>{
       }
       const turn=Math.max(ramp(Math.abs(delta),.003,.06),ramp(Math.abs(beta),.01,.06));
       const pedal=st.brk*52000;
-      let brakeF=pedal*.62*powerF,brakeR=pedal*.38*powerR,locked=false;
+      let brakeF=pedal*.62*powerF*circuitLoad,brakeR=pedal*.38*powerR*circuitLoad,locked=false;
       if(st.absOn){
         // ABS reserves part of each tyre's force for steering. Rear reserve
         // stays larger under heavy deceleration as the front takes the load.
-        const maxF=limF*(.99-.28*turn),maxR=limR*(.94-.43*turn);
+        const maxF=limF*(.99-.28*turn)*circuitLoad,maxR=limR*(.94-.43*turn)*circuitLoad;
         if(brakeF>maxF||brakeR>maxR)st.abs=1;
         brakeF=Math.min(brakeF,maxF);
         brakeR=Math.min(brakeR,maxR);
       }else{
-        if(brakeF>limF){locked=true;st.lock=1;brakeF=.84*limF;}
-        brakeR=Math.min(brakeR,.96*limR);
+        if(brakeF>limF*circuitLoad){locked=true;st.lock=1;brakeF=.84*limF*circuitLoad;}
+        brakeR=Math.min(brakeR,.96*limR*circuitLoad);
       }
       const brakeTravel=Math.abs(u)>.12?h*Math.abs(u):0;
       workF+=brakeF*brakeTravel;
       // Exclude the locked rear tyre's friction work from rotor heat.
       if(!handbrake)workR+=brakeR*brakeTravel;
+      const hydraulicYaw=.82*circuitSplit*(brakeF-brakeR);
       const rearSideSpeed=v-rear*r;
       const rearSpeed=Math.max(.35,Math.hypot(u,rearSideSpeed));
       if(handbrake){
@@ -293,7 +297,7 @@ const Handling=(()=>{
       // independent tyre friction, unaffected by throttle bias.
       const torqueBias=fxR>0&&!handbrake&&st.thr>.05?st.rearBias??biasR:biasR;
       const splitYaw=dir*((st.waterPull||0)+(st.snowPull||0))-.838*fxF*biasF-.851*fxR*torqueBias;
-      moment+=clamp(splitYaw*(st.dscOn?.43:.88),-1900,1900);
+      moment+=clamp(splitYaw*(st.dscOn?.43:.88),-1900,1900)+hydraulicYaw*dir*ramp(speed,0,1);
       // Integrate the force, then rotate the velocity into the new body
       // frame. Yaw alone must neither destroy nor create kinetic energy.
       const prior=u,priorR=r;

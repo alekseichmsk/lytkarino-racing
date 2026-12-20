@@ -5,12 +5,12 @@ const Touring=(()=>{
  const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
-  let leak=0,roll=0,omega=0,air=0,dy=0,heat=0,bag=0;
+  let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
-   leak=roll=omega=air=dy=heat=bag=0;
+   roll=omega=air=dy=bag=0;
    wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
@@ -100,7 +100,7 @@ const Touring=(()=>{
     if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65)wheels[i].puncture=true;
    }
    if(front>.56&&e.speed>13){
-    if(Math.abs(x)<.31)s.dark=true;leak=Math.max(leak,sat((e.speed-13)/16));bag=1.45;
+    if(Math.abs(x)<.31)s.dark=true;bag=1.45;
    }
    if(e.tearAllowed!==false&&Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){
     const lateral=Math.abs(side)*e.speed;
@@ -155,9 +155,7 @@ const Touring=(()=>{
    s.jamDrag=jamDrag;s.jamYaw=jamYaw;
    s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;s.studs=c.rubber===2;
    s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
-   heat=sat(heat+dt*leak*(.017+.059*s.thr)*(s.on?1:0));s.steam=leak+heat;
-   s.dead=heat>=1;if(s.dead)s.on=false;
-   s.limit=(1+.12*c.power)*(1-heat*.86-leak*.12)*(s.missing?.44:1);
+   s.limit=(1+.12*c.power)*(s.missing?.44:1);
    bag=Math.max(0,bag-dt);s.bag=bag;
    tumble(dt);
   }
@@ -191,7 +189,7 @@ const Touring=(()=>{
   }
   return {tick,times,get distance(){return dist}};
  }
- function create(T,{S,filmOptions,finish,care,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
+ function create(T,{S,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
   for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
@@ -346,7 +344,6 @@ const Touring=(()=>{
    if(i===3||i===9)stage=Math.hypot(s.vx,s.vz)>.1?1:0;
    if(i===2)for(const a of traffic.cars)a.passed=0;
   }
-  let fuel=1;
   function play(dt,v){
    const km=v*3.6;
    let info='';
@@ -399,7 +396,7 @@ const Touring=(()=>{
       if(mode===4&&!stage){stage=1;if(!place(4))start(0)}
       else{
        const done=mode;
-       if(done===6)fuel=1;if(done===8)repairCar();
+       if(done===6)fluids.refuel();if(done===8)repairCar();
        start(0);say(['','','','','Пассажир доставлен','Припарковано','Полный бак','','Машина восстановлена'][done]);
       }
      }
@@ -407,13 +404,13 @@ const Touring=(()=>{
    }
    const warning=care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
-   const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.dead?'Двигатель перегрет':s.steam?'Утечка антифриза':mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning;
+   const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
   const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});
   function repair(){
    film.reset();if(s.dead)s.on=true;mech.repair();bag.hidden=true;
-   car.rotation.set(0,s.h,0);if(fuel<.01)fuel=.1;
+   car.rotation.set(0,s.h,0);
   }
   function impact(e){
    if(e.speed<3.5)return;
@@ -523,7 +520,6 @@ const Touring=(()=>{
    soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
    if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
    watch.hidden=!film.available||!!window.__PLY?.foot;
-   if(s.on)fuel=Math.max(0,fuel-dt*(.00002+.00031*s.thr));
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
   }
   function startTrial(){care.stopBay();hold=0;mode=0;goal.visible=false}
@@ -639,14 +635,14 @@ const Touring=(()=>{
   button(net,names[9],()=>{if(peer.ch?.readyState==='open'){start(9);panel.close()}else status.textContent='Сначала установите соединение'});
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
-   film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fuel*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
+   film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fluids.ratio('fuel')*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
    readout.textContent+=' · Двигатель '+Math.round(care.c.temperature)+' °C · Грязь на кузове '+Math.round((finish.x+finish.y)*50)+'%';
    panel.showModal();filmOptions.quiet(true);
   }
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(!fuel)s.limit=Math.min(.28,s.limit);if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
+    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();
