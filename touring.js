@@ -2,16 +2,17 @@
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
  const wheelNames=['переднее левое','переднее правое','заднее левое','заднее правое'];
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,inflation:24,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
+  s.contactLoad=[1,1,1,1];s.casings=wheels;
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    roll=omega=air=dy=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,y:0,v:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
@@ -32,7 +33,8 @@ const Touring=(()=>{
      const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z)-(hub?.sag||0);
      const closing=a.v-(vy+vb*x-vp*z);
      const stop=Math.sign(stroke)*Math.max(0,Math.abs(stroke)-.092)*155000;
-     const spring=39000*stroke+(closing>0?2950:4100)*closing+stop;
+     const viscous=1+.23*sat((5-(s.brakeAmbient??19))/25);
+     const spring=39000*stroke+(closing>0?2950:4100)*closing*viscous+stop;
      const missing=!!(s.missing&(1<<i));
      // A bare hub supports the car much lower than an inflated tyre.
      const radiusLoss=missing?.183:.093*a.flat;
@@ -47,9 +49,10 @@ const Touring=(()=>{
     }
     const az=free?0:(s.along||0),ax=free?0:(s.alat||0);
     // Anti-roll bars couple the two sides. Brake dive is positive pitch.
-    vy+=h*(force/2208+(free?9.81:0));
-    vp+=h*(torque-2208*.55*az-15400*ride.pitch)/4500;
-    vb+=h*(bank+2208*.56*ax-60000*ride.bank-4900*vb)/1420;
+    const sprung=(s.mass||2420)-212;
+    vy+=h*((force-(sprung-2208)*9.81)/sprung+(free?9.81:0));
+    vp+=h*(torque-(s.payloadMoment||0)*9.81-sprung*.55*az-15400*ride.pitch)/4500;
+    vb+=h*(bank+sprung*.56*ax-60000*ride.bank-4900*vb)/1420;
     ride.y=Math.min(.11,Math.max(-.12,ride.y+h*vy));
     ride.pitch=Math.max(-.073,Math.min(.073,ride.pitch+h*vp));
     ride.bank=Math.max(-.104,Math.min(.104,ride.bank+h*vb));
@@ -97,7 +100,15 @@ const Touring=(()=>{
    if(e.speed>15)s.slow=.74;
    if(e.speed>14&&Math.abs(x)>.52){
     const i=(z<0?2:0)+(x<0?1:0);
-    if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65)wheels[i].puncture=true;
+    if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65){
+      wheels[i].puncture=true;
+      const b=s.brakes?.[i];
+      if(b&&e.speed>17){
+       b.damage=sat(b.damage+(e.speed-17)/19);
+       if(b.damage>.31)b.sensor=false;
+       if(b.damage>.58)b.seized=sat((b.damage-.58)*2.4);
+      }
+     }
    }
    if(front>.56&&e.speed>13){
     if(Math.abs(x)<.31)s.dark=true;bag=1.45;
@@ -110,7 +121,8 @@ const Touring=(()=>{
   }
   function step(dt,v,wx,tyres){
    let drag=0,pull=0;const summer=[1,.95,.93,.65,.57],winter=[.93,.98,.98,1.27,1.15],stud=[.86,.92,.89,1.17,1.52];
-   const base=([summer,winter,stud][c.rubber]?.[wx]||1)*(1+c.size*(wx===0?.022:-.018));
+   const allSeason=[.97,.98,.94,.88,.78],sport=[1.08,.91,.84,.51,.43],offRoad=[.86,.9,.85,1.11,.86];
+   const base=([summer,winter,stud,allSeason,sport,offRoad][c.rubber]?.[wx]||1)*(1+c.size*(wx===0?.022:-.018));
    const hits=s.kerbHits;
    for(let i=0;i<4;i++){
     const impact=hits?.[i]||(s.kerb?.i===i?s.kerb.impact:0);
@@ -128,6 +140,7 @@ const Touring=(()=>{
     const t=tyres[i],side=i%2?-1:1;
     t.missing=!!(s.missing&(1<<i));
     t.jammed=!t.missing&&!!(s.jammed&(1<<i));
+    s.contactLoad[i]=t.missing||t.jammed?0:w.load;
     if(t.missing){
      t.weight=0;
      drag+=2340;pull+=side*(i<2?.059:.031);return;
@@ -136,7 +149,13 @@ const Touring=(()=>{
     w.wear=sat(w.wear+dt*(v/180000+t.slip*(v+14*t.spin)/2900)*(wx>=3?.32:1));
     if(w.puncture||w.wear>=1)w.flat=sat(w.flat+dt*.64);
     drag+=w.flat*1450;pull+=w.flat*side*(i<2?.038:.014);
-    const grip=base*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
+    const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
+    w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
+    w.tread=1-w.wear;w.width=s.competition?1:1+(c.size||0)*.08;
+    w.studs=Math.max(0,w.studs-dt*(c.rubber===2&&wx<3?v*(1+10*t.slip)/120000:0));
+    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3);
+    const compound=c.rubber===2&&wx===4?.75+.25*w.studs:c.rubber===5&&t.sf>=2?1.32:1;
+    const grip=base*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;
@@ -154,7 +173,7 @@ const Touring=(()=>{
    });
    s.jamDrag=jamDrag;s.jamYaw=jamYaw;
    s.offset=pull;s.extraDrag=drag;s.rwd=!!c.drive;s.pipe=c.pipe;s.studs=c.rubber===2;
-   s.tyreF=front*(1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
+   s.tyreF=front*(s.hydro?1:1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    s.limit=(1+.12*c.power)*(s.missing?.44:1);
    bag=Math.max(0,bag-dt);s.bag=bag;
    tumble(dt);
@@ -189,10 +208,10 @@ const Touring=(()=>{
   }
   return {tick,times,get distance(){return dist}};
  }
- function create(T,{S,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
+ function create(T,{S,garageSlot,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,2],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,1],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -402,7 +421,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
+   const warning=WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -560,24 +579,66 @@ const Touring=(()=>{
   const readout=el('p','tourData',tabs[1]);
   button(tabs[1],'К мойке',()=>{start(7);panel.close()});
   const fanButton=button(tabs[1],'Обдув стёкол',()=>{care.c.fan=!care.c.fan;fanButton.classList.toggle('selected',care.c.fan)});
+  button(tabs[1],'Телеметрия',()=>{window.__vehicleLog.toggle();panel.close()});
+  const exportLog=button(tabs[1],'Скачать заезд',()=>window.__vehicleLog.download());
+  if(garageSlot){
+   button(tabs[1],'Сохранить авто',()=>slot(true));
+   button(tabs[1],'Загрузить авто',()=>slot(false));
+   const info=el('p','slotInfo',tabs[1]);
+   info.textContent='Один слот на этом устройстве. Загружается состояние машины и погода. Место остаётся прежним.';
+   function slot(saving){
+    if(!XM.ready||!XM.cabOk||!s.brakes||care.c.zones[0].temp==null){
+     info.textContent='Дождитесь загрузки автомобиля.';return;
+    }
+    if(s.free||Math.hypot(s.v,s.vl)>.1||trial.active||mode!==0){
+     info.textContent='Остановитесь в режиме свободной езды.';return;
+    }
+    try{
+     if(saving){
+      info.textContent=garageSlot.save()?'Состояние сохранено на устройстве.':'Сохранение недоступно. Проверьте состояние машины.';
+     }else if(garageSlot.load()){
+      for(const refresh of syncClimate)refresh();
+      panel.close();
+     }else info.textContent='Нет совместимого сохранения.';
+    }catch{info.textContent='Ошибка сохранения. Проверьте доступ к хранилищу браузера.'}
+   }
+  }
+  const syncClimate=[];
+  function climateSelect(k,title,options,base=0){
+   const label=document.createElement('label');label.textContent=title;tabs[1].append(label);
+   const select=document.createElement('select');label.append(select);
+   options.forEach((v,i)=>select.add(new Option(v,i+base)));
+   select.value=+care.c[k];syncClimate.push(()=>select.value=+care.c[k]);
+   select.onchange=()=>{care.c[k]=typeof care.c[k]==='boolean'?!!+select.value:+select.value;};
+  }
+  climateSelect('blower','Вентилятор',['Выкл','1','2','3']);
+  climateSelect('direction','Обдув',['Стёкла','Салон','Смешанный']);
+  climateSelect('setpoint','Салон',Array.from({length:13},(_,i)=>(16+i)+' °C'),16);
+  climateSelect('recirc','Рециркуляция',['Выкл','Вкл']);
+  climateSelect('ac','Кондиционер',['Выкл','Вкл']);
+  climateSelect('summerWash','Омыватель',['Зимний −25 °C','Летний 0 °C']);
   function field(i,k,label,values){
    const l=document.createElement('label');l.textContent=label;tabs[i].append(l);
    const b=document.createElement(Array.isArray(values)?'select':'input');l.append(b);
-   if(Array.isArray(values))values.forEach((v,j)=>b.add(new Option(v,j)));
+   if(Array.isArray(values))values.forEach((v,j)=>b.add(new Option(v,k==='inflation'?j+16:j)));
    else Object.assign(b,values);
    b.value=+c[k]===c[k]||typeof c[k]==='boolean'?+c[k]:c[k];
    b.onchange=()=>{
-    if(k==='height')b.value=Math.max(-5,Math.min(7,+b.value||0));
+    if(b.type==='number')b.value=Math.max(+b.min,Math.min(+b.max,Math.round(+b.value||0)));
     c[k]=typeof c[k]==='boolean'?!!+b.value:typeof c[k]==='number'?+b.value:b.value;
     if(k==='plate')b.value=c.plate=c.plate.toUpperCase().replace(/[^А-ЯA-Z0-9]/g,'').slice(0,8);
     try{localStorage.tourX5=JSON.stringify(c)}catch{}apply();
    };
   }
+  field(1,'freight','Груз, кг',{type:'number',min:0,max:300,step:10});
+  field(1,'passengers','Пассажиры',['Нет','1','2','3','4']);
+  field(1,'deadzone','Мёртвая зона геймпада, %',{type:'number',min:0,max:30});
   field(1,'paint','Кузов',{type:'color'});field(1,'rim','Диски',{type:'color'});
   field(1,'plate','Номер',{type:'text',maxLength:8});field(1,'height','Клиренс, см',{type:'number',min:-5,max:7});
   field(1,'tint','Тонировка',{type:'range',min:12,max:87});
   field(1,'drive','Привод',['Полный','Задний']);
-  field(1,'rubber','Шины',['Летние','Зимние','Шипы']);
+  field(1,'rubber','Шины',['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные']);
+  field(1,'inflation','Давление, бар',Array.from({length:18},(_,i)=>((16+i)/10).toFixed(1)));
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
   field(1,'power','Мотор',['Стандарт','+12%','+24%']);field(1,'pipe','Выпуск',['Штатный','Спорт','Трасса']);
   field(1,'turbo','Турбина',['Штатная','Спорт · +9%','Гоночная · +18%']);
@@ -637,6 +698,17 @@ const Touring=(()=>{
   function open(){
    film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fluids.ratio('fuel')*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
    readout.textContent+=' · Двигатель '+Math.round(care.c.temperature)+' °C · Грязь на кузове '+Math.round((finish.x+finish.y)*50)+'%';
+   const temperatures=(s.brakes||[]).map(b=>Math.round(b.temperature)+'°').join(' / ');
+   const c=care.c;
+   readout.textContent+=' · Тормоза '+temperatures+' · Салон '+Math.round(c.cabin||0)+' °C · Стекло '+Math.round(c.zones[0].temp)+' °C · АКБ '+Math.round(c.battery*100)+'%';
+   const labels={coolant:'Антифриз',oil:'Масло',atf:'АКПП',brakeA:'Контур A',brakeB:'Контур B',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
+   for(const r of Object.values(fluids.reservoirs)){
+    if(r.id==='fuel'&&!r.hole)continue;
+    readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+' л'+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
+   }
+   if(s.absFault)readout.textContent+=' · Неисправность ABS';
+   if(c.washerFrozen)readout.textContent+=' · Омыватель замёрз';
+   exportLog.disabled=!window.__vehicleLog.data().length;
    panel.showModal();filmOptions.quiet(true);
   }
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},

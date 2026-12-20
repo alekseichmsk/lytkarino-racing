@@ -269,6 +269,27 @@ const Snowpack=(()=>{
       if(season!==3||st.free)return;
       f.contact(st,s,c);
       const v=Math.hypot(st.v,st.vl||0);
+      // Rut depth stays under the contacts in the world, so reversing out
+      // of a hole unloads the chassis. Wheelspin can dig even at zero speed.
+      const clearance=st.clearance??.21;
+      let support=0;
+      for(let i=0;i<4;i++){
+        const arm=i<2?1.45:-1.525,side=i%2?-.84:.84;
+        const x=st.x+s*arm+c*side,z=st.z+c*arm-s*side;
+        const bank=banks.heightAt(x,z)*(1-f.sample(x,z,true));
+        const wheel=st.tyreContacts?.[i];
+        if(wheel&&wheel.spin>.2&&!wheel.missing&&v<2){
+          f.stamp(x,z,.31+.12*wheel.spin);
+          urgent=true;
+        }
+        const floor=f.sample(x,z);
+        const bridge=Math.max(f.depth,bank)-floor;
+        support+=.25*clamp((bridge+.045-clearance)/.12);
+      }
+      st.belly=support;
+      st.snowDrag+=support*3400*Math.min(1,v);
+      st.gripFront*=1-.83*support;st.gripRear*=1-.83*support;
+      st.grip=.5*(st.gripFront+st.gripRear);
       push*=Math.exp(-dt*6.8);
       st.snowDrag+=push*Math.min(1,v/4);
     }
@@ -325,7 +346,7 @@ const Snowpack=(()=>{
       if(w!==season){
         if(w!==3){
           f.clear();push=scatter=0;
-          player.snowDepth=player.snowPull=0;
+          player.snowDepth=player.snowPull=player.belly=0;
           if(ground){ground.mesh.visible=false;chunks.tick(0,true);}
           U.powderDepth.value=0;
         }
@@ -338,6 +359,11 @@ const Snowpack=(()=>{
       const speed=Math.hypot(player.v,player.vl||0);
       const before=body.snowCover||0;
       coat(body,w,dt,speed);coat(parked,w,dt,0);
+      if(w===3&&body.loose>0&&player.along<-4&&player.v>1){
+        const shed=Math.min(body.loose,dt*(-player.along-4)*.21);
+        body.loose-=shed;body.snowCover=clamp(body.loose+.92*body.packed);
+        player.roofSlide=clamp((player.roofSlide||0)+shed);
+      }
       playerUniform.set(body.snowCover,body.ice,body.packed);
       U.parkSnow.value=parked.snowCover;
       for(const a of cars)coat(a,w,dt,Math.abs(a.v||0));
@@ -363,7 +389,7 @@ const Snowpack=(()=>{
       body.loose=body.packed=body.snowCover=body.ice=0;
       playerUniform.set(0,0,0);
     }
-    return {tick,contact,cleanBody,field:f,get resistance(){return push}};
+    return {tick,contact,cleanBody,body,field:f,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.

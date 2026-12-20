@@ -64,7 +64,7 @@ const Powertrain=(()=>{
     const target=coupledDrive?st.turbo*st.boost*clip((st.rpm-1500)/1700):0;
     st.extraBoost=Math.min(st.turbo,approach(st.extraBoost||0,target,dt,target>(st.extraBoost||0)?5:12));
     if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
-    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*st.thr*st.clutch;
+    const force=torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.thr*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?
       clip((speed*rpmPerSpeed*connected-1100)/3200)*clip(1-st.thr*6)*(780+st.mode*630)*st.clutch:0;

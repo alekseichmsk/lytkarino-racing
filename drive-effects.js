@@ -175,7 +175,9 @@ const DriveEffects=(()=>{
   }
   function create(T,scene,model,body,st,mirrors,sound,restore){
     const shell=panels(T,CarDamage.pieces.hood),flash=sparks(T,scene);
-    const damage=CarDamage.create(T,scene,model,body,st,shell,mirrors,sound);
+    let loading=false;
+    const records=[];
+    const damage=CarDamage.create(T,scene,model,body,st,shell,mirrors,(...args)=>{if(!loading)sound(...args);});
     const button=document.createElement('button');
     button.id='restoreCar';button.hidden=true;button.type='button';
     button.setAttribute('aria-label','Восстановить машину');
@@ -208,6 +210,7 @@ const DriveEffects=(()=>{
     function landing({roof,side,energy}){
       const k=Math.min(1,energy/7);
       if(roof){
+        if(records.length<=64)records.push([k,side]);
         change();
         for(const root of [model.root,model.cab])shell.roof(root,body,side,k);
         damage.roof(k,side);
@@ -225,6 +228,7 @@ const DriveEffects=(()=>{
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
+        if(records.length<=64)records.push([x,z,nx,nz,e.speed,e.tearAllowed!==false]);
         change();
         for(const root of [model.root,model.cab])
           shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
@@ -263,11 +267,29 @@ const DriveEffects=(()=>{
     function repair(){
       if(dirty)window.__PLY?.clearDoor?.();
       for(const h of history)h.geometries.forEach(g=>g.dispose());
-      revision=damage.revision=history.length=0;
+      records.length=0;revision=damage.revision=history.length=0;
       damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
       time=cooldown=duration=peak=fade=0;message('','');
     }
-    return {tick,hit,landing,repair,damage,sparks:flash.lines,transient:[],get damaged(){return dirty;}};
+    function restorePanels(hits){
+      const c=Math.cos(st.h),s=Math.sin(st.h);
+      loading=true;
+      try{
+        for(const row of hits){
+          records.push(row);
+          if(row.length===2){
+            for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
+            damage.roof(row[0],row[1]);continue;
+          }
+          const [x,z,nx,nz,speed,tearAllowed]=row;
+          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23));
+          damage.hit({speed,tearAllowed,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
+        }
+        for(const item of damage.flying)item.group.visible=false;
+        if(hits.length){change();dirty=true;button.hidden=false;}
+      }finally{loading=false;}
+    }
+    return {records,restorePanels,tick,hit,landing,repair,damage,sparks:flash.lines,transient:[],get damaged(){return dirty;}};
   }
   // Billboard all dry tyre puffs in one instanced draw. No texture fetch
   // and no separate sprite materials, sorting or draw calls per wheel.

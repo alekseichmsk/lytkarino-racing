@@ -44,10 +44,12 @@ const Windshield=(()=>{
     const remaining=s.cyc>0;
     s.from=s.a;
     s.peak=false;
-    if(!remaining&&!run&&!trigger&&s.intT<4.5)return;
+    s.blocked=!!(s.stuck&&(remaining||run||trigger||s.intT>=4.5||s.single));
+    if(s.blocked||(!remaining&&!run&&!trigger&&s.intT<4.5&&!s.single))return;
+    s.single=false;
     if(!remaining)s.period=s.washRun?1:fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;
     if(!remaining)s.intT=0;
-    const phase=s.cyc+dt/s.period;
+    const phase=s.cyc+dt/(s.period*(1+.55*(s.bladeLoad||0)));
     s.peak=s.cyc<.5&&phase>=.5;
     s.cyc=phase>=1-1e-9?0:phase;
     s.a=travel*(.5-.5*Math.cos(Math.PI*2*s.cyc));
@@ -220,11 +222,12 @@ const Windshield=(()=>{
     function clear(){
       mass.fill(0);pixels.fill(0);mesh.visible=false;elapsed=settled=0;
     }
-    function deposit(dt,wind,from,to,peak){
+    function deposit(dt,wind,from,to,peak,temp=0,shed=0){
       elapsed+=dt;
       const low=Math.min(from,to)/travel,high=peak?1:Math.max(from,to)/travel;
       const moving=high-low>.00001;
-      if(!moving&&elapsed<.095)return;
+      if(!moving&&!shed&&elapsed<.095)return;
+      const elapsedMelt=elapsed*Math.min(1,Math.max(0,temp)/10)*.19;
       const amount=elapsed*(1+.33*wind);
       elapsed=0;
       settled=Math.min(1,settled+amount/6);
@@ -232,7 +235,7 @@ const Windshield=(()=>{
       const compression=moving&&!out?settled*Math.max(0,1-low/.19):0;
       for(let i=0;i<N;i++){
         if(!rate[i])continue;
-        let m=mass[i];
+        let m=Math.min(1,Math.max(0,mass[i]-elapsedMelt)+shed*(1.4+.9*sill[i]));
         if(m<limit[i])m=Math.min(limit[i],m+amount*rate[i]);
         if(moving){
           for(let j=0;j<paths.length;j++){
@@ -341,13 +344,14 @@ const Windshield=(()=>{
       for(const d of pool)d.life=0;
       cursor=acc=spawn=0;mesh.visible=false;g.setDrawRange(0,0);
     }
-    function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false){
-      const active=visible&&w>=1&&w<=3;
+    function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false,climate={}){
+      const active=w>=1&&w<=3;
       if(!active||last!==w){
         if(last)clear(!visible&&w===3);
         last=active?w:0;
         if(!active)return;
       }
+      mesh.visible=visible&&(g.drawRange.count>0||!!layer?.mesh.visible);
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;
@@ -359,7 +363,7 @@ const Windshield=(()=>{
           layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
           mesh.add(layer.mesh);
         }
-        layer.deposit(elapsed,wind,from,to,peak);
+        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide);
       }else grid.fill(-1);
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
       spawn+=elapsed*(snow?116:w===2?484:205)*(1+.78*wind);
@@ -390,7 +394,8 @@ const Windshield=(()=>{
           d.trail=Math.min(2.35,Math.abs(flow)*2.35);
           if(mass>0){
             d.ox=d.x;d.oy=d.y;d.oz=d.z;
-            d.v+=flow*elapsed*.185;
+            d.v+=(flow*.185+mass*.005*(climate.longitudinal||0))*elapsed;
+            d.u-=mass*.006*(climate.lateral||0)*elapsed;
             d.u+=Math.abs(flow)*elapsed*(.021*Math.sin(d.seed+d.age*6)+.06*(d.u-.5));
             if(!locate(d)){d.life=0;continue;}
           }
@@ -422,7 +427,7 @@ const Windshield=(()=>{
         origins.setXYZ(n,d.ox,d.oy,d.oz);
         beads.setXYZW(n,d.radius,d.trail,d.alpha*fade,d.seed);n++;
       }
-      mesh.visible=n>0||!!layer?.mesh.visible;g.setDrawRange(0,n);
+      mesh.visible=visible&&(n>0||!!layer?.mesh.visible);g.setDrawRange(0,visible?n:0);
       if(n){
         locations.updateRange.count=origins.updateRange.count=n*3;beads.updateRange.count=n*4;
         locations.needsUpdate=origins.needsUpdate=beads.needsUpdate=true;

@@ -58,6 +58,18 @@ const CityWeather=(()=>{
       return sample;
     };
   }
+  // Hysteresis applies to the asphalt, not to falling rain. Keep the
+  // initial preset deterministic and leave timed courses reproducible.
+  function moisture(st,w,rainLevel,dt,fixed=false){
+    const target=w>=3?0:rainLevel??w;
+    const air=[19,11,7,-8,-16][w]??19;
+    st.roadTemp=air+((st.roadTemp??air)-air)*Math.exp(-dt/52);
+    if(fixed||w>=3||st.moisture==null)return st.moisture=target;
+    const tau=target>st.moisture?3:Math.max(8,26-.6*st.roadTemp);
+    st.moisture=target+(st.moisture-target)*Math.exp(-dt/tau);
+    if(st.moisture<.001&&target===0)st.moisture=0;
+    return st.moisture;
+  }
   function depthScale(level){
     return level<=1?.57*level:.57+.43*(level-1);
   }
@@ -67,6 +79,9 @@ const CityWeather=(()=>{
       surface[0]+(surface[1]-surface[0])*(level<=1?.75*level:.75+.25*(level-1));
     st.water=st.waterPull=st.splitF=st.splitR=st.snowDrag=st.waterDrag=0;
     st.slippery=0;
+    const water=st.wheelWater??=new Float32Array(4);
+    const lift=st.hydro??=new Float32Array(4);
+    water.fill(0);lift.fill(0);
     if((!level&&w<3)||!st.road){
       st.grip=st.gripFront=st.gripRear=base;
       if(w===3)st.snowDrag=940;
@@ -74,22 +89,30 @@ const CityWeather=(()=>{
     }
     const rainScale=depthScale(level);
     const kmh=Math.hypot(st.v||0,st.vl||0)*3.6;
-    const hydro=smooth((kmh-32)/75);
+    // Dry tyre data comes from the previous completed suspension tick.
+    // Keep water depth and loss of contact separate (low-speed puddles).
+    let hydraulic=0,index=0;
     function tyre(d,side){
       const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
       if(!rainScale)return grip(w,surface,true,x,z);
       const depth=Math.max(puddle(x,z)*rainScale,pool?pool(x,z):0);
+      const i=index++,t=st.competition?null:st.casings?.[i];
+      const drainage=t?Math.max(.5,Math.min(1.35,Math.sqrt(Math.max(.2,t.pressure/2.4))*
+        (.68+.32*t.tread)*Math.pow(Math.max(.2,t.load),.12)/Math.sqrt(t.width))):1;
+      const hydro=smooth((kmh/drainage-32)/75);
+      water[i]=depth;lift[i]=depth*hydro;
+      hydraulic+=.25*lift[i];
       st.water+=.25*depth;
-      st.waterPull+=.25*depth*Math.sign(side);
+      st.waterPull+=.25*lift[i]*Math.sign(side);
       return base*(1-depth*(.06+.64*hydro));
     }
     const fl=tyre(1.45,.838),fr=tyre(1.45,-.838),rl=tyre(-1.525,.851),rr=tyre(-1.525,-.851);
     st.splitF=fl-fr;st.splitR=rl-rr;
     st.gripFront=(fl+fr)*.5;st.gripRear=(rl+rr)*.5;
     st.grip=(st.gripFront+st.gripRear)*.5;
-    st.waterDrag=st.water*hydro*990;
-    st.waterPull*=hydro*780;
-    st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+st.water*hydro*1.25);
+    st.waterDrag=hydraulic*990;
+    st.waterPull*=780;
+    st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+hydraulic*1.25);
     if(w===3)st.snowDrag=290+950*(.475-st.grip);
   }
   function winter(T,scene,mobile,road,U){
@@ -207,5 +230,5 @@ const CityWeather=(()=>{
     }
     return {tick,flakes,tread};
   }
-  return {names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
+  return {moisture,names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
 })();

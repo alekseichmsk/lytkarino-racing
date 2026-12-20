@@ -10,7 +10,8 @@ const VehicleFluids=(()=>{
     ['brakeA',.45,.075,.72,1.56,0xdac491],
     ['brakeB',.45,.075,-.72,1.56,0xdac491],
     ['washer',4,.42,-.78,1.77,0x53a4e5],
-    ['atf',9,.23,0,-.22,0xb75154]
+    ['atf',9,.23,0,-.22,0xb75154],
+    ['differential',1.1,.054,0,-1.38,0x745432]
   ].map(([id,cap,flow,x,z,color])=>({id,cap,flow,x,z,color}));
   function create(st){
     const reservoirs=Object.fromEntries(parts.map(p=>[p.id,{...p,level:p.cap,hole:0,rate:0,trace:0}]));
@@ -38,6 +39,7 @@ const VehicleFluids=(()=>{
       if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
       if(front&&(reach<.66||wide))mark('oil',e.speed,23.8);
       if(rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
+      if(rear&&reach<.43)mark('differential',e.speed,28.5);
       if(side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
       // Diagonal circuits: front left + rear right, or the opposite pair.
       // The strike damages a near wheel line, not both circuits at once.
@@ -56,7 +58,9 @@ const VehicleFluids=(()=>{
           const roll=Math.abs(Math.sin(st.roll||0)),pitch=Math.abs(Math.sin(st.pitch||0));
           const underPressure=st.on&&(p.id==='oil'||p.id==='coolant'||p.id==='atf')?1.45:
             p.id.startsWith('brake')?1+(st.brk||0)*1.5:1;
-          const flow=p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
+          const temp=p.id==='oil'?st.oilC:p.id==='atf'?st.gearC:st.brakeAmbient;
+          const viscosity=['oil','atf','differential'].includes(p.id)?.52+.62*clip(((temp??20)+20)/100):1;
+          const flow=viscosity*p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
           const lost=Math.min(r.level,flow*dt);
           r.level-=lost;r.rate=r.level>0?flow:0;
           r.trace+=lost;
@@ -69,7 +73,11 @@ const VehicleFluids=(()=>{
       const oil=ratio('oil'),atf=ratio('atf');
       st.fluidOilPressure=st.on?clip((oil-.07)/.55):0;
       if(st.on&&oil<.37)wear=clip(wear+dt*(.37-oil)*.15*(1+(st.thr||0)));
-      st.fluidDrive=Math.min(1-.73*wear,.20+.80*clip(atf/.53));
+      st.diffTemp=(st.diffTemp??(st.brakeAmbient??19));
+      const lube=ratio('differential');
+      const speed=Math.abs(st.v||0);
+      st.diffTemp+=((st.brakeAmbient??19)+Math.min(1,speed/18)*(60+190*(1-lube))-st.diffTemp)*(1-Math.exp(-dt/70));
+      st.fluidDrive=Math.min(1-.73*wear,.20+.80*clip(atf/.53),1-.58*clip((st.diffTemp-125)/80));
       st.fluidStop=reservoirs.fuel.level<=.001?'fuel':wear>=.995?'oil':'';
       if(st.on&&st.fluidStop){st.on=false;st.crank=0;st.cruise=0;}
     }
@@ -85,7 +93,7 @@ const VehicleFluids=(()=>{
       const fuel=reservoirs.fuel.level;
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
       if(keepFuel)reservoirs.fuel.level=fuel>.01*reservoirs.fuel.cap?fuel:.1*reservoirs.fuel.cap;
-      damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
+      st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
       st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
       st.fluidOilPressure=st.on?1:0;
     }
@@ -95,12 +103,20 @@ const VehicleFluids=(()=>{
       if(reservoirs.coolant.hole)return 'Повреждён радиатор';
       if(reservoirs.oil.hole)return 'Потеря моторного масла';
       if(reservoirs.fuel.hole)return 'Повреждён топливный бак';
+      if(reservoirs.differential.hole)return 'Течь редуктора';
       if(reservoirs.atf.hole)return 'Потеря масла АКПП';
       if(reservoirs.washer.hole)return 'Повреждён бачок омывателя';
       return '';
     }
+    function restore(saved,oilWear){
+      reset(true);wear=oilWear;
+      for(const [id,r] of Object.entries(reservoirs)){
+        Object.assign(r,saved[id]);damaged||=r.hole>0;
+      }
+      update(0);
+    }
     reset();
-    return {reservoirs,ratio,hit,update,reset,refuel,canStart,wash,washerDose,warning,get damaged(){return damaged;}};
+    return {restore,get wear(){return wear;},reservoirs,ratio,hit,update,reset,refuel,canStart,wash,washerDose,warning,get damaged(){return damaged;}};
   }
 
   // Bounded, one draw call for all spilled fluid on the road. These are
@@ -125,7 +141,7 @@ const VehicleFluids=(()=>{
       }
       const spot=spots[cursor];
       if(spot.life<=0)active++;
-      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1});
+      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='oil'||r.id==='atf'||r.id==='differential'});
       cursor=(cursor+1)%limit;
     }
     function render(dt,weather){
@@ -143,8 +159,29 @@ const VehicleFluids=(()=>{
       }
       mesh.count=count;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }
+    // Bound the scan to active oil stains near the car. Apply once to
+    // the fresh road sample, before the contact patch force budget.
+    function contact(st,s,c){
+      if(!active||st.free||!st.road)return;
+      let fl=1,fr=1,rl=1,rr=1;
+      for(const p of spots){
+        if(!p.life||!p.oil)continue;
+        const dx=p.x-st.x,dz=p.z-st.z;
+        if(dx*dx+dz*dz>16)continue;
+        const x=dx*c-dz*s,z=dx*s+dz*c;
+        const arm=z>0?1.45:-1.525;
+        const d=Math.hypot(Math.abs(x)-(z>0?.838:.851),(z-arm)/1.35);
+        const k=1-.47*p.life*clip((p.radius*Math.sqrt(p.life)+.15-d)/.19);
+        if(z>0){if(x>0)fl=Math.min(fl,k);else fr=Math.min(fr,k);}
+        else if(x>0)rl=Math.min(rl,k);else rr=Math.min(rr,k);
+      }
+      const a=fl*(st.gripFront+st.splitF*.5),b=fr*(st.gripFront-st.splitF*.5);
+      const l=rl*(st.gripRear+st.splitR*.5),r=rr*(st.gripRear-st.splitR*.5);
+      st.gripFront=(a+b)*.5;st.gripRear=(l+r)*.5;st.splitF=a-b;st.splitR=l-r;
+      st.grip=(a+b+l+r)*.25;
+    }
     function clear(){for(const p of spots)p.life=0;active=cursor=mesh.count=0;}
-    return {drop,render,clear,get active(){return active;}};
+    return {drop,render,contact,clear,get active(){return active;}};
   }
   return {create,stains};
 })();

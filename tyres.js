@@ -49,21 +49,22 @@ const Tyres=(()=>{
       for(let i=0;i<wheels.length;i++){
         const w=wheels[i],hub=st.hubs?.[i],front=w.front;
         const axle=w.axle+(hub?.dz||0),offset=w.offset+(hub?.dx||0);
+        w.slipRatio=w.slipAngle=w.omega=0;
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
         w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
         w.kind=surface(sf,water>.06?1:weather>=3?weather:0,w.depth);
-        const delta=((front?st.frontAngle:st.rearAngle)||0)+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
+        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;w.heading=st.h+delta;
         if(w.missing){w.rim=w.spin=w.spinSpeed=w.slip=0;w.last=null;continue}
         if(st.free){
-          w.rim=w.jammed?0:w.rim*Math.exp(-dt*1.35);w.spin=w.spinSpeed=w.slip=0;w.last=null;
+          w.rim=w.jammed?0:w.rim*Math.exp(-dt*1.35);w.omega=w.rim/.377;w.spin=w.spinSpeed=w.slip=0;w.last=null;
           continue;
         }
-        const locked=w.jammed||(front?!!st.lock:!!st.hb);
+        const locked=w.jammed||(!front&&!!st.hb)||(st.brakes?.[i]?.locked??(front&&!!st.lock));
         // Load ratio comes from the same axle force budget as the handling
         // model, before the traction controller caps torque. Resolve the
         // two sides separately on split-grip surfaces and under body roll.
@@ -89,6 +90,9 @@ const Tyres=(()=>{
         const excess=w.spin*Math.max(4,14-speed*.23);
         w.spinSpeed=excess;
         w.rim=locked?0:ground+direction*excess;
+        w.omega=w.rim/.377;
+        w.slipRatio=(w.rim-ground)/Math.max(.5,Math.abs(ground),Math.abs(w.rim));
+        w.slipAngle=Math.atan2(w.sideSpeed,Math.max(.5,Math.abs(ground)));
         const sideways=ramp(Math.abs(w.sideSpeed),1,7.8);
         const skid=locked?ramp(Math.abs(ground),.5,8):0;
         w.slip=Math.max(w.spin,sideways,skid);
@@ -111,7 +115,7 @@ const Tyres=(()=>{
     if(!st.on)return 0;
     const lift=(st.idleLift||0)*(1-ramp(st.thr,0,.32));
     if(st.crank>0){
-      const t=1-st.crank/.9;
+      const t=1-st.crank/(st.startDuration||.9);
       return 280+1100*ramp(t,.04,.33)-580*ramp(t,.33,1)+lift*ramp(t,.17,.64);
     }
     if(st.sel!=='D'&&st.sel!=='R')return 800+lift+st.thr*5200;

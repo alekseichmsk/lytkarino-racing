@@ -133,7 +133,10 @@ const Impacts=(()=>{
     const target=other||hit.bay,p=target?profile(target):null,bounce=restitution(speed);
     // Impulse divided by player mass. Bounded spin keeps corner hits
     // steerable. Compensate for the cap so the contact really separates.
-    const invMass=other?bmw.mass/p.mass:0;
+    const mass=st.mass||bmw.mass;
+    const invMass=other?mass/p.mass:0;
+    const rub=Math.abs(dx*nz-dz*nx);
+    if(rub>1.5)st.scrape=Math.max(st.scrape||0,clamp(rub/18,0,1)*clamp(speed*4,.18,1));
     const impulse=(1+bounce)*speed/(1+invMass+arm*arm*.36);
     st.r=clamp(r+impulse*arm*.36,-1.95,1.95);
     const j=((1+bounce)*speed-(st.r-r)*arm)/(1+invMass);
@@ -155,8 +158,8 @@ const Impacts=(()=>{
       }
       // Parked cars stay on the static street grid. Use the free-car
       // impulse for panel work and leave the support reaction out of it.
-      const workImpulse=hit.bay?bmw.mass*(1+bounce)*speed/(1+bmw.mass/p.mass+arm*arm*.36):j*bmw.mass;
-      const damage=crush(bmw,p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
+      const workImpulse=hit.bay?mass*(1+bounce)*speed/(1+mass/p.mass+arm*arm*.36):j*mass;
+      const damage=crush({...bmw,mass},p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
       if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
       const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
       if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,...damage,

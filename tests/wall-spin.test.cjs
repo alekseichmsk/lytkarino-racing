@@ -23,7 +23,7 @@ function rig({reverse=false,tc=true,rwd=false,gas=1,weather=0,rate=60,wall=true}
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
-    const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{};
+    const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{},fluidStains={contact(){}};
     const tyres=Tyres.create(),c={...Touring.presets,drive:rwd?1:0},mech=Touring.vehicle(st,c);
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
     ({step,tyres,DriveEffects,Impacts})`,ctx);

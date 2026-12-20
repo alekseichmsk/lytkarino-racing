@@ -1,0 +1,73 @@
+// Manual garage slot. No poses, velocity, detached debris or live Three objects.
+// Validate a complete versioned snapshot before touching the running vehicle.
+const VehicleSave=(()=>{
+ 'use strict';
+ const key='lytkarino.x5.condition.v1';
+ const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
+ const tyre='wear heat puncture flat studs';
+ const brake='temperature wear discWear damage seized wet sensor';
+ const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen';
+ const spills='level hole x z';
+ function create({s,care,wx,fx,fluids,pack,finish,repair,weather,storage}){
+  function capture(){
+   const c=care.c;
+   return {version:1,weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
+    dirt:finish.toArray(),snow:['loose','packed','ice'].map(k=>pack.body[k]||0),
+    tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
+    fluids:Object.fromEntries(Object.entries(fluids.reservoirs).map(([id,r])=>[id,pick(r,spills)])),
+    oilWear:fluids.wear,overheated:!!s.fluidOverheat,diffTemp:s.diffTemp,
+    wiper:wx.wm,hits:fx.records.slice(),dark:!!s.dark};
+  }
+  const unit=v=>Number.isFinite(v)&&v>=0&&v<=1;
+  const between=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b;
+  const fraction=(r,keys)=>keys.split(' ').every(k=>unit(r[k]));
+  function matches(a,b){
+   if(typeof b==='boolean')return typeof a==='boolean';
+   if(typeof b==='number')return between(a,-100,1000);
+   if(!a||!b||typeof a!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+   const keys=Object.keys(b);
+   return Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k)&&matches(a[k],b[k]));
+  }
+  function valid(v){
+   if(v?.version!==1||!Array.isArray(v.hits)||v.hits.length>64)return false;
+   if(!v.hits.every(h=>Array.isArray(h)&&
+     (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
+      h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
+   const baseline=capture();
+   if(!matches({...v,hits:[]},{...baseline,hits:[]}))return false;
+   return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
+    between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
+    v.zones.every(z=>fraction(z,'ice water'))&&v.tyres.every(t=>fraction(t,'flat wear studs'))&&
+    v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
+    Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
+    fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
+    between(v.care.direction,0,2)&&between(v.care.setpoint,16,28);
+  }
+  function save(){
+   const data=capture();
+   if(!valid(data))return false;
+   storage().setItem(key,JSON.stringify(data));return true;
+  }
+  function load(){
+   const data=JSON.parse(storage().getItem(key)||'null');
+   if(!valid(data))return false;
+   repair();s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
+   weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
+   wx.glass?.clear();wx.surface?.reset?.();
+   Object.assign(care.c,data.care,{cycles:0,jet:0,delay:0,wet:0,overflow:0});
+   finish.fromArray(data.dirt);
+   [pack.body.loose,pack.body.packed,pack.body.ice]=data.snow;
+   pack.body.snowCover=Math.min(1,pack.body.loose+.92*pack.body.packed);
+   for(let i=0;i<4;i++){
+    Object.assign(care.c.zones[i],data.zones[i]);
+    Object.assign(s.casings[i],data.tyres[i]);Object.assign(s.brakes[i],data.brakes[i]);
+   }
+   fluids.restore(data.fluids,data.oilWear);
+   s.fluidOverheat=data.overheated;s.diffTemp=data.diffTemp;
+   fx.restorePanels(data.hits);s.dark=data.dark;
+   return true;
+  }
+  return {save,load};
+ }
+ return {create};
+})();
