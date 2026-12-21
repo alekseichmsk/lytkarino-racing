@@ -30,6 +30,7 @@ const Snowpack=(()=>{
     function clear(){time=depth=0;tiles.clear();}
     // Store expiry times. A tile refills under snowfall even when off screen.
     function sample(x,z,bank=false){
+      if(road.roof?.(x,z))return 0;
       const ix=Math.floor(x/unit),iz=Math.floor(z/unit);
       const t=tiles.get(key(Math.floor(ix/side),Math.floor(iz/side)));
       const i=(ix&15)+(iz&15)*side;
@@ -76,9 +77,10 @@ const Snowpack=(()=>{
         const d=j?-1.525:1.45,w=j?.851:.838;
         for(let k=0;k<2;k++){
           const side=k?-w:w;
-          const h=sample(st.x+d*s+side*c,st.z+d*c-side*s);
+          const x=st.x+d*s+side*c,z=st.z+d*c-side*s;
+          const h=sample(x,z);
           sum+=h;bias+=k?-h:h;
-          const compact=clamp(1-h/Math.max(.001,depth));
+          const compact=road.roof?.(x,z)?0:clamp(1-h/Math.max(.001,depth));
           tmp[k]=(j?st.gripRear:st.gripFront)+(k?-.5:.5)*(j?st.splitR:st.splitF)
             -.048*compact-.035*clamp((h-.06)/.09);
         }
@@ -88,7 +90,7 @@ const Snowpack=(()=>{
       st.grip=.5*(st.gripFront+st.gripRear);
       const speed=Math.hypot(st.v,st.vl||0),h=sum*.25;
       st.snowDepth=h;
-      st.snowDrag=(st.road?90:650)+h*(3800+Math.min(30,speed)*190);
+      st.snowDrag=(h>0?(st.road?90:650):0)+h*(3800+Math.min(30,speed)*190);
       st.snowPull=bias*3000*Math.min(1,speed/5);
     }
     function write(out,ox,oz,n){
@@ -96,7 +98,10 @@ const Snowpack=(()=>{
         const t=tile((ox+x)/side,(oz+z)/side);
         if(!t.ready){
           for(let j=0;j<side;j++)for(let i=0;i<side;i++)
-            t.road[j*side+i]=road.covers((ox+x+i+.5)*unit,(oz+z+j+.5)*unit,-.035)?255:0;
+            {
+              const X=(ox+x+i+.5)*unit,Z=(oz+z+j+.5)*unit;
+              t.road[j*side+i]=road.covers(X,Z,-.035)&&!road.roof?.(X,Z)?255:0;
+            }
           t.ready=true;
         }
         for(let j=0;j<side;j++){
@@ -115,9 +120,9 @@ const Snowpack=(()=>{
 
   // Loose snow blows off first. A compressed layer adheres, and a thin
   // crust freezes on cold panels. Speeds are in m/s.
-  function coat(state,w,dt,speed){
+  function coat(state,w,dt,speed,falling=1){
     const loose=state.loose||0,packed=state.packed||0,ice=state.ice||0;
-    const wind=clamp((speed-1)/22),fall=w===3?1:0,cold=w===3||w===4;
+    const wind=clamp((speed-1)/22),fall=w===3?falling:0,cold=w===3||w===4;
     const deposit=fall*(.028*(1-wind)**3+.0005);
     const bind=loose*.016*(1-wind);
     state.loose=clamp(loose+dt*(deposit-bind-loose*(wind*1.52+(cold?0:.19))));
@@ -283,7 +288,7 @@ const Snowpack=(()=>{
           urgent=true;
         }
         const floor=f.sample(x,z);
-        const bridge=Math.max(f.depth,bank)-floor;
+        const bridge=road.roof?.(x,z)?0:Math.max(f.depth,bank)-floor;
         support+=.25*clamp((bridge+.045-clearance)/.12);
       }
       st.belly=support;
@@ -358,7 +363,7 @@ const Snowpack=(()=>{
       if(w<3&&!body.snowCover&&!body.ice&&!parked.snowCover&&!U.parkSnow.value)return;
       const speed=Math.hypot(player.v,player.vl||0);
       const before=body.snowCover||0;
-      coat(body,w,dt,speed);coat(parked,w,dt,0);
+      coat(body,w,dt,speed,player.roofCover?0:player.flurry??1);coat(parked,w,dt,0);
       if(w===3&&body.loose>0&&player.along<-4&&player.v>1){
         const shed=Math.min(body.loose,dt*(-player.along-4)*.21);
         body.loose-=shed;body.snowCover=clamp(body.loose+.92*body.packed);
@@ -366,7 +371,7 @@ const Snowpack=(()=>{
       }
       playerUniform.set(body.snowCover,body.ice,body.packed);
       U.parkSnow.value=parked.snowCover;
-      for(const a of cars)coat(a,w,dt,Math.abs(a.v||0));
+      for(const a of cars)coat(a,w,dt,Math.abs(a.v||0),road.roof?.(a.x,a.z)?0:player.flurry??1);
       if(w!==3)return;
       if(!ground){ground=surface(T,scene,mobile,U);chunks=debris(T,scene,mobile);}
       ground.mesh.visible=true;

@@ -17,7 +17,7 @@ const CarCare=(()=>{
   const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot;
   c.cabin=approach(c.cabin??ambient,target,dt,hot?22:65);
   const riders=Math.max(0,Math.min(4,s.passengerCount||0));
-  const precipitation=wx.w>=1&&wx.w<=3;
+  const precipitation=(wx.fall??1)>0&&wx.w>=1&&wx.w<=3;
   c.wetClothes=approach(c.wetClothes,occupied&&precipitation&&speed<.5?.28+riders*.18:0,dt,precipitation?55:180);
   const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+riders*.035+c.wetClothes*.09+
     (c.recirc?.075:0)-(power&&c.ac&&ambient>1?.36*flow:0));
@@ -25,7 +25,7 @@ const CarCare=(()=>{
   c.dew=c.cabin-(1-c.humidity)*20;
   const chill=1/(1+speed*.012);
   const duct=hot*(c.direction===1?.18:c.direction===2?.52:1);
-  const winter=ambient<0,liquid=wx.w===1||wx.w===2||c.rinse>0;
+  const winter=ambient<0,liquid=precipitation&&wx.w<=2||c.rinse>0;
   for(let i=0;i<c.zones.length;i++){
    const z=c.zones[i],rear=i===3;
    const side=i>=4;
@@ -53,7 +53,7 @@ const CarCare=(()=>{
   c.washerFrozen=c.nozzle<=(c.summerWash?0:-25);
   c.frozen=c.frozen?base.ice>.16&&base.temp<3:base.ice>.56&&base.temp<0;
   wx.stuck=c.frozen;
-  wx.bladeLoad=clamp(base.ice*.8+(wx.w===3?.19:0));
+  wx.bladeLoad=clamp(base.ice*.8+(wx.w===3?.19*(wx.fall??1):0));
   wx.blower=c.fan&&power?flow:0;
   wx.glassTemp=centre.temp;
   wx.coastWater=true;
@@ -120,7 +120,7 @@ const CarCare=(()=>{
     const rate=deposits[t.kind]||0;
     dose+=rate*.25*speed*dt*(1+t.depth+t.spin*.85);
    }
-   const rinse=wx.w===2?.014:wx.w===1?.004:0;
+   const rinse=(wx.fall??1)*(wx.w===2?.014:wx.w===1?.004:0);
    const load=c.film*Math.exp(-rinse*dt)+dose;
    // Dirt keeps accumulating in recently wiped arcs even after the
    // unswept corners have reached saturation.

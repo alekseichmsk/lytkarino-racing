@@ -1,7 +1,7 @@
 window.ICO=window.ICO||(k=>'<img class="gI" src="ui/ic_'+k+'.webp" alt="" draggable="false">');
 (function(){
 'use strict';const PT0=performance.now();let PTl=PT0;const PT=n=>{const t=performance.now();if(/prof/.test(location.search))console.log('PROF',n,(t-PTl).toFixed(0),'ms total',(t-PT0).toFixed(0));PTl=t;};
-const C={...window.CITY,b:RoadSpace.buildings(window.CITY.b,window.ROAD_FOOTPRINTS)},Q=location.search,demo=Q.includes('demo'),topv=Q.includes('top'),APPLE=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),
+const C={...window.CITY,b:RoadSpace.buildings(window.CITY.b,window.ROAD_FOOTPRINTS).filter(b=>b.k!=='roof')},Q=location.search,demo=Q.includes('demo'),topv=Q.includes('top'),APPLE=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),
  mobile=APPLE||/Android|Mobile/.test(navigator.userAgent)||('ontouchstart' in window&&!matchMedia('(any-pointer: fine)').matches);
 // ---------- graphics settings (presets Low/Medium/High/Ultra, auto by device; saved) ----------
 const GPRE={low:{dres:1,imp:80,scale:1,cap:1.5,dist:1,green:1,gdist:1,shadow:0,mir:1,mrate:1,rain:.5,drop:1,aa:0,bloom:0,ssao:0,mblur:0,dof:0,tone:0,exp:1,wet:0,flare:0,grain:0,vig:0},
@@ -142,8 +142,11 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
 {const PS=GSET.preset,SZ=deluxe()&&!mobile?2048:(PS==='low'||mobile)?512:1024,TL=new THREE.TextureLoader(),rep=7/3.2;const ld=(f,srgb)=>{const t=TL.load('tex/asph/'+f+'_'+SZ+'.webp');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=maxAn;if(srgb)t.encoding=THREE.sRGBEncoding;return t;};
  roadM.map=ld('diff',1);roadM.roughnessMap=ld('rah');roadM.roughness=1;if(SZ>=1024){const n=TL.load('tex/asph/nor_'+SZ+'.webp');n.wrapS=n.wrapT=THREE.RepeatWrapping;n.repeat.set(rep,rep);n.anisotropy=maxAn;roadM.normalMap=n;roadM.normalScale.set(.9,.9);}else roadM.normalMap=null;
  const RU={uWear:{value:RacingGraphics.asphaltWear(mobile)},uRah:{value:roadM.roughnessMap},uWetA:{value:0},uNzA:{value:null}};window.__ROADU=RU;
+ RU.thaw={value:0};roads.wear=RU.uWear.value.heightAt;
  {const N=64,d=new Uint8Array(N*N*4);for(let i=0;i<d.length;i++)d[i]=Math.random()*255|0;for(let i=0;i<N*N;i++)d[i*4+3]=CityWeather.pools[i];const t=new THREE.DataTexture(d,N,N);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;RU.uNzA.value=t;}
- roadM.onBeforeCompile=sh=>{Object.assign(sh.uniforms,RU);sh.fragmentShader='uniform sampler2D uRah,uNzA,uWear;uniform float uWetA;float aPud,aRough;\n'+sh.fragmentShader
+ roadM.onBeforeCompile=sh=>{Object.assign(sh.uniforms,RU);
+  sh.vertexShader='attribute vec2 track; varying vec2 lanePath;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlanePath=track;');
+  sh.fragmentShader='varying vec2 lanePath; uniform float thaw; uniform sampler2D uRah,uNzA,uWear;uniform float uWetA;float aPud,aRough;\n'+sh.fragmentShader
   .replace('#include <map_fragment>',`#ifdef USE_MAP
    vec2 au=vUv;float an=texture2D(uNzA,au*.045).r*.6+texture2D(uNzA,au*.17).g*.4;vec2 au2=mat2(.8,-.6,.6,.8)*au*.91+vec2(.43,.17);
    ${mobile?`vec4 texelColor=texture2D(map,au);vec3 rh=texture2D(uRah,au).rgb;`:`
@@ -163,6 +166,11 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
      float depth=smoothstep(.57,.85,texture2D(uNzA,streetCoord/128.).a);
      aPud=max(.18*aPud+.82*uWetA*depth,wear.b*uWetA*.81);
    }
+   float channel=1.-smoothstep(0.,.32,abs(abs(abs(lanePath.x)-lanePath.y)-.83));
+   channel*=localWear*(.67+.33*sin(dot(streetCoord,vec2(.14,.21))));
+   aPud=max(aPud,channel*uWetA*.83);
+   texelColor.rgb*=1.-.13*channel;
+   texelColor.rgb=mix(texelColor.rgb,vec3(.52,.54,.55)*(.45+an),thaw*(.26+.36*channel+.22*wear.b));
    texelColor.rgb*=mix(1.,.55,uWetA)*mix(1.,.7,aPud);
    diffuseColor*=texelColor;
   #endif`)
@@ -179,12 +187,22 @@ const walkM=new THREE.MeshLambertMaterial({map:tex(cv(256,256,(g,w,h)=>{
 }))});
 walkM.map.anisotropy=maxAn;
 const RS=7;// metres per asphalt tile
-function ribbon(list,mat,y,wf,caps){const P=[];list.forEach(r=>{const h=wf(r)/2;if(h<=0)return;for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz)||1,nx=-dz/L*h,nz=dx/L*h;
+function ribbon(list,mat,y,wf,caps){const P=[],tracks=[];list.forEach(r=>{const h=wf(r)/2;if(h<=0)return;for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz)||1,nx=-dz/L*h,nz=dx/L*h;
+ if(mat===roadM){
+  const lane=h<2.7?0:Math.min(h*.5,1.75);
+  tracks.push(h,lane,h,lane,-h,lane,h,lane,-h,lane,-h,lane);
+ }
  P.push(a[0]+nx,y,a[1]+nz,b[0]+nx,y,b[1]+nz,b[0]-nx,y,b[1]-nz,a[0]+nx,y,a[1]+nz,b[0]-nx,y,b[1]-nz,a[0]-nx,y,a[1]-nz);}
- if(caps)r.p.forEach(q=>{for(let k=0;k<16;k++){const a1=k/16*6.283,a2=(k+1)/16*6.283;P.push(q[0],y,q[1],q[0]+Math.cos(a2)*h,y,q[1]+Math.sin(a2)*h,q[0]+Math.cos(a1)*h,y,q[1]+Math.sin(a1)*h);}});});
+ if(caps)r.p.forEach((q,i)=>{
+  const adj=r.p[i+1]||r.p[i-1]||q,angle=Math.atan2(adj[1]-q[1],adj[0]-q[0]);
+  const lane=h<2.7?0:Math.min(h*.5,1.75);
+  for(let k=0;k<16;k++){const a1=k/16*6.283,a2=(k+1)/16*6.283;
+  if(mat===roadM)tracks.push(0,lane,h*Math.sin(a2-angle),lane,h*Math.sin(a1-angle),lane);
+  P.push(q[0],y,q[1],q[0]+Math.cos(a2)*h,y,q[1]+Math.sin(a2)*h,q[0]+Math.cos(a1)*h,y,q[1]+Math.sin(a1)*h);}});});
  const U=[];for(let i=0;i<P.length;i+=3)U.push(P[i]/RS,P[i+2]/RS);
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeVertexNormals();
  {const n=g.attributes.normal;for(let i=0;i<n.count;i++)n.setXYZ(i,0,1,0);}
+ if(tracks.length)g.setAttribute('track',new THREE.Float32BufferAttribute(tracks,2));
  const m=new THREE.Mesh(g,mat);m.material.side=THREE.DoubleSide;m.receiveShadow=true;S.add(m);return m;}
 const major=C.r.filter(r=>r.w>=6);
 // all drivable surfaces at one height + same world-UV texture => no z-fighting at overlaps
@@ -845,6 +863,9 @@ const street=RacingGraphics.streetLight(buildingHeights,lamps,PCAR.L,TREECH,mobi
 const lanterns=RacingGraphics.lanterns(lamps,street.U);
 lanterns.layers.enable(4);S.add(lanterns);
 street.surface(roadM,true);
+const covers=CityWeather.covers(window.CITY.b);
+roads.roof=covers.at;
+const roofPosts=covers.build(THREE,S,street.U);
 const pits=Potholes.create(THREE,S,roads,roadM,street.U);
 District.water(waterM,RacingGraphics.patch,street.U,WIND,GUST);
 street.surface(ground.material);
@@ -1778,6 +1799,12 @@ const COLX={C:8,visit:0,G:{},S:{},tN:-1,shk:0,fall:[],brkN:0,log:[]};window.__CO
  (typeof BSP!='undefined'?BSP:[]).forEach(b=>{const ux=b[6],uz=b[7];if(ux===undefined)return;const nx=Math.sin(b[2]),nz=Math.cos(b[2]);const cx=b[0]-nx*.8,cz=b[1]-nz*.8;const P=[[2,.8],[-2,.8],[-2,-.8],[2,-.8]].map(([a,d])=>[cx+ux*a+nx*d,cz+uz*a+nz*d]);for(let i=0;i<4;i++)sput(P[i],P[(i+1)%4],.06);});
  // posts: traffic-light poles (solid); sign poles register through COLX.addPost (breakable)
  COLX.P={};COLX.addPost=(x,z,r,thr,obj)=>{const o={x,z,r,thr,obj,post:1};(COLX.P[key(x,z)]=COLX.P[key(x,z)]||[]).push(o);return o;};
+ for(const [x,z] of roofPosts)COLX.addPost(x,z,.265,99,null);
+ const passage=covers.boxes[0];
+ for(const side of [-1,1]){
+  const x=passage.x+side*(passage.b-.43);
+  sput([x,passage.z-passage.l+.45],[x,passage.z+passage.l-.45],.28);
+ }
  (window.__LPOST||[]).forEach(q=>COLX.addPost(q[0],q[1],.12,99,null));(window.__SGN?__SGN.L:[]).forEach((q,i)=>COLX.addPost(q.x,q.z,.06,6.9,(dx,dz,v)=>__SGN.knock(i,dx,dz,v)));
  // tree hash rebuilt when streaming changes TREECH
  COLX.trees=()=>{if(COLX.tN===GSTR.revision)return;COLX.tN=GSTR.revision;const G={};TREECH.forEach(g=>{const u=g.userData;if(!u.L||!u.MS||!(u.k in TR))return;const br=u.brk;
@@ -2081,8 +2108,9 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.competition=trial.active;
  if(Handling.groundSpeed(st)>1)st.drove=true;
  st.roadGrade=!DYNO&&!trial.active&&st.road&&st.drove?Handling.roadGrade(window.HGT,st.x,st.z,s,c):0;
- const moisture=CityWeather.moisture(st,WX.w,WX.rainLevel,dt,trial.active||DYNO);
- if(!DYNO)pits.advance?.(st,WX.w,dt,WX.rainLevel??CityWeather.rain(WX.w));
+ CityWeather.atmosphere(st,WX,dt,tour.c.storm,trial.active||DYNO);
+ const moisture=CityWeather.moisture(st,WX.w,st.rainfall,dt,trial.active||DYNO);
+ if(!DYNO)pits.advance?.(st,WX.w,dt,st.rainfall);
  CityWeather.contact(st,WX.w,SF,s,c,moisture,DYNO?null:pits.pool,
    !DYNO&&pits.fill?.z>.001?pits.glaze:undefined,DYNO?null:tyreSurface,SURF);
  st.snowPull=0;
@@ -2740,19 +2768,19 @@ const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
 const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U,trees,vegetation.blocked,vegetation.grass);
-window.__WX=WX;
+WX.covers=covers;window.__WX=WX;
 {// rain streaks: one LineSegments draw call, animated fully in the vertex shader around the camera
  const N=mobile?3000:9000,pos=new Float32Array(N*6),e=new Float32Array(N*2);for(let i=0;i<N;i++){const x=Math.random(),y=Math.random(),z=Math.random();pos.set([x,y,z,x,y,z],i*6);e[i*2]=0;e[i*2+1]=1;}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('e',new THREE.BufferAttribute(e,1));
- const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uC:{value:new THREE.Vector3()},uT:{value:0},uB:{value:new THREE.Vector3(36,22,36)},uL:{value:.55},uA:{value:.32},uCar:{value:new THREE.Matrix4()},uW:{value:new THREE.Vector2(.6,.2)}},
-  vertexShader:`attribute float e;uniform vec3 uC,uB;uniform float uT,uL;uniform mat4 uCar;uniform vec2 uW;varying float vA,vE;void main(){vec3 p=position*uB;float sp=8.5+position.x*2.5;p.y=mod(p.y-uT*sp,uB.y);
+ const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{roofPose:street.U.roofPose,roofSize:street.U.roofSize,uC:{value:new THREE.Vector3()},uT:{value:0},uB:{value:new THREE.Vector3(36,22,36)},uL:{value:.55},uA:{value:.32},uCar:{value:new THREE.Matrix4()},uW:{value:new THREE.Vector2(.6,.2)}},
+  vertexShader:`${CityWeather.coverShader}attribute float e;uniform vec3 uC,uB;uniform float uT,uL;uniform mat4 uCar;uniform vec2 uW;varying float vA,vE;void main(){vec3 p=position*uB;float sp=8.5+position.x*2.5;p.y=mod(p.y-uT*sp,uB.y);
    vec3 w=vec3(uC.x+mod(p.x-uC.x+uB.x*.5,uB.x)-uB.x*.5,uC.y+p.y-uB.y*.45,uC.z+mod(p.z-uC.z+uB.z*.5,uB.z)-uB.z*.5);
    // Vary exposure by streak and shorten near-camera streaks so they
    // do not read as fixed vertical scratches across the windshield.
    float span=mix(.26,.86,fract(position.y*73.1+position.z*19.7));
    float k=(1.0-e)*span*mix(.5,1.,smoothstep(1.,8.,length(w-uC)));
    w.y+=uL*k;w.xz+=uW*k;vE=e;
-   vec3 l=(uCar*vec4(w,1.0)).xyz;vA=(abs(l.x)<1.15&&l.y<1.85&&abs(l.z)<2.55)?0.0:1.0;float d=length(w-uC);vA*=(1.-smoothstep(6.0,34.0,d))*smoothstep(.4,2.0,d);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0);}`,
+   vec3 l=(uCar*vec4(w,1.0)).xyz;vA=sheltered(w)?0.:(abs(l.x)<1.15&&l.y<1.85&&abs(l.z)<2.55)?0.0:1.0;float d=length(w-uC);vA*=(1.-smoothstep(6.0,34.0,d))*smoothstep(.4,2.0,d);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0);}`,
   fragmentShader:`uniform float uA;varying float vA,vE;void main(){float a=uA*vA*vE*vE;if(a<.004)discard;gl_FragColor=vec4(.72,.77,.84,a);}`});
  const L=new THREE.LineSegments(g,m);L.frustumCulled=false;L.renderOrder=5;L.visible=false;S.add(L);WX.L=L;WX.N=N;}
 WX.road0={r:roadM.roughness,c:roadM.color.clone()};
@@ -2876,6 +2904,13 @@ function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.na
  cab.parent.add(WX.bg);
  weatherApply();return true;}
 function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc=0;WX.t+=dt;const snowing=WX.w===3,w=CityWeather.rain(WX.w),L=WX.L;
+ __ROADU.thaw.value=st.slush||0;
+ const strength=st.rainfall??w;
+ L.visible=strength>.01&&WX.w<3;
+ if(L.visible){
+  L.geometry.setDrawRange(0,Math.round(WX.N*.5*Math.min(2,strength)*GSET.rain)*2);
+  L.material.uniforms.uA.value=(.23+.14*strength)*(tod===2?.86:1);
+ }
  snowbanks.tick(WX.w,st,dt);
  pack.tick(WX.w,dt,st,traffic.cars);
  if(WX.w<3&&st.moisture!=null){
@@ -2887,7 +2922,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
  if(GRASS.m)GRASS.m.visible=WX.w<3&&GRASS.hasGrass;
  street.U.waterMix.value=0; // other cameras have their own viewing angles
- if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set(Math.sin(st.h)*st.v*.045+.08,Math.cos(st.h)*st.v*.045);}
+ if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set((Math.sin(st.h)*st.v-(st.windX||0))*.045,(Math.cos(st.h)*st.v-(st.windZ||0))*.045);}
  if(!WX.ws&&XM.cabOk&&!WX.tried){WX.tried=1;try{buildWS();}catch(e){console.warn('ws',e);}}
  const kmh=Handling.groundSpeed(st)*3.6;
  care.climate(dt,st,WX,kmh/3.6,tyres.wheels,!window.__PLY?.foot);
@@ -3010,7 +3045,7 @@ const viewCameras=[cam,chaseCam];
 function postTick(dt){POST.fr++;
  if(POST.flare){const on=GSET.flare&&tod==0&&(typeof WX=='undefined'||WX.w==0);POST.flare.visible=on;if(on){const c=chase?chaseCam:cam,p=_v2;c.getWorldPosition(p);POST.flare.position.copy(sun.position).sub(sun.target.position).normalize().multiplyScalar(900).add(p);}}
  if(!LK&&!topv&&!Q.includes('city')){
-  const goal=RacingView.range(mobile,GSET.dist,DRS.level,WX.w)*(tour.c.mist?.72:1);
+  const goal=RacingView.range(mobile,GSET.dist,DRS.level,WX.w)*(tour.c.mist?.72:1)*(1-.48*(st.blizzard||0));
   if(window.__PLY?.cam)viewCameras[2]=__PLY.cam;
   RacingView.distance(S.fog,viewCameras,goal,dt);
  }
@@ -3081,6 +3116,7 @@ setTimeout(gsetApply,0);
   ['Подсветка',ambient,()=>true,()=>'Цвет'],
   ['Время',()=>{tod=(tod+1)%3;applyTod();},()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
+  ['Гроза и метель',()=>tour.c.storm=!tour.c.storm,()=>tour.c.storm,()=>WX.w===3?'Метель':WX.w===2?'Гроза':'Ливень или снег'],
   ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
   ['Омыватель',washer,()=>care.c.cycles>0,()=>care.c.frozen?'Щётки во льду':care.c.washerFrozen?'Замёрз':care.c.cycles?'Очистка':fluids.wash()?'Промыть':'Бачок пуст',true],
   ['Обдув',defog,()=>care.c.fan,()=>care.c.fan?'Включён':'Выключен',true],
@@ -3237,7 +3273,7 @@ const wheelTrails=DriveEffects.trails(THREE,S,mobile);
 function fxTick(dt){
  if(!st.free)wheelTrails.tick(tyres,WX.w);
  GRASS.tracks?.(dt,st.free||WX.w>=3?null:tyres.wheels);
- GUST.value+=(gustStrength[WX.w]-GUST.value)*Math.min(1,dt*1.8);
+ GUST.value+=(gustStrength[WX.w]+(st.blizzard||0)*1.25-GUST.value)*Math.min(1,dt*1.8);
  for(const w of tyres.wheels){
   if(w.kind>1||w.slip<.16)continue;
   tyreSmoke.emit(dt,w.slip*(w.kind?.52:1),w.x,w.z,st.vx,st.vz);

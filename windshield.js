@@ -37,7 +37,7 @@ const Windshield=(()=>{
   function motor(s,dt,rain,snow,kmh){
     const auto=s.wm===4,fast=s.wm===3,wet=rain>0||snow;
     const run=s.washRun||fast||s.wm===2||(auto&&rain===2&&kmh>=55);
-    const rate=snow?13:rain===2?47:rain===1?19:0;
+    const rate=(snow?13:rain===2?47:rain===1?19:0)*(s.fall??1);
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;
     const trigger=auto&&wet&&s.drops>=(rain===2?13:38-Math.min(19,kmh*.19));
@@ -238,7 +238,7 @@ const Windshield=(()=>{
       const moving=high-low>.00001;
       if(!moving&&!shed&&elapsed<.095)return;
       const elapsedMelt=elapsed*Math.min(1,Math.max(0,temp)/10)*.19;
-      const amount=falling?elapsed*(1+.33*wind):0;
+      const amount=falling?elapsed*Number(falling)*(1+.33*wind):0;
       elapsed=0;
       settled=Math.min(1,settled+amount/6);
       const out=to>from;
@@ -267,7 +267,7 @@ const Windshield=(()=>{
         if(compression)m=Math.max(m,sill[i]*compression);
         maximum=Math.max(maximum,m);mass[i]=m;pixels[4*i]=Math.round(255*m);
       }
-      map.needsUpdate=true;mesh.visible=falling||maximum>.001;
+      map.needsUpdate=true;mesh.visible=!!falling||maximum>.001;
     }
     clear();
     return {mesh,deposit,clear};
@@ -380,14 +380,14 @@ const Windshield=(()=>{
           layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
           mesh.add(layer.mesh);
         }
-        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide);
+        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide,climate.fall??1);
       }else{
         if(layer?.mesh.visible)layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,0,false);
         grid.fill(-1);
       }
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
       const rain=climate.rainLevel??w;
-      if(active)spawn+=elapsed*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
+      if(active)spawn+=elapsed*(climate.fall??1)*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
       for(;spawn>=1;spawn--){
         const d=pool[cursor];cursor=(cursor+1)%capacity;
         d.life=0;d.u=Math.random();d.v=Math.random();

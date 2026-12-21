@@ -221,8 +221,8 @@ const Touring=(()=>{
   }
   repair();return {repair,crash,step,wheels,ride};
  }
- function soil(mask,wheels,weather,speed,dt){
-  const rain=weather===1||weather===2;
+ function soil(mask,wheels,weather,speed,dt,exposure=1){
+  const rain=exposure>0&&(weather===1||weather===2);
   mask.z=sat(mask.z+dt*(rain?.43:-.036));
   if(speed<.5)return;
   for(let i=0;i<4;i++){
@@ -577,7 +577,7 @@ const Touring=(()=>{
    car.rotation.set(0,s.h,s.roll,'YXZ');
    car.position.y+=s.lift;
    if(s.landing){landing(s.landing);s.landing=null}
-   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
+   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt,WX.fall);
    if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
    watch.hidden=!film.available||!!window.__PLY?.foot;
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
@@ -690,7 +690,7 @@ const Touring=(()=>{
   field(1,'turbo','Турбина',['Штатная','Спорт · +9%','Гоночная · +18%']);
   field(2,'dayCycle','Смена суток',['Выкл','6 минут','18 минут']);
   field(2,'showers','Переменный дождь',['Выкл','Вкл']);
-  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
+  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза или метель'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
   const hint=document.createElement('p');tabs[2].append(hint);
   hint.textContent='Переменный дождь действует только в тёплую погоду. В заездах на время условия фиксируются. При включённом трафике погоню вызовут скорость выше 100 км/ч в течение 2 секунд, проезд на красный или сильное ДТП. Скройтесь на 8 секунд или остановитесь рядом с патрулём на 3 секунды.';
   const net=tabs[3];

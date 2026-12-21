@@ -75,7 +75,22 @@ const RoadSpace=(()=>{
       }
       return out;
     }
-    return {covers,cuts,trim};
+    // The same two paths per lane are interpolated on each asphalt ribbon.
+    function rut(x,z){
+      const list=grid.get(cell(x)*65536+cell(z));
+      let depth=0;
+      if(list)for(const s of list){
+        const dx=x-s.a[0],dz=z-s.a[1],u=dx*s.ux+dz*s.uz;
+        if(u<0||u>s.len)continue;
+        const offset=Math.abs(dx*s.uz-dz*s.ux);
+        if(offset>s.r)continue;
+        const lane=s.r<2.7?0:Math.min(s.r*.5,1.75);
+        const e=Math.abs(Math.abs(offset-lane)-.83)/.32;
+        if(e<1)depth=Math.max(depth,1-e*e*(3-2*e));
+      }
+      return depth*(.008+.004*Math.sin(.14*x+.21*z));
+    }
+    return {covers,cuts,trim,rut};
   }
 
   function runs(cuts,start,end){

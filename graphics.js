@@ -562,6 +562,15 @@ const RacingGraphics = (() => {
     });
     const map=new THREE.CanvasTexture(canvas);
     map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    // Store a signed, millimetre-scale height tile from the very same
+    // red crack and blue asphalt patch channels used by the shader.
+    const image=canvas.getContext('2d').getImageData(0,0,n,n).data;
+    const height=new Int8Array(n*n);
+    for(let i=0;i<height.length;i++)height[i]=Math.round((7*image[4*i+2]-4*image[4*i])/255);
+    map.heightAt=(x,z)=>{
+      const i=Math.floor(x/21*n)&(n-1),j=Math.floor(-z/21*n)&(n-1);
+      return .001*height[j*n+i];
+    };
     map.anisotropy=mobile?2:4;return map;
   }
 

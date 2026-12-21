@@ -17,7 +17,7 @@ const VehicleInstruments=(()=>{
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
    ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар']],
    ['Помощники',['ABS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
-   ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Глубина воды']]
+   ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Слякоть','Глубина воды']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
    h.textContent=heading;group.append(h);panel.append(group);
@@ -77,6 +77,8 @@ const VehicleInstruments=(()=>{
    for(const [key,id] of [['Масло ДВС','oil'],['Антифриз','coolant'],['Масло коробки','atf'],['Омыватель','washer']]){
     const r=fluids.reservoirs[id];put(rows[key],r.level.toFixed(2)+' л',r.hole>0||r.level<r.cap*.25);
    }
+   put(rows['Ветер'],Math.hypot(s.windX||0,s.windZ||0).toFixed(1)+' м/с');
+   put(rows['Слякоть'],Math.round((s.slush||0)*100)+'%');
    put(rows['Воздух'],deg(s.brakeAmbient));put(rows['Салон'],deg(c.cabin));put(rows['Асфальт'],deg(s.roadTemp));
    put(rows['Глубина воды'],Math.round(100*(s.fordDepth||0))+' см');
   }

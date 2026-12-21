@@ -513,7 +513,7 @@ const Handling=(()=>{
         ax-=oppose/mass;
         moment+=clamp(st.jamYaw*oppose/st.jamDrag,-3200,3200)*ramp(Math.abs(u),0,.5);
       }
-      ay=(frontSide+rearSide)/mass;
+      ay=(frontSide+rearSide+(st.crosswind||0))/mass;
       // Balance the yaw moment against tyre-generated curvature. The input
       // changes the desired slip angle, never the pose or velocity directly.
       if(!slide&&slick&&u>4){
