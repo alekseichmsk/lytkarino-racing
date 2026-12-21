@@ -1787,7 +1787,7 @@ function reportImpact(e){
  COLX.log.push([e.broken?'break':'hit',e.kind,Math.round(e.speed*3.6)]);
 }
 function repairCar(){
- window.__tour?.repair();Powertrain.reset(st);driveFx.repair();fluids.reset(true);care.repaired();WX.bladeWear=WX.motorHeat=0;WX.cutout=false;Handling.resetBrakes(st);st.lastHit=null;st.scrape=0;COLX.shk=0;
+ window.__tour?.repair();Powertrain.reset(st);driveFx.repair();fluids.reset(true);care.repaired();WX.linkDamage=WX.bladeWear=WX.motorHeat=0;WX.blocked=WX.cutout=false;Handling.resetBrakes(st);st.lastHit=null;st.scrape=0;COLX.shk=0;
 }
 // ---------- COL: full collisions (trees, posts, fences/walls/guardrails, bus shelters) on top of building/parked-car polygons ----------
 // spatial hash (8 m cells); car = OBB 1.95 x 4.9; impulse response with yaw; thin trees / posts break above ~30-40 km/h
@@ -2940,7 +2940,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
 }
 function washer(){
  if(window.__PLY?.foot||tour.playing||tour.paused||trial.paused)return;
- if(!fluids.wash())return;
+ if(WX.linkDamage>=1||!fluids.wash())return;
  audioInit();if(care.spray())fluids.washerDose();
 }
 function defog(){care.c.fan=!care.c.fan;}
@@ -3127,15 +3127,15 @@ setTimeout(gsetApply,0);
   ['Время',()=>{tod=(tod+1)%3;applyTod();},()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
   ['Гроза и метель',()=>tour.c.storm=!tour.c.storm,()=>tour.c.storm,()=>WX.w===3?'Метель':WX.w===2?'Гроза':'Ливень или снег'],
-  ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
-  ['Омыватель',washer,()=>care.c.cycles>0,()=>care.c.frozen?'Щётки во льду':care.c.washerFrozen?'Замёрз':care.c.cycles?'Очистка':fluids.wash()?'Промыть':'Бачок пуст',true],
+  ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>WX.linkDamage>=1?'Нужен ремонт':['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
+  ['Омыватель',washer,()=>care.c.cycles>0,()=>WX.linkDamage>=1?'Нужен ремонт':care.c.frozen?'Щётки во льду':care.c.washerFrozen?'Замёрз':care.c.cycles?'Очистка':fluids.wash()?'Промыть':'Бачок пуст',true],
   ['Окно водителя',()=>st.windowOpen=!st.windowOpen,()=>!!st.windowOpen,()=>st.windowOpen?'Открыто':'Закрыто'],
   ['Обдув',defog,()=>care.c.fan,()=>care.c.fan?'Включён':'Выключен',true],
   ['Обогрев лобового',()=>care.c.electric=!care.c.electric,()=>care.c.electric,()=>care.c.electric?'Включён':'Выключен'],
   ['Обогрев заднего',()=>care.c.rearHeat=!care.c.rearHeat,()=>care.c.rearHeat],
   ['Задняя щётка',()=>care.c.equipment.rearWiper=!care.c.equipment.rearWiper,()=>care.c.equipment.rearWiper,()=>care.c.equipment.rearWiper?'Интервал':'Авто при R'],
   ['Руль и сиденье',()=>care.c.equipment.comfort=!care.c.equipment.comfort,()=>care.c.equipment.comfort,()=>care.c.equipment.comfort?'Подогрев':'Выкл'],
-  ['Взмах щёток',()=>WX.single=true,()=>!!WX.single,()=>WX.cutout?'Защита мотора':WX.blocked?'Примерзли':'Один раз',true],
+  ['Взмах щёток',()=>WX.single=true,()=>!!WX.single,()=>WX.linkDamage>=1?'Нужен ремонт':WX.cutout?'Защита мотора':WX.blocked?'Примерзли':'Один раз',true],
   ['Мойка',()=>{if(!trial.active)tour.start(tour.mode===7?0:7)},()=>tour.mode===7,()=>tour.mode===7?'Отменить':trial.active?'После заезда':'Найти',true],
   ['Камера',()=>setChase(!chase),()=>chase,()=>chase?'Снаружи':'Салон',true],
   ['Инерция',()=>{GFX.on=!GFX.on;try{localStorage.setItem('x5gfx',GFX.on?'1':'0');}catch(e){}},()=>GFX.on],
@@ -3549,7 +3549,7 @@ const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:(
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
 }},care,fluids,clearSnow:()=>{pack.cleanBody();WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
-window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset);
+window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'));
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
 requestAnimationFrame(frame);

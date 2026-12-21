@@ -467,7 +467,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'');
+   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -760,7 +760,8 @@ const Touring=(()=>{
    }
    if(s.absFault)readout.textContent+=' · Неисправность ABS';
    readout.textContent+=' · Износ щёток '+Math.round((WX.bladeWear||0)*100)+'%';
-   if(WX.cutout)readout.textContent+=' · Дворники остывают';
+   if(WX.linkDamage>=1)readout.textContent+=' · Сломан привод дворников';
+   else if(WX.cutout)readout.textContent+=' · Дворники остывают';
    if(c.washerFrozen)readout.textContent+=' · Омыватель замёрз';
    exportLog.disabled=!window.__vehicleLog.data().length;
    panel.showModal();filmOptions.quiet(true);
@@ -768,7 +769,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
+    if(WX.linkDamage>=1||mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

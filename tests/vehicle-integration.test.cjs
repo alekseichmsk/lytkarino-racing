@@ -294,3 +294,19 @@ test('garage retains cracked sidewall, heater and AC leak, validates thermal sta
  delete old.kit;delete old.fluids.ac;for(const w of old.tyres)delete w.sidewall;
  slot=JSON.stringify(old);assert.ok(save.load());assert.equal(r.s.casings[0].sidewall,0);assert.equal(r.fluids.ratio('ac'),1);
 });
+test('frozen residue and broken wiper linkage persist, old saves load without latent damage',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ r.s.frozenSlush=.64;r.wx.linkDamage=1;r.wx.wm=3;
+ assert.ok(save.save());r.s.frozenSlush=r.wx.linkDamage=0;
+ assert.ok(save.load());assert.equal(r.wx.linkDamage,1);assert.equal(r.s.frozenSlush,.64);
+ r.wx.w=1;W.atmosphere(r.s,r.wx,.2,false,false);
+ assert.ok(r.s.slush>.62&&r.s.frozenSlush===0);
+ r.c.cycles=2;r.tick(2);assert.ok(r.wx.blocked&&!r.wx.a&&!r.c.cycles);
+ const raw=JSON.parse(slot);raw.blades.damage=1.1;slot=JSON.stringify(raw);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete raw.blades.damage;delete raw.environment.frozenSlush;slot=JSON.stringify(raw);
+ assert.ok(save.load());assert.equal(r.s.frozenSlush+r.wx.linkDamage,0);
+});

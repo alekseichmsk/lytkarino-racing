@@ -29,6 +29,10 @@ def drive(browser, output, mobile, preset):
     page.locator("#telemetry").click()
     assert "боковин" in page.locator("#gaugePanel").inner_text().lower()
     page.locator("#telemetry").click()
+    # Inject an isolated failure. The repair action must also work without a crash.
+    page.evaluate("()=>{__WX.linkDamage=1}")
+    page.locator("#restoreCar").click()
+    assert page.evaluate("()=>__WX.linkDamage===0 && document.getElementById('restoreCar').hidden")
     page.locator("#bRing").click()
     for name in ["Окно водителя", "Гроза и метель", "Руль и сиденье", "Закрыть"]:
         page.locator("#ring button").filter(has_text=name).click()
@@ -48,7 +52,9 @@ def drive(browser, output, mobile, preset):
     page.wait_for_function("__G.chase")
     page.add_style_tag(content="#perfHud{display:none!important}")
     page.screenshot(path=str(output / "snow-night.png"))
-    for _ in range(4):
+    page.keyboard.press("y")
+    page.wait_for_function("__WX.w===4 && __ST.frozenSlush>0")
+    for _ in range(3):
         page.keyboard.press("y")
     page.wait_for_function("__WX.w===2 && __ST.rainfall>.1")
     result["thaw"] = page.evaluate("()=>__ST.slush")

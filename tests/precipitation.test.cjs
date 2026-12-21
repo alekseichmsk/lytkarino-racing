@@ -262,3 +262,21 @@ test('frozen motor trips, cools and returns to park, dry blades wear faster',()=
  for(let i=0;i<240;i++){glass.motor(dry,1/60,0,false,0);glass.motor(wet,1/60,2,false,0)}
  assert.ok(dry.bladeWear>wet.bladeWear*2&&wet.bladeWear>0);
 });
+test('only a sustained forced stall damages the linkage and failure survives thawing',()=>{
+ for(const hz of [30,60,120]){
+  const state=wm=>({wm,intT:0,cyc:0,a:0,drops:0,stuck:true,bladeLoad:.9});
+  const advance=(s,t)=>{for(let i=0;i<hz*t;i++)glass.motor(s,1/hz,0,true,0)};
+  for(const wm of [0,1,4]){
+   const s=state(wm);s.single=wm===0;advance(s,80);
+   assert.equal(s.linkDamage||0,0);assert.equal(s.a,0);
+  }
+  for(const wm of [2,3]){
+   const s=state(wm);advance(s,2);
+   const damage=s.linkDamage;
+   assert.ok(s.cutout&&damage>0&&damage<.25);advance(s,2);assert.equal(s.linkDamage,damage);
+   advance(s,65);assert.equal(s.linkDamage,1);
+   s.stuck=false;advance(s,10);assert.ok(s.blocked&&!s.cutout);assert.equal(s.a,0);
+   s.linkDamage=0;advance(s,.5);assert.ok(s.a>0&&!s.blocked);
+  }
+ }
+});

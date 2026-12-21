@@ -14,10 +14,10 @@ const VehicleTelemetry=(()=>{
    boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
    equipment:{...c.equipment},lightTransmission:s.lensTransmission,
    windowGap:s.windowGap,doorGap:s.doorGap,brokenWindow:s.brokenWindow,suspensionNoise:s.suspensionNoise,rattle:s.rattle,
-   windMS:[s.windX,s.windZ],cover:s.roofCover,blizzard:s.blizzard,slush:s.slush,fall:wx.fall,
+   windMS:[s.windX,s.windZ],cover:s.roofCover,blizzard:s.blizzard,slush:s.slush,frozenSlush:s.frozenSlush||0,fall:wx.fall,
    loose:s.looseness,mounts:s.mounts?{...s.mounts}:null,vibration:s.wheelVibration,rubbing:s.archRub,
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
-   bladeBlocked:wx.blocked,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
+   bladeBlocked:wx.blocked,linkDamage:wx.linkDamage||0,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
    engine:c.temperature,oil:c.oilTemp,gearbox:c.gearTemp,battery:c.battery,
    snowM:s.snowDepth||0,oilPressure:s.fluidOilPressure,
    fluids:Object.fromEntries(Object.values(fluids.reservoirs).map(r=>[r.id,{litres:r.level,litresPerSec:r.rate,hole:r.hole}])),
@@ -57,7 +57,7 @@ const VehicleTelemetry=(()=>{
     ...rows,
     'Стекло '+n(c.zones[0].temp)+'°  Край '+n(c.zones[1].temp)+'°  Лёд '+pct(c.zones[1].ice)+'%',
     'Салон '+n(c.cabin)+'°  ОЖ '+n(c.temperature)+'°  АКБ '+pct(c.battery)+'%',
-    [s.driveWarning,s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
+    [s.driveWarning,s.vaporLock?'Кипение жидкости':s.bas?'BAS':'',f.absFault?'Сбой ABS':'',f.tc?'TCS':'',f.dsc?'DSC':'',wx.linkDamage>=1?'Привод дворников':wx.cutout?'Защита дворников':wx.blocked?'Щётки во льду':'',fluids.warning()].filter(Boolean).join(' · ')
    ].filter(Boolean).join('\n');
   }
   function data(){

@@ -47,11 +47,19 @@ const Windshield=(()=>{
     const request=remaining||run||trigger||s.intT>=4.5||s.single;
     // Thermal cutout disconnects the motor under a frozen blade.
     // The crank resumes at the same angle when the contact releases.
-    const stall=s.stuck&&request&&!s.cutout;
+    const stall=s.stuck&&request&&!s.cutout&&!(s.linkDamage>=1);
+    // Sustained manual force against ice strains the linkage. The rain
+    // sensor, a one-shot wipe and the time spent cooling cannot break it.
+    if(stall&&(s.wm===2||fast)){
+      const strain=Math.max(0,(s.motorHeat||0)-.45);
+      s.linkDamage=Math.min(1,(s.linkDamage||0)+dt*strain*(fast?.82:.57));
+    }
+    const broken=s.linkDamage>=1;
     s.motorHeat=Math.max(0,Math.min(1,(s.motorHeat||0)+dt*(stall?.68:
-      request&&!s.stuck&&!s.cutout?-.05+(.035*(s.bladeLoad||0)):-.17)));
+      request&&!s.stuck&&!s.cutout&&!broken?-.05+(.035*(s.bladeLoad||0)):-.17)));
     s.cutout=s.cutout?s.motorHeat>.3:s.motorHeat>=1;
-    s.blocked=!!(request&&(s.stuck||s.cutout));
+    s.blocked=!!(request&&(s.stuck||s.cutout||broken));
+    if(broken)s.single=false;
     if(s.blocked||(!remaining&&!run&&!trigger&&s.intT<4.5&&!s.single))return;
     s.single=false;
     if(!remaining)s.period=s.washRun?1:fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;

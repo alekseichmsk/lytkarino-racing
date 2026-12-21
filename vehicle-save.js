@@ -16,9 +16,9 @@ const VehicleSave=(()=>{
    const kit=equipment();
    for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
    return {version:2,kit,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
-    environment:{slush:s.slush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
+    environment:{slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
-    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
+    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:['loose','packed','ice'].map(k=>pack.body[k]||0),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
     fluids:Object.fromEntries(Object.entries(fluids.reservoirs).map(([id,r])=>[id,pick(r,spills)])),
@@ -45,10 +45,10 @@ const VehicleSave=(()=>{
    if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
       !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
-    fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
+    fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush frozenSlush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
-    fraction(v.blades,'wear heat')&&unit(v.care.wetClothes)&&
+    fraction(v.blades,'wear heat damage')&&unit(v.care.wetClothes)&&
     v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
@@ -88,6 +88,8 @@ const VehicleSave=(()=>{
     data.fluids.ac={level:cap,hole:0,x,z};
    }
    if(data?.version===2&&!Object.hasOwn(data,'kit'))data.kit=equipment();
+   if(data?.version===2&&data.environment&&typeof data.environment==='object'&&!Object.hasOwn(data.environment,'frozenSlush'))data.environment.frozenSlush=0;
+   if(data?.version===2&&data.blades&&typeof data.blades==='object'&&!Object.hasOwn(data.blades,'damage'))data.blades.damage=0;
    if(!valid(data))return false;
    repair();
    if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
@@ -97,7 +99,7 @@ const VehicleSave=(()=>{
    s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
    weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
    if(pits)pits.fill.set(data.roadWater,0,data.roadIce);
-   wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;
+   wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;wx.linkDamage=data.blades.damage;
    wx.glass?.clear();wx.surface?.reset?.();
    Object.assign(care.c,data.care,{cycles:0,jet:0,delay:0,wet:0,overflow:0});
    finish.fromArray(data.dirt);

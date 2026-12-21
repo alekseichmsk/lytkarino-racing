@@ -219,9 +219,13 @@ const CityWeather=(()=>{
     const blend=(value,goal,seconds)=>fixed||value==null?goal:goal+(value-goal)*Math.exp(-dt/seconds);
     st.rainfall=blend(st.rainfall,r,1.35);
     st.flurry=blend(st.flurry,w===3?1:0,1.85);
-    // Thaw a remnant of the existing layer into slush before drying.
-    if(st.lastWeather===3&&w<3&&!fixed)st.slush=Math.min(1,.45+(st.snowDepth||0)*5);
-    st.slush=fixed||w>=3?0:(st.slush||0)*Math.exp(-dt*(.034+.021*r));
+    // Keep the remnant when the weather selector goes through ice. The
+    // powder field gets cleared on leaving snow, before a future thaw.
+    let residue=Math.max(st.slush||0,st.frozenSlush||0);
+    if(st.lastWeather===3&&w!==3)residue=Math.max(residue,Math.min(1,.45+(st.snowDepth||0)*5));
+    if(fixed)residue=0;
+    st.frozenSlush=w>=3?residue:0;
+    st.slush=w>=3?0:residue*Math.exp(-dt*(.034+.021*r));
     if(st.slush<.002)st.slush=0;
     st.lastWeather=w;
     st.windTime=((st.windTime||0)+dt)%(Math.PI*200);

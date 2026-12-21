@@ -81,3 +81,16 @@ test('high speed auto wipe finishes its stroke under cover and tyre sound change
  assert.equal(tyres.contacts[8],0);assert.equal(tyres.contacts[0],1);
  s.z=-110;tyres.update(s,3,1/60,()=>0,()=>0);assert.equal(tyres.contacts[8],1);
 });
+test('a snow to ice transition retains meltwater for thaw without creating snow on bare ice',()=>{
+ const s={...player(),z:-72,snowDepth:.055},wx={w:3};
+ const set=w=>{wx.w=w;W.atmosphere(s,wx,.1,false,false)};
+ set(3);set(4);
+ const frozen=s.frozenSlush;s.snowDepth=0;
+ for(let i=0;i<20;i++)set(4);
+ assert.ok(frozen>.7);assert.equal(s.frozenSlush,frozen);assert.equal(s.slush,0);
+ set(0);set(1);set(2);
+ assert.equal(s.frozenSlush,0);assert.ok(s.slush>.7&&s.slush<frozen);
+ const before=s.slush;set(4);assert.equal(s.slush,0);assert.equal(s.frozenSlush,before);
+ W.atmosphere(s,wx,.1,false,true);set(0);assert.equal(s.slush+s.frozenSlush,0);
+ set(4);set(2);assert.equal(s.slush,0);
+});

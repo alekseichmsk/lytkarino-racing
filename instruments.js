@@ -1,7 +1,7 @@
 // Dashboard reads the last completed physics step. No independent simulation.
 const VehicleInstruments=(()=>{
  'use strict';
- function create(s,input,care,fluids,onReset){
+ function create(s,input,care,fluids,onReset,wx={}){
   const by=id=>document.getElementById(id);
   const dash=by('telemetry'),panel=by('gaugePanel'),keys=by('shiftKeys'),pedal=by('clutchKey');
   const rpm=by('rpmValue'),cool=by('coolValue'),oil=by('oilValue'),fuel=by('fuelValue');
@@ -19,7 +19,7 @@ const VehicleInstruments=(()=>{
    ['Повреждения',['Ступицы','Контакт с аркой','Крепления','Тормозной контур A','Тормозной контур B','Масло редуктора','Хладагент']],
    ['Помощники',['ABS','EBD','BAS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
    ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Слякоть','Глубина воды']],
-   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Свет фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
+   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Дворники','Износ щёток','Урон привода','Свет фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
    h.textContent=heading;group.append(h);panel.append(group);
@@ -99,6 +99,10 @@ const VehicleInstruments=(()=>{
     put(rows['Руль'],deg(kit.wheelC));put(rows['Сиденье'],deg(kit.seatC));
     put(rows['Влага в салоне'],pct(kit.insideWater));put(rows['Соль'],pct(kit.salt));
    }
+   put(rows['Дворники'],wx.linkDamage>=1?'Ремонт':wx.cutout?'Защита':wx.stuck?'Примерзли':wx.cyc?'Взмах':'Покой',
+    wx.linkDamage>=1||!!wx.stuck||!!wx.cutout);
+   put(rows['Износ щёток'],pct(wx.bladeWear||0),wx.bladeWear>.55);
+   put(rows['Урон привода'],pct(wx.linkDamage||0),wx.linkDamage>.5);
    put(rows['Ветер'],Math.hypot(s.windX||0,s.windZ||0).toFixed(1)+' м/с');
    put(rows['Слякоть'],Math.round((s.slush||0)*100)+'%');
    put(rows['Воздух'],deg(s.brakeAmbient));put(rows['Салон'],deg(c.cabin));put(rows['Асфальт'],deg(s.roadTemp));

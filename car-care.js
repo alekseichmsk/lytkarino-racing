@@ -179,6 +179,7 @@ const CarCare=(()=>{
    c.side=clamp(c.side*Math.exp(-rinse*.7*dt)+1.45*dose);
   }
   function parked(wx){
+   if(wx.linkDamage>=1){c.cycles=0;wx.washRun=false;return;}
    if(wx.washRun&&wx.from>0&&wx.cyc===0)c.cycles=Math.max(0,c.cycles-1);
   }
   function stopBay(){c.foam=c.rinse=0}
