@@ -14,13 +14,15 @@ const CarCare=(()=>{
   const power=!!s.on,heat=power&&c.electric,flow=clamp((c.blower??3)/3);
   const air=clamp((c.temperature-8)/56);
   const hot=power&&c.fan?air*flow:0;
-  const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot;
-  c.cabin=approach(c.cabin??ambient,target,dt,hot?22:65);
+  const gap=clamp(Math.max(s.windowGap||0,s.doorGap||0,s.brokenWindow||0));
+  wx.windowGap=s.windowGap||0;
+  const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot*(1-gap*.74);
+  c.cabin=approach(c.cabin??ambient,target,dt,gap>.01?13/(1+gap*speed*.2):hot?22:65);
   const riders=Math.max(0,Math.min(4,s.passengerCount||0));
   const precipitation=(wx.fall??1)>0&&wx.w>=1&&wx.w<=3;
   c.wetClothes=approach(c.wetClothes,occupied&&precipitation&&speed<.5?.28+riders*.18:0,dt,precipitation?55:180);
   const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+riders*.035+c.wetClothes*.09+
-    (c.recirc?.075:0)-(power&&c.ac&&ambient>1?.36*flow:0));
+    (c.recirc?.075:0)-(power&&c.ac&&ambient>1?.36*flow:0)-gap*.12);
   c.humidity=approach(c.humidity??humidity,humidity,dt,8);
   c.dew=c.cabin-(1-c.humidity)*20;
   const chill=1/(1+speed*.012);
@@ -75,6 +77,8 @@ const CarCare=(()=>{
    return true;
   }
   function engine(s,w,dt,trial=false){
+   const delta=(s.windowOpen?1:0)-(s.windowGap||0);
+   s.windowGap=clamp((s.windowGap||0)+Math.sign(delta)*Math.min(Math.abs(delta),dt*.71));
    const ambient=outside[w]??19;
    if(!c.started)c.temperature=ambient;
    if(s.on)c.started=true;
@@ -174,7 +178,7 @@ const CarCare=(()=>{
    expiry+=loss;
    if((!moving||!film)&&!loss&&film>=prev){prev=film;return}
    const low=Math.min(wx.from,wx.a),high=wx.peak?1.95:Math.max(wx.from,wx.a);
-   const clean=c.wet>0?1:wx.w===2?.76:wx.w===1?.56:.11;
+   const clean=c.wet>0?1:wx.fall===0?.11:wx.w===2?.76:wx.w===1?.56:.11;
    const target=Math.round(clean*film);
    let changed=false;
    for(let i=0;i<n;i++){
@@ -194,6 +198,7 @@ const CarCare=(()=>{
  // leave a second, floating window. Both meshes share model coordinates.
  function surfaces(T,patch,XM,U,c,M,axis,u0,v0,width,height,blades,mobile){
   const sheet=pane(T,width,height,blades,mobile);
+  const opening={value:0};
   const inner={value:new T.Vector4()},lateral={value:new T.Vector4()};
   const ice={value:new T.Vector4()},weather={value:new T.Vector4()},service={value:new T.Vector4()};
   const patched=new Set();
@@ -201,7 +206,7 @@ const CarCare=(()=>{
    if(!mat||patched.has(mat))return;
    patched.add(mat);
    patch(mat,'care-'+kind,sh=>{
-    Object.assign(sh.uniforms,{careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
+    Object.assign(sh.uniforms,{careOpening:opening,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
@@ -209,7 +214,12 @@ const CarCare=(()=>{
     sh.vertexShader='uniform mat4 careFrame,careInverse; varying vec3 careP,careLocal;\n'+sh.vertexShader.replace(
      '#include <project_vertex>','careP=('+position+').xyz;careLocal=transformed;\n#include <project_vertex>');
     let code='';
+    if(glass){
+     sh.vertexShader='attribute float driverPane;varying float slideMask;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nslideMask=driverPane;');
+     sh.fragmentShader='uniform float careOpening; varying float slideMask;\n'+sh.fragmentShader;
+    }
     if(glass)code=`
+     if(slideMask>.5&&careOpening>0.&&careP.y>1.64-.54*careOpening)discard;
      if(dot(careState+careIce+careInner+careLateral,vec4(1.))+careWash.x+careWash.y>.002){
      bool frontPane=careP.z<-.55&&abs(careP.x)<.80;
      vec2 q=frontPane?(vec2(careP.x,dot(careP,careAxis))-careBounds.xy)/careBounds.zw:
@@ -276,7 +286,21 @@ const CarCare=(()=>{
    mat.needsUpdate=true;
   }
   for(const root of [XM.root,XM.cab])root?.traverse(o=>{
-   if(o.name==='Body_8')install(o.material,'glass');
+   if(o.name==='Body_8'){
+    const g=o.geometry;
+    if(g.attributes.position&&!g.attributes.driverPane){
+     const labels=new Float32Array(g.attributes.position.count);
+     // Use the same GLB ranges as breakage. The windshield overlaps
+     // the driver's window in projection and must never be clipped.
+     const spec=typeof CarDamage!=='undefined'?CarDamage.pieces.leftGlass.Body_8:null;
+     if(spec&&g.index?.count===spec[0]*3){
+      const [start,end]=spec[1];
+      for(let i=start*3;i<end*3;i++)labels[g.index.getX(i)]=1;
+     }
+     g.setAttribute('driverPane',new T.BufferAttribute(labels,1));
+    }
+    install(o.material,'glass');
+   }
    if(o.material?.name==='CARPAINT')install(o.material,'paint');
   });
   // DISK is also used on the body. Isolate its wheel instances before
@@ -291,6 +315,7 @@ const CarCare=(()=>{
    if(['TIRE','DISK','material'].includes(o.material?.name))install(o.material,'wheel');
   });
   const render=wx=>{
+   opening.value=wx.windowGap||0;
    sheet.tick(c,wx);
    weather.value.set(c.film,c.side,c.mist,c.jet);
    const [centre,edge,base,rear,left,right]=c.zones;

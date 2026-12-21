@@ -35,8 +35,8 @@ const Windshield=(()=>{
   // switch is turned off, and include the tip of a stroke between frames.
   const travel=1.95;
   function motor(s,dt,rain,snow,kmh){
-    const auto=s.wm===4,fast=s.wm===3,wet=rain>0||snow;
-    const run=s.washRun||fast||s.wm===2||(auto&&rain===2&&kmh>=55);
+    const auto=s.wm===4,fast=s.wm===3,wet=(rain>0||snow)&&(s.fall??1)>.001;
+    const run=s.washRun||fast||s.wm===2||(auto&&wet&&rain===2&&kmh>=55);
     const rate=(snow?13:rain===2?47:rain===1?19:0)*(s.fall??1);
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;

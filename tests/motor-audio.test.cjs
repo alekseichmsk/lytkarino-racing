@@ -112,3 +112,28 @@ test('snow is a smooth looping bed, with no gravel bursts or stud clicks on powd
  assert.ok(bed.to.gain.value>firm);assert.equal(sources.length,n);
  st.v=0;tick();assert.equal(bed.to.gain.value,0);
 });
+test('traffic voices differ by model and the note falls on passing the listener',()=>{
+ const s={x:0,z:0,h:0,v:0},car={x:-3,z:-10,v:17,h:0};
+ const approach=audio.vehicleVoice(car,s,-1),bus=audio.vehicleVoice(car,s,8);
+ assert.ok(approach.hz>bus.hz&&approach.pan>0);
+ car.z=10;assert.ok(audio.vehicleVoice(car,s,-1).hz<approach.hz);
+});
+test('shelter mutes all rain impacts, early reflections and window filtering follow the car',async()=>{
+ const {st,wx,a,tick}=await fixture(true),ch=a.channels;
+ wx.w=2;tick();const f=a.output.frequency.value;
+ assert.ok(ch.roof.g.value>0&&ch.windshield.g.value>0&&ch.bonnet.g.value>0);
+ wx.exposure=0;st.tunnel=1;st.windowGap=1;tick();
+ assert.equal(ch.roof.g.value+ch.windshield.g.value+ch.bonnet.g.value,0);
+ assert.ok(ch.echo.gain.value>0&&a.output.frequency.value>f);
+ st.tunnel=0;st.windowGap=0;tick();assert.equal(ch.echo.gain.value,0);
+ assert.equal(a.output.frequency.value,f);
+});
+test('reverse whine, shock, scrape, coolant hiss and loose trim respond to separate inputs',async()=>{
+ const {st,tick,a}=await fixture(true),ch=a.channels;
+ Object.assign(st,{v:12,on:true});tick();const normal=ch.gearbox.g.value;
+ Object.assign(st,{v:-12,sel:'R',archRub:.5,steam:.32,rattle:.6,suspensionNoise:.7});tick();
+ assert.ok(ch.gearbox.g.value>normal&&ch.finalDrive.g.value>0);
+ for(const k of ['rubbing','leak','trim','chassis'])assert.ok(ch[k].g.value>0);
+ Object.assign(st,{v:0,sel:'N',archRub:0,steam:0,rattle:0,suspensionNoise:0});tick();
+ for(const k of ['gearbox','rubbing','leak','trim','chassis'])assert.equal(ch[k].g.value,0);
+});

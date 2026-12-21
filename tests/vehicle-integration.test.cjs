@@ -253,3 +253,28 @@ test('garage validates drive damage before repair and accepts earlier version 2 
  delete data.mechanics;slot=JSON.stringify(data);
  assert.ok(store.load());assert.equal(s.mechanics.wear,0);
 });
+test('operation of the driver window is progressive, cools the cabin and closing it restores heat',()=>{
+ const a=rig(),b=rig();
+ for(const car of [a,b]){
+  car.c.fan=true;car.c.temperature=85;car.c.started=true;car.c.cabin=21;
+ }
+ a.s.windowOpen=true;a.tick(.5);b.tick(.5);
+ assert.ok(a.s.windowGap>0&&a.s.windowGap<1);
+ a.tick(20);b.tick(20);
+ assert.equal(a.s.windowGap,1);assert.ok(b.c.cabin-a.c.cabin>6);
+ a.s.windowOpen=false;const temp=a.c.cabin;a.tick(6);
+ assert.equal(a.s.windowGap,0);assert.ok(a.c.cabin>temp);
+});
+test('garage retains an open window and slush, rejects out-of-range gaps and migrates the old slot',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ Object.assign(r.s,{windowOpen:true,windowGap:.32,slush:.45,flurry:.2,rainfall:.86});
+ assert.ok(save.save());const raw=JSON.parse(slot);
+ r.s.windowGap=0;r.s.slush=0;
+ assert.ok(save.load());assert.equal(r.wx.windowGap,.32);assert.equal(r.s.slush,.45);
+ raw.environment.windowGap=1.5;slot=JSON.stringify(raw);assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete raw.environment;slot=JSON.stringify(raw);
+ assert.ok(save.load());assert.equal(r.s.windowGap+r.s.slush,0);assert.ok(!r.s.windowOpen);
+});

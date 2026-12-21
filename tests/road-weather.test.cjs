@@ -70,3 +70,14 @@ test('ruts follow road direction, hold water and ice, then become level under pa
  pits.advance({roadTemp:-13},4,30,0);assert.ok(pits.glaze(x,z)>.2);
  pits.tick(t,3,.1,0,.12);pits.wheel(t);assert.ok(Math.abs(t.roadY)<1e-5);
 });
+test('high speed auto wipe finishes its stroke under cover and tyre sound changes to asphalt',()=>{
+ const tyres=runInNewContext(src('tyres')+'\nTyres').create();
+ const s={...player(),v:24,r:0,coverAt:shelters.at},wx={w:2,wm:4,from:0,cyc:0,intT:0,drops:0,a:0};
+ for(let i=0;i<24;i++)G.motor(wx,1/60,2,false,90);
+ assert.ok(wx.a>0);wx.fall=0;
+ for(let i=0;i<130;i++)G.motor(wx,1/60,2,false,90);
+ assert.equal(wx.a+wx.drops+wx.cyc,0);
+ tyres.update(s,3,1/60,()=>0,()=>0);
+ assert.equal(tyres.contacts[8],0);assert.equal(tyres.contacts[0],1);
+ s.z=-110;tyres.update(s,3,1/60,()=>0,()=>0);assert.equal(tyres.contacts[8],1);
+});

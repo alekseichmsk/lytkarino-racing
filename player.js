@@ -74,7 +74,7 @@ PLY.clearDoor=()=>{
  for(const [m,visible] of DOOR.sources)m.visible=visible;
  const geometry=new Set();
  for(const o of DOOR.parts){o.removeFromParent();o.traverse(m=>{if(m.isMesh)geometry.add(m.geometry);});}
- geometry.forEach(g=>g.dispose());DOOR.parts=[];DOOR.sources=[];DOOR.piv=null;DOOR.a=DOOR.tg=0;
+ geometry.forEach(g=>g.dispose());DOOR.parts=[];DOOR.sources=[];DOOR.piv=null;st.doorGap=DOOR.a=DOOR.tg=0;
 };
 function cutDoor(){if(DOOR.piv||!XM.root)return;DOOR.sources=[];DOOR.parts=[];body.updateMatrixWorld(true);const inv=new T.Matrix4().copy(body.matrixWorld).invert();
  const HZ=.98,RZ=-.40,Y0=.36,Y1=1.47,HX=1.0;const D={sd:1,nx:-2,xmin:.62,poly:[[RZ,Y0],[HZ,Y0],[HZ,1.02],[HZ-.58,Y1],[RZ,Y1]]};
@@ -272,7 +272,7 @@ const c2w=(lx,lz)=>{const s=Math.sin(st.h),c=Math.cos(st.h);return [st.x+lx*c+lz
 function standAt(lx,lz,hh){const [x,z]=c2w(lx,lz);P.x=x;P.z=z;P.h=hh;}
 // ---------- per frame
 let wasFoot=false;
-PLY.tick=dt=>{if(!PLY.ready)return;dt=PLY.dtMul?Math.min(dt*PLY.dtMul,.25):Math.min(dt,.05);if(DOOR.piv){DOOR.a+=Math.sign(DOOR.tg-DOOR.a)*Math.min(Math.abs(DOOR.tg-DOOR.a),dt*3.2);DOOR.piv.rotation.y=-DOOR.a;if(!PLY.seq&&!DOOR.a&&!DOOR.tg)PLY.clearDoor();}
+PLY.tick=dt=>{if(!PLY.ready)return;dt=PLY.dtMul?Math.min(dt*PLY.dtMul,.25):Math.min(dt,.05);if(DOOR.piv){DOOR.a+=Math.sign(DOOR.tg-DOOR.a)*Math.min(Math.abs(DOOR.tg-DOOR.a),dt*3.2);DOOR.piv.rotation.y=-DOOR.a;st.doorGap=Math.min(1,DOOR.a);if(!PLY.seq&&!DOOR.a&&!DOOR.tg)PLY.clearDoor();}
  doorB.style.display=(PLY.foot||Handling.groundSpeed(st)*3.6<4)&&!document.getElementById('fmap')?.style.display.includes('block')?(mobile?'block':'none'):'none';
  const sq=PLY.seq;
  if(!PLY.foot){seatPose(dt,G.chase);return;}

@@ -12,6 +12,8 @@ const VehicleSave=(()=>{
   function capture(){
    const c=care.c;
    return {version:2,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+    environment:{slush:s.slush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
+     rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:['loose','packed','ice'].map(k=>pack.body[k]||0),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
@@ -39,6 +41,7 @@ const VehicleSave=(()=>{
    if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
       !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
+    fraction(v.environment,'slush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
     fraction(v.blades,'wear heat')&&unit(v.care.wetClothes)&&
@@ -68,8 +71,14 @@ const VehicleSave=(()=>{
     data.care={...data.care,wetClothes:0};
    }
    if(powertrain&&data?.version===2&&!Object.hasOwn(data,'mechanics'))data.mechanics=powertrain.fresh();
+   if(data?.version===2&&!Object.hasOwn(data,'environment')){
+    data.environment={slush:0,windowOpen:false,windowGap:0,flurry:data.weather===3?1:0,
+     rainfall:data.weather===1||data.weather===2?data.weather:0};
+   }
    if(!valid(data))return false;
    repair();
+   Object.assign(s,data.environment,{lastWeather:data.weather});
+   wx.windowGap=s.windowGap;
    if(powertrain)s.mechanics=data.mechanics;
    s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
    weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;

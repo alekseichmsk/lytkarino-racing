@@ -88,7 +88,7 @@ const CarDamage=(()=>{
     const hubs=st.hubs=[null,null,null,null];
     const mounts=st.mounts={nose:0,tail:0,hood:0,hatch:0,doorL:0,doorR:0};
     const loose=[];
-    st.jammed=st.looseness=st.mountTravel=st.rattle=0;
+    st.brokenWindow=st.jammed=st.looseness=st.mountTravel=st.rattle=0;
     function bendHub(d,nx,nz){
       const i=d.wheel,bit=1<<i,side=i%2?-1:1;
       if(st.missing&bit){
@@ -408,6 +408,7 @@ const CarDamage=(()=>{
       if(!group.children.length)return;
       const bounds=new T.Box3().setFromObject(group);
       if(shatter){
+        st.brokenWindow=1;
         removed.add(id);chip(bounds.getCenter(p),id.startsWith('left')?1:id.startsWith('right')?-1:0);
         dispose(group);sound('glass',1);return;
       }
@@ -500,7 +501,7 @@ const CarDamage=(()=>{
     function repair(){
       restPanels();
       for(const id in mounts)mounts[id]=0;
-      st.looseness=st.mountTravel=st.rattle=st.wheelVibration=st.archRub=0;
+      st.brokenWindow=st.looseness=st.mountTravel=st.rattle=st.wheelVibration=st.archRub=0;
       pending.length=0;
       for(const a of flying)if(a.wheel)a.group.removeFromParent();else dispose(a.group);
       for(const w of model.wheels||[])w.sp.visible=true;

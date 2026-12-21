@@ -53,9 +53,10 @@ const Tyres=(()=>{
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
-        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
+        const sheltered=st.coverAt?.(w.x,w.z);
+        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water*(sheltered?.12:1):0;
         if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
-        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3?weather:0,w.depth);
+        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3&&!sheltered?weather:0,w.depth);
         const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
