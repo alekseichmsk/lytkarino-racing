@@ -52,3 +52,22 @@ test('left wheels on the verge have less braking capacity, a deeper pool causes 
  W.contact(s,1,road,0,1,.01,x=>x>0?1:.2);
  assert.ok(s.hydro[0]>5*s.hydro[1]);
 });
+test('brake assist and distribution have separate switches and fail safely without wheel speed',()=>{
+ for(const [ebdOn,basOn] of [[true,false],[false,true],[true,true]]){
+  const s=Object.assign(state(),{ebdOn,basOn,v:22,brk:.62});
+  tick(s);assert.equal(s.ebd,ebdOn);assert.equal(s.bas,basOn);
+  if(!s.ebd)assert.equal(s.brakeBias,.62);
+  s.brakes[2].sensor=false;tick(s);assert.ok(!s.ebd&&!s.bas&&s.absFault);
+  assert.equal(s.brakeBias,.62);assert.ok(s.brakes[1].force>0);
+ }
+});
+test('soft tyre takes longer to react, a rut steers only a moving car',()=>{
+ const dry=state(),low=state();
+ for(const s of [dry,low]){
+  s.steer=.12;s.v=16;s.casings=Array.from({length:4},()=>({pressure:2.4}));
+ }
+ low.casings[0]={pressure:1.5,sidewall:.7};tick(dry);tick(low);
+ assert.ok(Math.abs(low.brakes[0].alpha)<Math.abs(dry.brakes[0].alpha));
+ const s=state();s.tyreContacts=[{rut:.011},{rut:0}];tick(s);assert.equal(s.v,0);assert.equal(s.frontAngle,0);
+ s.v=15;tick(s);assert.ok(s.rutSteer>0&&s.rutSteer<.005);
+});

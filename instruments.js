@@ -15,9 +15,11 @@ const VehicleInstruments=(()=>{
   for(const [heading,labels] of [
    ['Двигатель',['Момент','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
-   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар']],
-   ['Помощники',['ABS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
-   ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Слякоть','Глубина воды']]
+   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
+   ['Повреждения',['Ступицы','Контакт с аркой','Крепления','Тормозной контур A','Тормозной контур B','Масло редуктора','Хладагент']],
+   ['Помощники',['ABS','EBD','BAS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
+   ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Слякоть','Глубина воды']],
+   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Свет фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
    h.textContent=heading;group.append(h);panel.append(group);
@@ -62,6 +64,9 @@ const VehicleInstruments=(()=>{
    const four=(a,key,n=0)=>a?.map(b=>b[key]?.toFixed(n)??'—').join(' / ')||'—';
    const status=(enabled,active)=>!enabled?'Выкл':active?'Работает':'Готов';
    put(rows['ABS'],s.absFault?'Датчик':status(s.absOn,s.abs),!!s.absFault);
+   const avail=s.absOn&&!s.absFault;
+   put(rows['EBD'],!s.ebdOn?'Выкл':!avail?'Недоступен':status(true,s.ebd&&s.brk>.03));
+   put(rows['BAS'],!s.basOn?'Выкл':!avail?'Недоступен':status(true,s.bas));
    put(rows['Антибукс'],status(s.tcOn,s.tc));
    put(rows['DSC'],status(s.dscOn,s.dsc));
    put(rows['Уклон'],((s.roadGrade||0)*100).toFixed(1)+'%');
@@ -74,8 +79,25 @@ const VehicleInstruments=(()=>{
    put(rows['Диски, °C'],four(s.brakes,'temperature'),!!s.vaporLock);
    put(rows['Шины, °C'],four(s.casings,'heat'));
    put(rows['Шины, бар'],four(s.casings,'pressure',1));
-   for(const [key,id] of [['Масло ДВС','oil'],['Антифриз','coolant'],['Масло коробки','atf'],['Омыватель','washer']]){
+   const percent4=(a,fn)=>a?.map(b=>Math.round(100*fn(b))).join(' / ')+'%';
+   put(rows['Протектор'],percent4(s.casings,a=>1-a.wear));
+   put(rows['Урон боковин'],percent4(s.casings,a=>a.sidewall||0),s.casings?.some(a=>a.sidewall>.45));
+   put(rows['Колодки'],percent4(s.brakes,b=>1-b.wear),s.brakes?.some(b=>b.wear>.91));
+   put(rows['Влага на дисках'],percent4(s.brakes,b=>b.wet));
+   put(rows['Ступицы'],s.hubs?.map((b,i)=>s.missing&(1<<i)?'×':s.jammed&(1<<i)?'Клин':b?'Удар':'✓').join(' / ')||'—',!!(s.missing||s.jammed));
+   put(rows['Контакт с аркой'],pct(s.archRub||0),s.archRub>.1);
+   put(rows['Крепления'],pct(1-(s.looseness||0)),s.looseness>.2);
+   for(const [key,id] of [['Масло ДВС','oil'],['Антифриз','coolant'],['Масло коробки','atf'],['Омыватель','washer'],['Тормозной контур A','brakeA'],['Тормозной контур B','brakeB'],['Масло редуктора','differential'],['Хладагент','ac']]){
     const r=fluids.reservoirs[id];put(rows[key],r.level.toFixed(2)+' л',r.hole>0||r.level<r.cap*.25);
+   }
+   const kit=c.equipment;
+   if(kit){
+    put(rows['Лобовое'],deg(c.zones[0].temp));put(rows['Край стекла'],deg(c.zones[1].temp));
+    put(rows['Лёд по краям'],pct(c.zones[1].ice),c.zones[1].ice>.48);
+    put(rows['Свет фар'],pct(s.lensTransmission),s.lensTransmission<.6);
+    put(rows['Лёд на зеркалах'],pct(kit.mirrorIce));
+    put(rows['Руль'],deg(kit.wheelC));put(rows['Сиденье'],deg(kit.seatC));
+    put(rows['Влага в салоне'],pct(kit.insideWater));put(rows['Соль'],pct(kit.salt));
    }
    put(rows['Ветер'],Math.hypot(s.windX||0,s.windZ||0).toFixed(1)+' м/с');
    put(rows['Слякоть'],Math.round((s.slush||0)*100)+'%');

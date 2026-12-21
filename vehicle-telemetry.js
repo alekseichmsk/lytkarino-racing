@@ -7,11 +7,12 @@ const VehicleTelemetry=(()=>{
   return {
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
    grade:s.roadGrade,hillHoldSec:s.hillTime,tcCut:s.tractionCut,understeer:s.understeer,oversteer:s.oversteer,
-   tyreProfile:s.rubber,frontBrakeShare:s.brakeBias,booster:s.booster,bas:s.bas,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
+   tyreProfile:s.rubber,frontBrakeShare:s.brakeBias,booster:s.booster,bas:s.bas,ebd:s.ebd,rutSteerRad:s.rutSteer,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
    transmission:s.transmission,clutch:s.clutch,clutchPedal:s.clutchPedal,slipRPM:s.slipRPM,converterLock:s.converterLock,
    engineNm:s.engineNm,ratio:s.driveRatio,diffLock:s.lockedDiff,fordM:s.fordDepth,
    mechanics:s.mechanics?{...s.mechanics,axles:s.mechanics.axles.slice()}:null,
    boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
+   equipment:{...c.equipment},lightTransmission:s.lensTransmission,
    windowGap:s.windowGap,doorGap:s.doorGap,brokenWindow:s.brokenWindow,suspensionNoise:s.suspensionNoise,rattle:s.rattle,
    windMS:[s.windX,s.windZ],cover:s.roofCover,blizzard:s.blizzard,slush:s.slush,fall:wx.fall,
    loose:s.looseness,mounts:s.mounts?{...s.mounts}:null,vibration:s.wheelVibration,rubbing:s.archRub,
@@ -24,7 +25,7 @@ const VehicleTelemetry=(()=>{
     const b=s.brakes[i],a=s.casings[i];
     return {wheel:labels[i],steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
      slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
-     hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
+     sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,
      brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};
    })

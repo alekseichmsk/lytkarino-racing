@@ -4,14 +4,18 @@ const VehicleSave=(()=>{
  'use strict';
  const key='lytkarino.x5.condition.v1';
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
- const tyre='wear heat puncture flat studs';
+ const tyre='wear heat puncture flat studs sidewall';
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
  const spills='level hole x z';
  function create({s,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+  const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
+    lensIce:0,mirrorIce:0,salt:0,insideWater:0});
   function capture(){
    const c=care.c;
-   return {version:2,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+   const kit=equipment();
+   for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
+   return {version:2,kit,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     environment:{slush:s.slush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
@@ -41,11 +45,11 @@ const VehicleSave=(()=>{
    if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
       !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
-    fraction(v.environment,'slush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
+    fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
     fraction(v.blades,'wear heat')&&unit(v.care.wetClothes)&&
-    v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs'))&&
+    v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
@@ -71,12 +75,22 @@ const VehicleSave=(()=>{
     data.care={...data.care,wetClothes:0};
    }
    if(powertrain&&data?.version===2&&!Object.hasOwn(data,'mechanics'))data.mechanics=powertrain.fresh();
+   if(data?.version===2&&Array.isArray(data.tyres)){
+    for(const tyre of data.tyres)if(tyre&&typeof tyre==='object'&&!Object.hasOwn(tyre,'sidewall'))tyre.sidewall=0;
+   }
    if(data?.version===2&&!Object.hasOwn(data,'environment')){
     data.environment={slush:0,windowOpen:false,windowGap:0,flurry:data.weather===3?1:0,
      rainfall:data.weather===1||data.weather===2?data.weather:0};
    }
+   if(data?.version===2&&data.fluids&&typeof data.fluids==='object'&&
+    !Object.hasOwn(data.fluids,'ac')&&fluids.reservoirs.ac){
+    const {cap,x,z}=fluids.reservoirs.ac;
+    data.fluids.ac={level:cap,hole:0,x,z};
+   }
+   if(data?.version===2&&!Object.hasOwn(data,'kit'))data.kit=equipment();
    if(!valid(data))return false;
    repair();
+   if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
    Object.assign(s,data.environment,{lastWeather:data.weather});
    wx.windowGap=s.windowGap;
    if(powertrain)s.mechanics=data.mechanics;

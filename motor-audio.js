@@ -317,7 +317,7 @@ const MotorAudio=(()=>{
       set(trim.g,shake*(.18+.09*Math.cos(clock*35)),.025);set(trim.f,630+480*shake+113*Math.sin(clock*19));
       set(rubbing.g,st.free?0:.26*clamp(st.archRub||0),.025);
       set(rubbing.f,930+580*(st.wheelVibration||0)+sp*11);
-      set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044);
+      set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+clamp((st.acLeak||0)*14)*.16);
       set(metal.g,rollingContact*rub*.32);set(metal.f,670+sp*18+rub*750);
       set(brakeTone.g,squeal*rollingContact*.045);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
@@ -394,10 +394,11 @@ const MotorAudio=(()=>{
       set(washWater.g,(wx.bayWater||0)*(inside?.14:.31),.1);
       set(rollers.g,(wx.brush||0)*(.25+.065*Math.sin(clock*16)),.1);
       const movement=clamp(Math.abs((wx.a||0)-(wx.from||0))/Math.max(.001,dt*5.2));
+      const rearMove=clamp((st.rearSweep||0)*.42);
       const dryGlass=clamp((wx.w===3?.65:1-Math.max(rainLevel,wx.wiperMoisture||0))+.35*(wx.bladeWear||0));
-      set(blade.g,movement*(.15+.09*dryGlass),.021);
+      set(blade.g,movement*(.15+.09*dryGlass)+.055*rearMove,.021);
       set(blade.f,340+movement*560+dryGlass*390+(wx.from>wx.a?110:0),.035);
-      set(bladeMotor.g,wx.cutout?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement,.026);
+      set(bladeMotor.g,wx.cutout?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement+.012*rearMove,.026);
       set(bladeMotor.f,105+movement*98,.035);
       if(wx.peak||wx.from>0&&!wx.a||wx.a>0&&!wx.from){
         burst(wx.peak?290:175,1.6,.114,.51,wipers,t);

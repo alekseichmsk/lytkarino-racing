@@ -13,7 +13,7 @@ const Touring=(()=>{
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    roll=omega=air=dy=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
@@ -124,6 +124,7 @@ const Touring=(()=>{
     const i=(z<0?2:0)+(x<0?1:0);
     if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65){
       wheels[i].puncture=true;
+      wheels[i].sidewall=sat(wheels[i].sidewall+(e.speed-11)/17);
       const b=s.brakes?.[i];
       if(b&&e.speed>17){
        b.damage=sat(b.damage+(e.speed-17)/19);
@@ -152,6 +153,10 @@ const Touring=(()=>{
     if(!impact||s.free)continue;
     const a=wheels[i];
     a.bump=1;a.height=Math.min(.112,.044+impact*.004);a.rate=Math.min(16,6+impact*.76);
+    // A sharp kerb can bruise the sidewall without an instant blowout.
+    const pinch=sat((impact-7)/12)*(.22+.56*sat((2.5-a.pressure)/1.4));
+    a.sidewall=sat(a.sidewall+pinch);
+    if(a.sidewall>.9)a.puncture=true;
     if(impact>16&&Math.abs(s.vl)>12&&!s.road&&!flight){
      launch(Math.sign(s.vl)*5.7,2.9);s.rollover=true;
     }
@@ -188,7 +193,7 @@ const Touring=(()=>{
     w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
     w.tread=1-w.wear;w.width=s.competition?1:1+(c.size||0)*.08;
     w.studs=Math.max(0,w.studs-dt*(rubber===2&&wx<3?v*(1+10*t.slip)/120000:0));
-    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3);
+    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall;
     const compound=rubber===2&&wx===4?.75+.25*w.studs:rubber===5&&t.sf>=2?1.32:1;
     const grip=base*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.

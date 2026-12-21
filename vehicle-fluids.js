@@ -11,11 +11,13 @@ const VehicleFluids=(()=>{
     ['brakeB',.45,.075,-.72,1.56,0xdac491],
     ['washer',4,.42,-.78,1.77,0x53a4e5],
     ['atf',9,.23,0,-.22,0xb75154],
-    ['differential',1.1,.054,0,-1.38,0x745432]
+    ['differential',1.1,.054,0,-1.38,0x745432],
+    ['ac',.68,.072,.51,2.03,0xb9dae2]
   ].map(([id,cap,flow,x,z,color])=>({id,cap,flow,x,z,color}));
   function create(st){
     const reservoirs=Object.fromEntries(parts.map(p=>[p.id,{...p,level:p.cap,hole:0,rate:0,trace:0}]));
-    let damaged=false,wear=0;
+    let damaged=false,wear=0,drain=0;
+    const condensate={id:'condensate',x:-.34,z:.41,color:0x6b8596};
     const ratio=id=>reservoirs[id].level/reservoirs[id].cap;
     function puncture(id,severity,threshold,x,z){
       if(severity<=threshold)return false;
@@ -38,6 +40,7 @@ const VehicleFluids=(()=>{
       if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2);
       if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
       if(front&&(reach<.66||wide))mark('oil',e.speed,23.8);
+      if(front&&(Math.abs(x-.51)<.28||wide&&e.speed>31))mark('ac',e.speed,16.4);
       if(rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
       if(rear&&reach<.43)mark('differential',e.speed,28.5);
       if(side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
@@ -50,6 +53,10 @@ const VehicleFluids=(()=>{
       return ids;
     }
     function update(dt,deposit){
+      if(st.acRunning&&st.on&&ratio('ac')>.22){
+        drain+=dt*clip(st.cabinHumidity??.5)*.00051;
+        if(drain>=.004){if(deposit)deposit(condensate,drain);drain=0;}
+      }
       if(damaged){
         for(const p of parts){
           const r=reservoirs[p.id];
@@ -60,15 +67,20 @@ const VehicleFluids=(()=>{
             p.id.startsWith('brake')?1+(st.brk||0)*1.5:1;
           const temp=p.id==='oil'?st.oilC:p.id==='atf'?st.gearC:st.brakeAmbient;
           const viscosity=['oil','atf','differential'].includes(p.id)?.52+.62*clip(((temp??20)+20)/100):1;
-          const flow=viscosity*p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
+          // The two transmissions use a shared legacy save key. The manual
+          // gearbox loses oil by splash/gravity rather than pump pressure.
+          const factor=p.id==='atf'&&st.manual?.61/underPressure:1;
+          const flow=factor*viscosity*p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
           const lost=Math.min(r.level,flow*dt);
           r.level-=lost;r.rate=r.level>0?flow:0;
           r.trace+=lost;
+          if(p.id==='ac'){r.trace=0;continue;}
           if(deposit&&r.trace>=.006){deposit(r,r.trace);r.trace=0;}
         }
       }
       if(st.on)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
       st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
+      st.acCharge=ratio('ac');st.acLeak=reservoirs.ac.rate;
       st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;
       const oil=ratio('oil'),atf=ratio('atf');st.gearOil=atf;
       st.fluidOilPressure=st.on?clip((oil-.07)/.55):0;
@@ -92,7 +104,8 @@ const VehicleFluids=(()=>{
     function reset(keepFuel=false){
       const fuel=reservoirs.fuel.level;
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
-      if(keepFuel)reservoirs.fuel.level=fuel>.01*reservoirs.fuel.cap?fuel:.1*reservoirs.fuel.cap;
+      if(keepFuel)reservoirs.fuel.level=fuel;
+      drain=0;st.acCharge=1;st.acLeak=0;
       st.gearOil=1;st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
       st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
       st.fluidOilPressure=st.on?1:0;
@@ -105,6 +118,7 @@ const VehicleFluids=(()=>{
       if(reservoirs.fuel.hole)return 'Повреждён топливный бак';
       if(reservoirs.differential.hole)return 'Течь редуктора';
       if(reservoirs.atf.hole)return 'Потеря масла КПП';
+      if(reservoirs.ac.hole)return 'Утечка хладагента';
       if(reservoirs.washer.hole)return 'Повреждён бачок омывателя';
       return '';
     }

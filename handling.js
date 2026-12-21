@@ -51,7 +51,7 @@ const Handling=(()=>{
   const brakeEfficiency=t=>1-.82*ramp(t,350,670);
   function resetBrakes(st){
     st.roadAngles=null;st.shaftReaction=0;
-    st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
+    st.rutSteer=st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
     st.brakeBias=rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
@@ -76,9 +76,11 @@ const Handling=(()=>{
     const rise=Math.max(0,st.brk-(st.lastPedal||0));
     st.lastPedal=st.brk;
     st.booster=st.on===false?clamp(st.booster-.31*rise,0,1):blend(st.booster,1,1-Math.exp(-dt*1.25));
-    if(st.on&&st.absOn&&st.brk>.42&&rise>dt*4.8&&speed>7)st.basTime=.34;
+    if(st.basOn===false||!st.on||!st.absOn||st.brakes.some(b=>!b.sensor))st.basTime=0;
+    else if(st.brk>.42&&rise>dt*4.8&&speed>7)st.basTime=.34;
     else st.basTime=st.brk<.35?0:Math.max(0,st.basTime-dt);
     st.bas=st.basTime>0;
+    st.ebd=!!st.absOn&&st.ebdOn!==false&&st.brakes.every(b=>b.sensor);
     const request=st.bas?1.45*st.brk:st.brk*(.63+.37*st.brk);
     st.masterPressure=Math.min(1,request)*(.33+.67*st.booster);
     st.vaporLock=false;
@@ -178,7 +180,11 @@ const Handling=(()=>{
     const cs=Math.cos(angle),sn=Math.sin(angle),x=u-yaw*offset,y=v+axle*yaw;
     const roll=x*cs+y*sn,den=Math.max(3,Math.abs(x));
     const alpha=clamp(x/3,-1,1)*angle-Math.atan2(y,den);
-    b.alpha=blend(b.alpha,alpha,1-Math.exp(-h*den/(.31+st.slick*.42)));
+    // Extra relaxation length is the tread displacement of a soft or
+    // damaged sidewall. Filter the slip angle before combined slip.
+    const casing=st.casings?.[i];
+    const flex=casing?clamp((2.32-(casing.pressure??2.4))*.35+.48*(casing.sidewall||0),0,1):0;
+    b.alpha=blend(b.alpha,alpha,1-Math.exp(-h*den/(.31+st.slick*.42+.34*flex)));
     const parked=handbrake&&!front;
     const R=b.radius,I=b.inertia;
     if((st.missing|st.jammed)&(1<<i)){
@@ -191,7 +197,8 @@ const Handling=(()=>{
     const loss=damage?(st.lockMode===1?Math.max(damage[i],damage[i^1]):damage[i]):0;
     const link=(1-loss)*(front?1:1-(st.mechanics?.shaft||0));
     let drive=parked?0:thrust*share*link;
-    const local=front?tyre(b.alpha,15.4-3.1*st.slick):tyre(b.alpha,20.5-6.5*st.slick,1.28);
+    const stiffness=1-.38*flex;
+    const local=front?tyre(b.alpha,(15.4-3.1*st.slick)*stiffness):tyre(b.alpha,(20.5-6.5*st.slick)*stiffness,1.28);
     const cap=b.capacity;
     const brake=parked?cap*.84*Math.abs(u)/Math.max(.35,Math.hypot(u,y)):b.force;
     const longitudinal=cap*reserve(local*slack,1);
@@ -346,7 +353,10 @@ const Handling=(()=>{
     const catchAngle=clamp((st.beta||0)*.62,-.29,.29);
     const caster=slick*ramp(Math.abs(st.beta||0),.04,.21)*ramp(u,3,11);
     const stop=Math.max(.51,lockAngle);
-    const delta=clamp(rackInput*lockAngle+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-stop,stop);
+    const groove=(st.tyreContacts?.[0]?.rut||0)-(st.tyreContacts?.[1]?.rut||0);
+    const target=st.competition?0:clamp(groove*.47,-.005,.005)*ramp(speed,3,12);
+    st.rutSteer=blend(st.rutSteer||0,target,1-Math.exp(-dt*10));
+    const delta=clamp(rackInput*lockAngle+st.rutSteer+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-stop,stop);
     const rearDelta=delta*(speed<16.7?-.09*(1-speed/16.7):.04*ramp(speed,16.7,26.7));
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
@@ -438,7 +448,7 @@ const Handling=(()=>{
       }
       // Allocate pressure using the live axle loads. Retain mechanical
       // bias when ABS is disabled or a speed sensor has failed.
-      st.brakeBias=st.absOn&&!st.absFault?clamp(zF/(zF+zR)+.035,.43,.74):rotors.bias;
+      st.brakeBias=st.ebd?clamp(zF/(zF+zR)+.035,.43,.74):rotors.bias;
       // Reserve lateral grip for actual cornering demand. A small wheel
       // correction at parking speed must not shed a third of the brakes.
       const curve=speed*speed*Math.abs(Math.tan(delta)-Math.tan(rearDelta))/wheelbase;

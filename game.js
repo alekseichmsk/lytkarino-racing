@@ -1643,7 +1643,9 @@ const LTQ={brk:/[?&]brk/.test(Q),ih:/[?&]indhold/.test(Q)};if(/[?&]indl/.test(Q)
 function lightTick(){
  const mask=st.brokenLamps||0;
  const lamps=street.U.lampHealth.value;
- lamps.set(1-(mask&1),1-((mask>>1)&1),1-((mask>>2)&1),1-((mask>>3)&1));
+ st.lampPower=lights&&!st.dark;
+ const transmission=(st.lensTransmission??1)*(1-.28*(street.U.bodySnow.value?.x||0));
+ lamps.set(transmission*(1-(mask&1)),transmission*(1-((mask>>1)&1)),1-((mask>>2)&1),1-((mask>>3)&1));
  if(typeof HB!='undefined'&&((fr&7)===0||mask!==lightTick.mask)){lightTick.mask=mask;lightsUpd();}
  street.U.beamPose.value.set(st.x,st.z,Math.sin(st.h),Math.cos(st.h));
  street.U.beamStrength.value=lights?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
@@ -1754,7 +1756,7 @@ function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=Powertrain.label(
 PT('spawn');// ---------- spawn ----------
 let best=null,bl=1e9;major.forEach(r=>{for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),D=Math.hypot(a[0],a[1]);if(L>60&&D<bl){bl=D;best=[a,b];}}});
 const h0=Math.atan2(best[1][0]-best[0][0],best[1][1]-best[0][1]),off=1.6;
-const DEMO0=demo||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
+const DEMO0=demo||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
 const start=JSON.parse(JSON.stringify(st));
 // road lookup grid (for grip)
 // per-surface physics: [grip dry, grip wet, rolling-resistance factor, soft-ground drag factor, bump amplitude m] for asphalt, plitka, gravel, dirt, grass
@@ -2418,7 +2420,8 @@ const MIR=[];window.__MIR=MIR;function mirror(w,h,pos,ry,cpos,cry,fov){const rt=
 mirror(.2,.05,[0,1.42,-.452],0,[0,1.4,-.3],Math.PI,28);
 mirror(.2,.1,[-1.0,1.0,-.668],-.25,[-1.06,1.0,-.75],Math.PI-.3,40);
 mirror(.2,.1,[1.0,1.0,-.668],.25,[1.06,1.0,-.75],Math.PI+.3,40);
-MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});const mirrorFrustum=new THREE.Frustum(),mirrorVP=new THREE.Matrix4();let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
+MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});const mirrorFrustum=new THREE.Frustum(),mirrorVP=new THREE.Matrix4();let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;
+ for(let i=1;i<MIR.length;i++)MIR[i].mesh.material.color?.setScalar(1-.68*care.c.equipment.mirrorIce);const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
  const rateInterval=(GSET.mrate|0)>=2?2:1;
  const interval=/[?&]mfull(?:=|&|$)/.test(Q)?rateInterval:
   (mobile?(rateInterval===1?2:3)+Math.floor(DRS.level/2):Math.max(presetInterval,rateInterval,1+Math.floor(DRS.level/2)));
@@ -3103,6 +3106,8 @@ setTimeout(gsetApply,0);
   ['Поездки',()=>tour.open(),()=>true,()=>'Гараж · Город',true],
   ['Заезды',()=>trial.open(),()=>trial.active,()=>'На время',true],
   ['ABS',()=>st.absOn=!st.absOn,()=>st.absOn],
+  ['EBD',()=>st.ebdOn=!st.ebdOn,()=>st.ebdOn,()=>!st.ebdOn?'Выкл':!st.absOn||st.absFault?'Нужен ABS':'Вкл'],
+  ['BAS',()=>st.basOn=!st.basOn,()=>st.basOn,()=>!st.basOn?'Выкл':!st.absOn||st.absFault?'Нужен ABS':'Вкл'],
   ['DSC',()=>st.dscOn=!st.dscOn,()=>st.dscOn],
   ['Антибукс',()=>st.tcOn=!st.tcOn,()=>st.tcOn],
   ['Режим',()=>setMode((st.mode+1)%3),()=>true,()=>['Комфорт','Спорт','Спорт +'][st.mode]],
@@ -3111,6 +3116,8 @@ setTimeout(gsetApply,0);
   ['Левый',()=>ind(-1),()=>st.ind<0],
   ['Правый',()=>ind(1),()=>st.ind>0],
   ['Аварийка',()=>ind('h'),()=>st.haz],
+  ['Заправка',()=>{if(!trial.active&&Handling.groundSpeed(st)<.15)fluids.refuel();},()=>fluids.ratio('fuel')>.99,
+    ()=>trial.active?'В заезде':Handling.groundSpeed(st)>=.15?'Остановитесь':fluids.reservoirs.fuel.level.toFixed(1)+' л'],
   ['Круиз',cruise,()=>!!st.cruise],
   ['Проекция',()=>st.hud=!st.hud,()=>st.hud],
   ['Эл. ручник',()=>st.epb=!st.epb,()=>st.epb],
@@ -3126,6 +3133,8 @@ setTimeout(gsetApply,0);
   ['Обдув',defog,()=>care.c.fan,()=>care.c.fan?'Включён':'Выключен',true],
   ['Обогрев лобового',()=>care.c.electric=!care.c.electric,()=>care.c.electric,()=>care.c.electric?'Включён':'Выключен'],
   ['Обогрев заднего',()=>care.c.rearHeat=!care.c.rearHeat,()=>care.c.rearHeat],
+  ['Задняя щётка',()=>care.c.equipment.rearWiper=!care.c.equipment.rearWiper,()=>care.c.equipment.rearWiper,()=>care.c.equipment.rearWiper?'Интервал':'Авто при R'],
+  ['Руль и сиденье',()=>care.c.equipment.comfort=!care.c.equipment.comfort,()=>care.c.equipment.comfort,()=>care.c.equipment.comfort?'Подогрев':'Выкл'],
   ['Взмах щёток',()=>WX.single=true,()=>!!WX.single,()=>WX.cutout?'Защита мотора':WX.blocked?'Примерзли':'Один раз',true],
   ['Мойка',()=>{if(!trial.active)tour.start(tour.mode===7?0:7)},()=>tour.mode===7,()=>tour.mode===7?'Отменить':trial.active?'После заезда':'Найти',true],
   ['Камера',()=>setChase(!chase),()=>chase,()=>chase?'Снаружи':'Салон',true],

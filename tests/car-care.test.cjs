@@ -129,3 +129,37 @@ test('an intermittent or automatic setting survives a wash and returns to waitin
   assert.equal(wx.wm,wm);assert.equal(wx.cyc,0);assert.equal(care.c.cycles,0);
  }
 });
+test('rear intermittent sweep parks, automatic reverse cleaning respects ice and stops under shelter',()=>{
+ const {care,c,s}=setup(),k=c.equipment;
+ s.sel='R';s.rainfall=2;
+ c.zones[3].ice=.7;c.zones[3].temp=-2;
+ const run=n=>{for(let i=0;i<n;i++)care.engine(s,2,1/60)};
+ run(30);assert.equal(s.rearSweep,0);
+ c.zones[3].ice=0;run(20);assert.ok(s.rearSweep>0&&k.rearClear===1);
+ s.roofCover=1;run(150);assert.equal(k.rearAngle+s.rearSweep,0);
+ k.rearWiper=true;run(35);assert.ok(k.rearAngle>0);
+ k.rearWiper=false;run(90);assert.equal(k.rearAngle,0);
+});
+test('ice dims lamps, rear defroster warms mirrors, salt washes off and heated seats draw power',()=>{
+ const {s,c,care}=setup(),k=c.equipment,base=setup();
+ c.battery=base.c.battery=.56;s.slush=.58;s.road=true;s.v=12;s.flurry=1;k.comfort=true;
+ for(let i=0;i<60*50;i++){
+  care.engine(s,3,1/60);base.care.engine(base.s,3,1/60);
+ }
+ assert.ok(k.salt>0&&s.lensTransmission<.8&&k.mirrorIce>.45);
+ assert.ok(k.wheelC>25&&k.seatC>25&&c.battery<base.c.battery);
+ c.rearHeat=true;s.lampPower=true;s.v=0;
+ for(let i=0;i<2400;i++)care.engine(s,3,1/60);
+ assert.ok(k.mirrorC>0&&k.mirrorIce<.05&&k.lensIce<.06);
+ care.wash(6,.1);assert.equal(k.salt,0);
+});
+test('only exposed rain wets the cabin through an opening',()=>{
+ const {s,c,care}=setup();s.rainfall=2;s.windowOpen=true;s.roofCover=1;
+ for(let i=0;i<300;i++)care.engine(s,2,1/60);
+ assert.equal(c.equipment.insideWater,0);s.roofCover=0;
+ for(let i=0;i<300;i++)care.engine(s,2,1/60);
+ const water=c.equipment.insideWater;assert.ok(water>.05);
+ s.windowOpen=false;c.ac=true;c.fan=true;
+ for(let i=0;i<600;i++)care.engine(s,0,1/60);
+ assert.ok(c.equipment.insideWater<water);
+});

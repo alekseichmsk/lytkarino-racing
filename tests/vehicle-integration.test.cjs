@@ -278,3 +278,19 @@ test('garage retains an open window and slush, rejects out-of-range gaps and mig
  delete raw.environment;slot=JSON.stringify(raw);
  assert.ok(save.load());assert.equal(r.s.windowGap+r.s.slush,0);assert.ok(!r.s.windowOpen);
 });
+test('garage retains cracked sidewall, heater and AC leak, validates thermal state before repair',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ r.s.casings[0].sidewall=.44;r.c.equipment.comfort=true;r.c.equipment.lensIce=.26;
+ r.fluids.hit({cx:.52,cz:2.45,nx:0,nz:-1,speed:21},0);
+ assert.ok(save.save());r.s.casings[0].sidewall=0;r.fluids.reset();
+ r.c.equipment.comfort=false;r.c.equipment.lensIce=0;
+ assert.ok(save.load());assert.equal(r.s.casings[0].sidewall,.44);assert.ok(r.c.equipment.comfort);
+ assert.equal(r.c.equipment.lensIce,.26);assert.ok(r.fluids.reservoirs.ac.hole);
+ const old=JSON.parse(slot);old.kit.lensIce=-.5;slot=JSON.stringify(old);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete old.kit;delete old.fluids.ac;for(const w of old.tyres)delete w.sidewall;
+ slot=JSON.stringify(old);assert.ok(save.load());assert.equal(r.s.casings[0].sidewall,0);assert.equal(r.fluids.ratio('ac'),1);
+});

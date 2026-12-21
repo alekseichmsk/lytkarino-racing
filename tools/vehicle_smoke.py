@@ -1,0 +1,87 @@
+"""Run an isolated WebGL drive with Python Playwright and a local Chromium."""
+import argparse
+import json
+import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+class LocalFiles(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def drive(browser, output, mobile, preset):
+    width, height = (812, 390) if mobile else (1024, 600)
+    page = browser.new_page(viewport=dict(width=width, height=height), is_mobile=mobile, has_touch=mobile)
+    page.set_default_timeout(180000)
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.goto(f"http://127.0.0.1:{server.server_port}/?on&night&snow&wip=0&notraffic&perf&gq={preset}",
+              wait_until="domcontentloaded")
+    page.wait_for_function("""window.__G?.XM?.cabOk && __G.XM.ready && window.__WX?.ws
+      && __ST.brakes && __WX.t>.3 && !document.getElementById('ldr')""")
+    page.locator("#telemetry").click()
+    assert "боковин" in page.locator("#gaugePanel").inner_text().lower()
+    page.locator("#telemetry").click()
+    page.locator("#bRing").click()
+    for name in ["Окно водителя", "Гроза и метель", "Руль и сиденье", "Закрыть"]:
+        page.locator("#ring button").filter(has_text=name).click()
+    result = page.evaluate("""()=>{
+      const s=__ST;
+      s.x=72.55;s.z=-92;s.v=s.vx=s.vz=0;
+      for(let i=0;i<108;i++)__PHY.step(1/60);
+      const covered=[s.tunnel,__WX.fall,s.snowDepth,s.windowGap];
+      s.z=-110;
+      for(let i=0;i<9;i++)__PHY.step(1/60);
+      __G.setChase(true);
+      return {covered, snowfall:__WX.fall, storm:s.blizzard,
+              webGL:__G.R.getContext().getParameter(7938), profile:window.__PFS};
+    }""")
+    assert result["covered"] == [1, 0, 0, 1], result
+    assert result["snowfall"] > 0 and result["storm"] > 0
+    page.wait_for_function("__G.chase")
+    page.add_style_tag(content="#perfHud{display:none!important}")
+    page.screenshot(path=str(output / "snow-night.png"))
+    for _ in range(4):
+        page.keyboard.press("y")
+    page.wait_for_function("__WX.w===2 && __ST.rainfall>.1")
+    result["thaw"] = page.evaluate("()=>__ST.slush")
+    assert result["thaw"] > 0
+    page.screenshot(path=str(output / "rain-night.png"))
+    if mobile:
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#bRing").tap()
+        assert page.evaluate("()=>{const r=document.querySelector('#ring');return r.scrollWidth<=r.clientWidth+1}")
+        page.screenshot(path=str(output / "menu.png"))
+    assert not errors, errors
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    page.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--chromium", help="Executable path, defaults to Playwright Chromium")
+    parser.add_argument("--mobile", action="store_true")
+    parser.add_argument("--preset", choices=["low", "medium", "high", "ultra", "max"], default="low")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent.parent
+    output = args.output or Path(tempfile.mkdtemp(prefix="vehicle-"))
+    output.mkdir(exist_ok=True, parents=True)
+    print(output, flush=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(LocalFiles, directory=str(root))) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(executable_path=args.chromium,
+                    args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage"])
+                drive(browser, output, args.mobile, args.preset)
+                browser.close()
+        finally:
+            server.shutdown()

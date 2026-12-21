@@ -174,10 +174,10 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.match(ford.st.driveWarning,/Гидроудар/);
 });
 
-function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0}={}){
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true}={}){
   const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber});
   const {st,inputs}=car;
-  Object.assign(st,{x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
+  Object.assign(st,{absOn:abs,x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
   inputs.brk=brake;inputs.steer=turn;
   let distance=0,loss=0,ticks=0;
   for(;ticks<1800;ticks++){
@@ -207,4 +207,20 @@ test('crossing from full throttle to braking cuts drive immediately, small corre
     assert.ok(turn.distance<coast.distance*1.16&&Math.abs(turn.st.h-Math.PI)>.05);
   }
   assert.ok(roadStop(0,{brake:.2}).distance>roadStop(0).distance*2);
+});
+test('full pedal stop matrix across preset surfaces, road speeds and both ABS settings',()=>{
+ for(const abs of [true,false]){
+  let previous=[0,0,0,0,0];
+  for(const speed of [30,60,90,130]){
+   const runs=[0,1,2,3,4].map(w=>roadStop(w,{speed,abs}));
+   for(const [i,r] of runs.entries()){
+    assert.ok(r.ticks<1800&&Number.isFinite(r.distance)&&r.distance>previous[i]);
+    assert.ok(r.st.brakes.every(b=>Number.isFinite(b.temperature)&&b.temperature>=-20));
+    assert.ok(Math.hypot(r.st.v,r.st.vl)<.1);
+   }
+   previous=runs.map(r=>r.distance);
+   assert.ok(previous[0]<previous[2]&&previous[2]<previous[3]&&previous[3]<previous[4]);
+   console.log('matrix',abs?'ABS':'noABS',speed,previous.map(v=>v.toFixed(2)).join(' '));
+  }
+ }
 });
