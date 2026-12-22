@@ -1292,6 +1292,7 @@ function at(r,c,s,off){s=Math.max(0,Math.min(c[c.length-1]-.01,s));let i=0;while
 const longR=major.map(r=>({r,c:path(r)})).filter(o=>o.c[o.c.length-1]>120);
 const graphTour=CityTraffic.network(major,window.SOSM?.ow);
 const traffic=CityTraffic.create(graphTour,mobile,signalSpeed,hit);
+traffic.preview=new URLSearchParams(Q).has('plow');
 traffic.onCrash=({x,z,speed})=>{
  const volume=Math.min(1,speed/17)*Math.max(0,1-Math.hypot(x-st.x,z-st.z)/63);
  if(volume>.04)sfx('crash',volume*.75);
@@ -1955,11 +1956,16 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
   if(wet||WX.w===3){
    for(const a of traffic.cars){
     if(a.v<2||(a.x-st.x)**2+(a.z-st.z)**2>900)continue;
-    const s=Math.sin(a.h),c=Math.cos(a.h),rear=a.bus?1.85:1.28;
+    const s=Math.sin(a.h),c=Math.cos(a.h),rear=a.plow?1.69:a.bus?1.85:1.28;
+    if(a.plow&&a.cutting&&!wet){
+     const x=a.x+2.67*s-1.3*c,z=a.z+2.67*c+1.3*s;
+     if(!roads.roof?.(x,z))fanSpray(x,z,s,c,-1,a.v+6,.68,true,true,Math.min(9,Math.floor(dt*a.v*24+Math.random())));
+    }
     for(const side of [-1,1]){
      const x=a.x-s*rear+c*side*.78,z=a.z-c*rear-s*side*.78;
+     if(roads.roof?.(x,z))continue;
      const pool=wet?pits.pool(x,z):0;
-     const n=a.v*dt*K*(1.9+pool*8);
+     const n=a.v*dt*K*(1.9+pool*8)*(wet?1:Math.min(1,pack.field.sample(x,z)/.025));
      fanSpray(x,z,s,c,side,a.v,pool,!wet,pool>.18,Math.min(8,Math.floor(n+Math.random())));
     }
    }
@@ -2111,6 +2117,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(Handling.groundSpeed(st)>1)st.drove=true;
  st.roadGrade=!DYNO&&!trial.active&&st.road&&st.drove?Handling.roadGrade(window.HGT,st.x,st.z,s,c):0;
  CityWeather.atmosphere(st,WX,dt,tour.c.storm,trial.active||DYNO);
+ pack.service?.advance(dt,DYNO?0:WX.w,st,traffic.cars);
  const moisture=CityWeather.moisture(st,WX.w,st.rainfall,dt,trial.active||DYNO);
  if(!DYNO)pits.advance?.(st,WX.w,dt,st.rainfall);
  CityWeather.contact(st,WX.w,SF,s,c,moisture,DYNO?null:pits.pool,
@@ -2162,6 +2169,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
 let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
  const density=trafficReady&&!trial.active&&!DYNO&&!Q.includes('notraffic')?trafficOptions[trafficSetting()]:0;
  traffic.pursuit=!!tour.c.pursuit;
+ traffic.winter=WX.w>=3?WX.w:0;
  traffic.tick(st,dt,TNOW,DRS.level,S.fog.far,density*(tour.c.rush?1.3:1),CityWeather.speed[WX.w]*(tour.c.rush?.61:1),reportImpact);
  pursuitHud();patrolAudio(AU,patrol.state,TNOW,!chase,soundMix.siren);
  ped.forEach((p,i)=>{const L=p.o.c[p.o.c.length-1];p.s+=p.d*p.v*dt;if(p.s>L-1||p.s<1)p.d*=-1;const q=at(p.o.r,p.o.c,p.s,p.side),t=performance.now()/300+i;

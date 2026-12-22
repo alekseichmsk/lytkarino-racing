@@ -146,7 +146,9 @@ const Touring=(()=>{
    const rubber=s.rubber=c.rubber===6?(wx===4?2:wx===3?1:0):c.rubber;
    let drag=0,pull=0;const summer=[1,.99,.97,.78,.7],winter=[.93,.98,.98,1.27,1.15],stud=[.86,.92,.89,1.17,1.52];
    const allSeason=[.97,.98,.94,.88,.78],sport=[1.08,.91,.84,.51,.43],offRoad=[.86,.9,.85,1.11,.86];
-   const base=([summer,winter,stud,allSeason,sport,offRoad][rubber]?.[wx]||1)*(1+c.size*(wx===0?.022:-.018));
+   const compoundTable=[summer,winter,stud,allSeason,sport,offRoad][rubber]||summer;
+   const base=compoundTable[wx]*(1+c.size*(wx===0?.022:-.018));
+   const damp=compoundTable[1]*(1-c.size*.018);
    const hits=s.kerbHits;
    for(let i=0;i<4;i++){
     const impact=hits?.[i]||(s.kerb?.i===i?s.kerb.impact:0);
@@ -192,10 +194,13 @@ const Touring=(()=>{
     const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
     w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
     w.tread=1-w.wear;w.width=s.competition?1:1+(c.size||0)*.08;
-    w.studs=Math.max(0,w.studs-dt*(rubber===2&&wx<3?v*(1+10*t.slip)/120000:0));
+    // Keep the selected tyres but blend their snow/ice advantage out
+    // where the blade or salt has exposed hard, wet pavement.
+    const exposed=wx===3?(s.clearedTyres?.[i]||0):wx===4?.68*(s.saltedTyres?.[i]||0):0;
+    w.studs=Math.max(0,w.studs-dt*(rubber===2?v*(1+10*t.slip)*(wx<3?1:exposed)/120000:0));
     const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall;
     const compound=rubber===2&&wx===4?.75+.25*w.studs:rubber===5&&t.sf>=2?1.32:1;
-    const grip=base*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
+    const grip=(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;
@@ -631,7 +636,7 @@ const Touring=(()=>{
    button(tabs[1],'Сохранить авто',()=>slot(true));
    button(tabs[1],'Загрузить авто',()=>slot(false));
    const info=el('p','slotInfo',tabs[1]);
-   info.textContent='Один слот на этом устройстве. Загружается состояние машины и погода. Место остаётся прежним.';
+   info.textContent='Один слот на этом устройстве. Сохраняются машина, погода и следы уборки рядом. Место остаётся прежним.';
    function slot(saving){
     if(!XM.ready||!XM.cabOk||!s.brakes||care.c.zones[0].temp==null){
      info.textContent='Дождитесь загрузки автомобиля.';return;

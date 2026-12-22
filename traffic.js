@@ -66,10 +66,11 @@ const CityTraffic=(()=>{
   // Separating axes for the two actual vehicle rectangles. Adjacent lanes
   // are closer than the old 3.4 m circle, particularly on six-metre roads.
   function contact(x,z,h,a,width=.9,length=2.1,first){
-    if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
+    if(a.plow){length=nose(a);width=1.31;}
+    else if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
     const box=first?.envelope;
     let dx=x-a.x,dz=z-a.z;
-    const w=box?box.w:first?.bus?1.09:.97,l=box?box.l:first?.bus?nose(first):2.44;
+    const w=box?box.w:first?.plow?1.31:first?.bus?1.09:.97,l=box?box.l:first?.plow||first?.bus?nose(first):2.44;
     if(dx*dx+dz*dz>(length+l+(box?.82:.6))**2)return null;
     const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
     if(box){dx+=box.dx*c+box.dz*s;dz+=box.dz*c-box.dx*s;}
@@ -95,7 +96,7 @@ const CityTraffic=(()=>{
     if(t>=27.1)return 3;
     return 1;
   }
-  const nose=a=>a.bus===1?3.2:a.bus===2?2.59:2.16;
+  const nose=a=>a.plow?3.21:a.bus===1?3.2:a.bus===2?2.59:2.16;
   function approach(lights,x,z,heading,time,a){
     const sin=Math.sin(heading),cos=Math.cos(heading);
     let next=null,distance=Infinity;
@@ -130,6 +131,52 @@ const CityTraffic=(()=>{
     function choose(e){
       if(e.next.length>1&&rng()<.22)return e.next[1];
       return e.next[0];
+    }
+    // A service truck occupies a real vehicle slot. Select a legal lane
+    // outside the player's stopping area and follow the main road at forks.
+    function dispatch(st,limit,radius,fresh){
+      if(!sim.winter||cars.some(a=>a.plow))return;
+      const s=Math.sin(st.h),c=Math.cos(st.h),area=cell(st.x,st.z);
+      const preview=fresh&&sim.preview&&Math.abs(st.v||0)<.5;
+      let choice=null,best=Infinity;
+      const range=Math.ceil(radius/96);
+      for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
+        const slots=graph.slots.get(area+i*65536+j);
+        if(!slots)continue;
+        for(const p of slots){
+          const e=p.e;
+          if(e.closed||!e.next.length||e.len<16)continue;
+          const dot=e.ux*s+e.uz*c;
+          let along=p.s,demo=false;
+          if(preview&&dot>.985){
+            const u=(st.x-p.x)*e.ux+(st.z-p.z)*e.uz+p.s+11;
+            if(u>=8&&u<e.len-4&&Math.abs((p.x-st.x)*c-(p.z-st.z)*s)<1.15){
+              along=u;demo=true;
+            }
+          }
+          const x=p.x+(along-p.s)*e.ux,z=p.z+(along-p.s)*e.uz;
+          const dx=x-st.x,dz=z-st.z,d=Math.hypot(dx,dz);
+          if(d>radius||d<(demo?10:fresh?32:55))continue;
+          const score=demo?0:d-.47*(dx*s+dz*c)+9*dot;
+          if(score>=best||cars.some(a=>(x-a.x)**2+(z-a.z)**2<14**2)||occupied(x,z))continue;
+          best=score;choice={e,s:along,preview:demo};
+        }
+      }
+      if(!choice)return;
+      if(cars.length>=limit){
+        let far=72**2,replace=-1;
+        for(let i=0;i<cars.length;i++){
+          const b=cars[i],d=(st.x-b.x)**2+(st.z-b.z)**2;
+          if(d>far&&!b.badge&&!b.kick){replace=i;far=d;}
+        }
+        if(replace<0)return;
+        cars.splice(replace,1);
+      }
+      const a={...choice,plow:true,next:choice.e.next[0],id:serial++,cruise:8.6,
+        wait:0,braking:false,travel:0};
+      sim.preview=false;pose(a);
+      a.v=a.target=Math.min(a.cruise*roadSpeed,signalSpeed(a.x,a.z,a.h,tick.now,a));
+      cars.push(a);
     }
     function fill(st,limit,radius,fresh){
       const area=cell(st.x,st.z),k=Math.ceil(radius/96),list=[];
@@ -190,10 +237,10 @@ const CityTraffic=(()=>{
         const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
         const dot=sin*bs+cos*bc;
         if(wreck&&side<5)target=Math.min(target,5.5+dist*.21);
-        if(side<(b.bus||a.bus?2.24:2)){
+        if(side<(a.plow||b.plow?2.46:b.bus||a.bus?2.24:2)){
           const speed=Math.max(0,b.v*dot);
           const gap=dist-nose(a)-(player?2.45:nose(b));
-          const margin=(a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
+          const margin=(a.plow||a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
           const safe=(gap-margin-(1-roadSpeed)*a.v*.42)*.82;
           if(!player&&b.v<1&&gap<8)a.queued=true;
           if(a.police&&player){
@@ -215,7 +262,7 @@ const CityTraffic=(()=>{
         target=0;if(a.wait>3)a.stopAt=t+20;
       }
       // A passing lane is available only on wide, straight approaches.
-      if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
+      if(!a.bus&&!a.plow&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
          cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&(b.v>2||t<b.hazardUntil))){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
@@ -261,9 +308,9 @@ const CityTraffic=(()=>{
     function contactPoint(a,b,hit,firstAI=false){
       const c=Math.cos(a.h),s=Math.sin(a.h);
       const u=Math.abs(c*b.cos+s*b.sin),v=Math.abs(c*b.sin-s*b.cos);
-      const w=b.bus?1.09:.9,l=nose(b);
+      const w=b.plow?1.31:b.bus?1.09:.9,l=nose(b);
       Object.assign(hit,Impacts.offset(a,hit.nx,hit.nz,b.x-a.x,b.z-a.z,w*u+l*v,w*v+l*u,
-        firstAI?(a.bus?1.09:.9):.97,firstAI?nose(a):2.45));
+        firstAI?(a.plow?1.31:a.bus?1.09:.9):.97,firstAI?nose(a):2.45));
     }
     function tick(st,dt,t,level,far,density=1,speed=1,notify){
       roadSpeed=speed;tick.now=t;
@@ -295,10 +342,12 @@ const CityTraffic=(()=>{
              (!a.next&&a.wait>1&&d>40&&dx*Math.sin(st.h)+dz*Math.cos(st.h)<0))
             cars.splice(i,1);
         }
+        dispatch(st,capacity,radius,fresh);
         if(cars.length<capacity){fill(st,capacity,radius,fresh);decision=0;}
       }
       if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
       for(const a of cars){
+        if(a.plow){a.lowered=sim.winter===3;a.salting=!!sim.winter;}
         if(t<a.hazardUntil)a.target=0;
         if(a.kick){
           a.kick.t+=dt;
@@ -316,7 +365,7 @@ const CityTraffic=(()=>{
         a.s+=a.v*dt;
         if(a.s<0){a.s=0;a.v=0;}
         while(a.s>=a.e.len&&a.next){
-          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):choose(a.e);
+          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):a.plow?a.e.next[0]:choose(a.e);
         }
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
         pose(a);
@@ -445,7 +494,7 @@ const CityTraffic=(()=>{
     glow.addColorStop(.38,'#ffffff49');glow.addColorStop(1,'#ffffff00');
     brush.fillStyle=glow;brush.fillRect(0,0,64,64);
     const flares=pool(new T.PlaneGeometry(1,1),
-      new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),4);
+      new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),8);
     flares.renderOrder=5;
     const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32+(kit?kit.parking.length:0));
@@ -480,6 +529,7 @@ const CityTraffic=(()=>{
     const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
     const fleet=kit?.geometry&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile,kit.wet);
     if(fleet)all.push(...fleet.meshes);
+    let truck;
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...args){
@@ -489,7 +539,7 @@ const CityTraffic=(()=>{
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       sim.stats.parkedFleet=fleet?fleet.park(camera,frustum,kit.budget(),shadow,kit.snow?.value):0;
       for(const a of sim.playback||sim.cars){
-        sphere.radius=a.bus===1?3.7:a.bus?3.1:2.6;
+        sphere.radius=a.plow?4.3:a.bus===1?3.7:a.bus?3.1:2.6;
         sphere.center.set(a.x,.8,a.z);
         if(!frustum.intersectsSphere(sphere))continue;
         const idx=a.badge?1:a.id%variants.length,body=a.badge?patrol:a.bus?buses:bodies[idx];
@@ -497,7 +547,18 @@ const CityTraffic=(()=>{
         const kind=fleet?CityFleet.model(a):-1;
         const flash=(sim.filmTime??sim.clock??0)*3.2;
         const side=(Math.floor(flash)&1)?1:-1;
-        if(kind>=0){
+        if(a.plow){
+          if(!truck){truck=WinterService.model(T,pool);all.push(...truck.meshes);}
+          truck.draw(a,m);
+          if(a.salting){
+            const x=a.x+1.1*a.sin+side*.73*a.cos,z=a.z+1.1*a.cos-side*.73*a.sin;
+            const face=camera.matrixWorld.elements;
+            col.setHex(0xff9c12).multiplyScalar(flash%1<.6?1.6:.52);
+            m.copy(camera.matrixWorld).scale(scale.set(1.78,1.32,1)).setPosition(x+.12*face[8],2.91,z+.12*face[10]);
+            flares.setColorAt(flares.count,col);flares.setMatrixAt(flares.count++,m);
+          }
+          m.makeRotationY(a.h).scale(scale.set(1.12,1,1.32));
+        }else if(kind>=0){
           const stop=a.braking?1:0;
           fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop,a.snowCover,a.ice,a.dent);
         }else{
@@ -543,12 +604,12 @@ const CityTraffic=(()=>{
           }
           const len=front?2.08:-2.09;
           // The imported models illuminate their original lamp faces.
-          if(kind>=0)continue;
-          const z=a.bus?(front?1:-1)*(a.bus===1?3.23:2.59):idx===0?len*1.025:len;
+          if(!a.plow&&kind>=0)continue;
+          const z=a.plow?(front?2.42:-2.86):a.bus?(front?1:-1)*(a.bus===1?3.23:2.59):idx===0?len*1.025:len;
           m.makeRotationY(a.h).scale(scale.set(front?.27:.3,front?.12:.14,1));
           col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));
           for(const x of [-.61,.61]){
-            m.setPosition(a.x+x*a.cos+z*a.sin,front?.67:.7,a.z-x*a.sin+z*a.cos);
+            m.setPosition(a.x+x*a.cos+z*a.sin,a.plow?.89:front?.67:.7,a.z-x*a.sin+z*a.cos);
             const blink=(a.indicator===2||a.indicator===Math.sign(x))&&tickLight;
             if(blink)col.setHex(0xff930c);
             bulbs.setColorAt(bulbs.count,col);

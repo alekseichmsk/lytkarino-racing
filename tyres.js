@@ -57,6 +57,9 @@ const Tyres=(()=>{
         w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water*(sheltered?.12:1):0;
         if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
         w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3&&!sheltered?weather:0,w.depth);
+        const original=w.kind;
+        const exposed=original===8?(st.clearedTyres?.[i]||0):original===9?.68*(st.saltedTyres?.[i]||0):0;
+        if(exposed>.55)w.kind=5;
         const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
@@ -113,8 +116,11 @@ const Tyres=(()=>{
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
         set.extra+=w.spinSpeed*(st.rwd||st.fwd?.5:front?.18:.32);
-        contacts[w.kind]+=.25;
-        scrub[w.kind]+=.25*w.slip;
+        contacts[original]+=.25*(1-exposed);
+        scrub[original]+=.25*w.slip*(1-exposed);
+        if(exposed){
+          contacts[5]+=.25*exposed;scrub[5]+=.25*w.slip*exposed;
+        }
         set.wet+=w.depth*.25;
       }
       st.spin=set.spin;

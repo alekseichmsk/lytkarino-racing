@@ -70,9 +70,61 @@ def drive(browser, output, mobile, preset):
     page.close()
 
 
+def service_drive(browser, output, mobile, preset):
+    width, height = (812, 390) if mobile else (1024, 600)
+    page = browser.new_page(viewport=dict(width=width, height=height), is_mobile=mobile, has_touch=mobile)
+    page.set_default_timeout(150000)
+    errors = []
+
+    def error(msg):
+        errors.append(str(msg))
+        print(str(msg)[:1600], flush=True)
+
+    page.on("pageerror", error)
+    page.on("console", lambda msg: error(msg.text) if msg.type == "error" else None)
+    page.goto(f"http://127.0.0.1:{server.server_port}/?on&snow&plow&wip=4&gq={preset}",
+              wait_until="domcontentloaded")
+    page.wait_for_function("""window.__G?.XM?.cabOk && __G.XM.ready && __ST.brakes
+        && __WX.t>.45 && !document.getElementById('ldr') && __traffic.cars.some(a=>a.plow)""")
+    read = """()=>{
+        const a=__traffic.cars.find(a=>a.plow), s=__ST;
+        const u=__SC.getObjectByName('Packed snow').material.uniforms;
+        return {truck:[a.x,a.z,a.v,a.h,a.travel], x:s.x, z:s.z, cut:s.clearedRoad, salt:s.brine,
+          grip:s.grip, depth:s.snowDepth, map:u.serviceTile.value.z,
+          model:__SC.getObjectByName('Winter service')?.count,
+          wheels:__SC.getObjectByName('Service wheels')?.count, blade:a.lowered,
+          api:__G.R.getContext().getParameter(7938)};
+    }"""
+    first = page.evaluate(read)
+    print('initial', json.dumps(first), flush=True)
+    page.screenshot(path=str(output / 'follow.png'))
+    assert first['map'] > 0 and first['cut'] > .7 and first['blade'], first
+    assert first['model'] == 1 and first['wheels'] == 4, first
+    page.evaluate('()=>__G.setChase(true)')
+    page.wait_for_function('__G.chase')
+    page.screenshot(path=str(output / 'chase.png'))
+    page.locator('#telemetry').click()
+    panel = page.locator('#gaugePanel')
+    assert 'реагента' in panel.inner_text().lower()
+    panel.get_by_text('Действие реагента').evaluate("el=>el.scrollIntoView({block:'center'})")
+    page.screenshot(path=str(output / 'dashboard.png'))
+    page.locator('#telemetry').click()
+    after = page.evaluate(read)
+    assert after['truck'][4] > first['truck'][4] and after['salt'] > 0, after
+    print('moving', json.dumps(after), flush=True)
+    page.keyboard.press('y')
+    page.wait_for_function('__WX.w===4 && __traffic.cars.some(a=>a.plow&&!a.lowered)')
+    page.keyboard.press('y')
+    page.wait_for_function('__WX.w===0 && __ST.clearedRoad===0 && __ST.brine===0')
+    assert not errors, errors
+    print('ice, thaw and console OK', flush=True)
+    page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium", help="Executable path, defaults to Playwright Chromium")
+    parser.add_argument("--plow", action="store_true")
     parser.add_argument("--mobile", action="store_true")
     parser.add_argument("--preset", choices=["low", "medium", "high", "ultra", "max"], default="low")
     parser.add_argument("--output", type=Path)
@@ -87,7 +139,7 @@ if __name__ == "__main__":
             with sync_playwright() as p:
                 browser = p.chromium.launch(executable_path=args.chromium,
                     args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage"])
-                drive(browser, output, args.mobile, args.preset)
+                (service_drive if args.plow else drive)(browser, output, args.mobile, args.preset)
                 browser.close()
         finally:
             server.shutdown()

@@ -24,10 +24,10 @@ const CarCare=(()=>{
   k.mirrorIce=clamp(k.mirrorIce+dt*(clamp(-k.mirrorC/8)*(.003+fall*.012)*(1-k.mirrorIce)-
    clamp(k.mirrorC/6)*.12));
   k.lensC=approach(k.lensC??air,air+(s.lampPower?18:0)/airflow,dt,16/airflow);
-  const splash=s.road?clamp(v*.065)*((s.slush||0)+.12*(s.water||0)):0;
+  const splash=s.road?clamp(v*.065)*((s.slush||0)+.12*(s.water||0)+.68*(s.brine||0)):0;
   k.lensIce=clamp(k.lensIce+dt*(clamp(-k.lensC/7)*(.003+.018*fall+.024*splash)-
     .087*clamp(k.lensC/7)-.14*c.rinse));
-  k.salt=clamp(k.salt+dt*((winter||s.slush>.01)?.004*splash:0)-dt*(.035*c.rinse+(!winter?.003*fall:0)));
+  k.salt=clamp(k.salt+dt*((winter||s.slush>.01)?(.004+.022*(s.brine||0))*splash:0)-dt*(.035*c.rinse+(!winter?.003*fall:0)));
   k.insideWater=clamp(k.insideWater+dt*(.009*open*fall*(1+v*.034)-
    (.002+(c.fan&&power?.008:0)+(s.acRunning?.011:0))*k.insideWater));
   s.lensTransmission=clamp(1-.53*k.lensIce-.23*k.salt-.21*c.side);

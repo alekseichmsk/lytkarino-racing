@@ -106,14 +106,20 @@ const CityWeather=(()=>{
       const sf=sampleSurface?sampleSurface(x,z):0;
       const material=surfaces?.[sf]||surface;
       if(sf>1)return grip(w,material,false,x,z);
-      const ice=frost[i]=glaze?glaze(x,z):0;
+      const salt=w>=3?(st.saltedTyres?.[i]||0):0;
+      const clear=w===3?(st.clearedTyres?.[i]||0):0;
+      const ice=frost[i]=glaze?glaze(x,z)*(1-.74*salt):0;
       // Roofs exclude direct precipitation. Wheel spray can leave a damp
       // strip, and a freezing mix remains possible after a cold night.
       const covered=st.coverAt?.(x,z);
       const road=covered?wetGrip(material,true,Math.min(.42,level*.21+(w>=3?.34:0))):
         rainScale?wetGrip(material,true,level):grip(w,material,true,x,z);
       const slurry=(covered?.24:1)*(st.slush||0)*(.52+.48*puddle(x,z));
-      const traction=(road+(Math.min(.145,road)-road)*ice)*(1-.38*slurry);
+      // Ploughing exposes damp pavement, never dry summer asphalt.
+      // Brine dissolves the remaining glaze only as it warms and reacts.
+      const treated=covered?0:clear*.69+salt*(w===4?.68:.22);
+      const gripHere=road+(Math.max(road,material[0]*.79)-road)*treated;
+      const traction=(gripHere+(Math.min(.145,gripHere)-gripHere)*ice)*(1-.38*slurry);
       st.snowDrag+=slurry*(90+kmh*.95);
       if(!rainScale&&w>=3)return traction;
       const depth=(covered?.12:1)*Math.max(rainScale?puddle(x,z)*rainScale:0,pool?pool(x,z):0);
@@ -135,6 +141,7 @@ const CityWeather=(()=>{
     st.waterDrag=hydraulic*990;
     st.waterPull*=780;
     st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+hydraulic*1.25);
+    if(w>=3)st.slippery*=1-.46*(st.clearedRoad||0)-.33*(st.brine||0);
     st.slippery=Math.max(st.slippery,.23*(frost[0]+frost[1]+frost[2]+frost[3]));
     if(w===3)st.snowDrag=st.road?290+950*(.475-st.grip):940;
   }

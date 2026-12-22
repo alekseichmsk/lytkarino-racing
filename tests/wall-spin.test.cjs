@@ -6,28 +6,38 @@ const {runInNewContext}=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=n=>readFileSync(require.resolve('../'+n+'.js'),'utf8');
 const clock=runInNewContext(read('simulation-clock')+'\nSimulationClock');
-const modules=['impacts','handling','tyres','touring','weather','snowpack','car-care','vehicle-fluids','powertrain','drive-effects'].map(read).join('\n');
+const modules=['impacts','handling','tyres','touring','weather','winter-service','snowpack','car-care','vehicle-fluids','powertrain','drive-effects'].map(read).join('\n');
 // Run the game's actual pedal, drivetrain, collision and tyre update order.
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber}={}){
+function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber,treated=false}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
   const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
   const noop=()=>{},impacts=[];
-  const ctx={st,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
+  const ctx={st,treated,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
     swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>road,
     SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
-    traffic:{resolve:noop},tyreSurface:()=>0};
+    traffic:{resolve:noop,cars:[]},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
     const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{},fluidStains={contact(){}};
     const tyres=Tyres.create(),c={...Touring.presets,drive:frontDrive?2:rwd?1:0},mech=Touring.vehicle(st,c);
     if(rubber!=null)c.rubber=rubber;
+    const strip={covers:()=>true};
+    if(treated){
+      pack.service=WinterService.field(strip);
+      const a={plow:true,x:74.07,z:38,h:Math.PI,v:6};
+      const p={x:74.07,z:30,h:Math.PI};
+      for(let i=0;i<=640;i++){
+        a.z=38-i*.1;pack.service.advance(1/60,WX.w,p,[a]);
+      }
+      pack.service.advance(5,WX.w,p,[]);
+    }
     if(withSnow){
-      const field=Snowpack.field(()=>true);field.advance(15);
+      const field=Snowpack.field(strip,480,pack.service);field.advance(15);
       pack.field=field;pack.contact=field.contact;
     }
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
@@ -174,8 +184,8 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.match(ford.st.driveWarning,/Гидроудар/);
 });
 
-function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true}={}){
-  const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber});
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false}={}){
+  const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber,treated});
   const {st,inputs}=car;
   Object.assign(st,{absOn:abs,x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
   inputs.brk=brake;inputs.steer=turn;
@@ -222,5 +232,16 @@ test('full pedal stop matrix across preset surfaces, road speeds and both ABS se
    assert.ok(previous[0]<previous[2]&&previous[2]<previous[3]&&previous[3]<previous[4]);
    console.log('matrix',abs?'ABS':'noABS',speed,previous.map(v=>v.toFixed(2)).join(' '));
   }
+ }
+});
+
+test('a service pass shortens the stop on snow and ice without yielding dry grip',()=>{
+ const damp=roadStop(1).distance;
+ for(const w of [3,4]){
+  const untouched=roadStop(w),cleared=roadStop(w,{treated:true});
+  console.log('winter service stops (m)',w,untouched.distance.toFixed(2),cleared.distance.toFixed(2));
+  assert.ok(cleared.st.brine>0&&cleared.ticks<1800);
+  assert.ok(cleared.distance>damp+1&&cleared.distance<untouched.distance*.92);
+  assert.ok(Math.abs(cleared.st.h-Math.PI)<.05);
  }
 });

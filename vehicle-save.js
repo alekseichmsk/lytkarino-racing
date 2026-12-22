@@ -15,7 +15,7 @@ const VehicleSave=(()=>{
    const c=care.c;
    const kit=equipment();
    for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
-   return {version:2,kit,...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+   return {version:2,kit,service:[],...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     environment:{slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
@@ -40,8 +40,9 @@ const VehicleSave=(()=>{
    if(!v.hits.every(h=>Array.isArray(h)&&
      (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
       h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
+   if(!Array.isArray(v.service)||v.service.length&&(!pack.service||!WinterService.valid(v.service)))return false;
    const baseline=capture();
-   if(!matches({...v,hits:[]},{...baseline,hits:[]}))return false;
+   if(!matches({...v,hits:[],service:[]},{...baseline,hits:[]}))return false;
    if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
       !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
@@ -57,6 +58,7 @@ const VehicleSave=(()=>{
   }
   function save(){
    const data=capture();
+   if(pack.service&&wx.w>=3)data.service=pack.service.snapshot(s);
    if(!valid(data))return false;
    storage().setItem(key,JSON.stringify(data));return true;
   }
@@ -90,8 +92,10 @@ const VehicleSave=(()=>{
    if(data?.version===2&&!Object.hasOwn(data,'kit'))data.kit=equipment();
    if(data?.version===2&&data.environment&&typeof data.environment==='object'&&!Object.hasOwn(data.environment,'frozenSlush'))data.environment.frozenSlush=0;
    if(data?.version===2&&data.blades&&typeof data.blades==='object'&&!Object.hasOwn(data.blades,'damage'))data.blades.damage=0;
+   if(data?.version===2&&!Object.hasOwn(data,'service'))data.service=[];
    if(!valid(data))return false;
    repair();
+   pack.service?.restore(data.service);
    if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
    Object.assign(s,data.environment,{lastWeather:data.weather});
    wx.windowGap=s.windowGap;

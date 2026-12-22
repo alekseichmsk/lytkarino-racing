@@ -7,6 +7,7 @@ const Impacts=(()=>{
   const body=(model,mass,front,side,rear)=>({model,mass,front,side,rear});
   const bmw=body('BMW X5',2420,1.16,.96,1.06);
   const vaz=body('ВАЗ Жигули',1050,.72,.54,.62);
+  const plow=body('Снегоуборщик',6800,1.54,1.04,1.19);
   const ambulance=body('Ambulance',3300,1.12,.81,.89);
   const fleet=[
     body('NormalCar1',1210,.86,.69,.74),body('NormalCar2',1570,1.04,.87,.93),
@@ -17,6 +18,7 @@ const Impacts=(()=>{
   ];
   function profile(a){
     if(!a)return bmw;
+    if(a.plow)return plow;
     if(a.ambulance)return ambulance;
     if(typeof CityFleet!=='undefined'){
       const i=Array.isArray(a)?CityFleet.parked(a).kind:CityFleet.model(a);

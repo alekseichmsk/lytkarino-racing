@@ -602,6 +602,7 @@ const RacingGraphics = (() => {
     const U = {
       soiling:{value:new THREE.Vector4(0,0,0,0)},grimeMap:{value:grimeTexture()},carInverse:{value:new THREE.Matrix4()},rainClock:{value:0},
       bodySnow:{value:new THREE.Vector3()},parkSnow:{value:0},
+      serviceMap:{value:null},serviceTile:{value:new THREE.Vector3()},
       powderMap:{value:null},powderTile:{value:new THREE.Vector3()},powderDepth:{value:0},
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
@@ -799,6 +800,8 @@ const RacingGraphics = (() => {
           uniform vec3 citySky;uniform float cityFill;
           ${paint?'uniform sampler2D paintGrain;':''}
           ${road ? `
+            uniform sampler2D serviceMap;
+            uniform vec3 serviceTile;
             uniform sampler2D cityBlock;
             uniform sampler2D waterImage;
             uniform mat4 waterVP;
@@ -821,12 +824,22 @@ const RacingGraphics = (() => {
               float iceBand=smoothstep(.21,.81,polish);
               float field=clamp(.46*an+.34*rh.b+.2*aPud,0.,1.);
               float slush=smoothstep(.03,.19,mask.b);
+              vec3 cleared=vec3(0.);
+              if(serviceTile.z>.0){
+                vec2 uvLane=(streetCoord-serviceTile.xy)/serviceTile.z;
+                float edge=max(abs(uvLane.x-.5),abs(uvLane.y-.5));
+                if(edge<.5)cleared=texture2D(serviceMap,uvLane).rgb*(1.-smoothstep(.42,.5,edge));
+              }
+              vec3 damp=outgoingLight*(.67+.17*field)+citySky*.039;
               if(winter<1.5){
                 float dust=clamp(.94+(field-.46)*.46-slush*(.36+.29*iceBand),.18,1.);
                 outgoingLight=mix(outgoingLight,frost*(.86+.25*field),dust);
+                outgoingLight=mix(outgoingLight,damp,cleared.r*(.86+.11*field));
+                outgoingLight+=frost*.098*cleared.g;
               }else{
                 outgoingLight=mix(outgoingLight*vec3(.88,1.,1.18),frost,.1+.29*iceBand+.14*field);
                 outgoingLight+=citySky*iceBand*.072;
+                outgoingLight=mix(outgoingLight,damp,cleared.b*.78);
               }
             `: `
               float fleck=dot(diffuseColor.rgb,vec3(.22,.68,.10));

@@ -28,9 +28,9 @@ const MotorAudio=(()=>{
     [4,835,89,.32],[4,770,78,.26],[6,740,68,.19],[6,950,126,.48],
     [8,880,104,.41],[4,825,76,.28],[6,780,92,.3],[4,700,58,.41],[6,590,41,.51]
   ];
-  const classic=[4,905,114,.54];
+  const classic=[4,905,114,.54],truck=[6,630,52,.63];
   function vehicleVoice(car,listener,kind){
-    const [cyl,idle,rate,edge]=motors[kind]||classic;
+    const [cyl,idle,rate,edge]=car.plow?truck:motors[kind]||classic;
     const x=car.x-listener.x,z=car.z-listener.z,d=Math.max(.5,Math.hypot(x,z));
     const u=Math.sin(listener.h),v=Math.cos(listener.h);
     const vx=car.v*Math.sin(car.h)-(listener.vx??listener.v*u);

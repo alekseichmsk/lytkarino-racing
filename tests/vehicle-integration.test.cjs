@@ -5,9 +5,9 @@ const fs=require('node:fs'),vm=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=name=>fs.readFileSync(require.resolve('../'+name+'.js'),'utf8');
 const document={body:{append(){}},createElement:()=>({style:{}})};
-const {H,C,W,S,F,Y,V,L,A,P}=vm.runInNewContext(
- ['handling','car-care','weather','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save','powertrain']
- .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave,P:Powertrain})',{document});
+const {H,C,W,S,F,Y,V,L,A,P,M}=vm.runInNewContext(
+ ['handling','car-care','weather','winter-service','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save','powertrain']
+ .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave,P:Powertrain,M:WinterService})',{document});
 const dry=[1,.72,0,0,0];
 function rig(){
  const s={on:true,thr:0,brk:0,h:0,x:0,z:0,v:0,r:0,vl:0,steer:0,mode:1,road:true,
@@ -309,4 +309,19 @@ test('frozen residue and broken wiper linkage persist, old saves load without la
  assert.equal(save.load(),false);assert.equal(repairs,1);
  delete raw.blades.damage;delete raw.environment.frozenSlush;slot=JSON.stringify(raw);
  assert.ok(save.load());assert.equal(r.s.frozenSlush+r.wx.linkDamage,0);
+});
+
+test('garage keeps the nearby treated lane, rejects invalid cells before repair and reads a pre-service slot',()=>{
+ const r=rig();r.tick(1);r.step();
+ const service=M.field({covers:()=>true}),truck={plow:true,v:5,x:0,z:6,h:0,s:30,preview:true};
+ let slot,repairs=0;r.wx.w=3;
+ service.advance(.02,3,r.s,[truck]);service.advance(7,3,r.s,[]);
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{},service},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ const cut=r.s.clearedRoad;assert.ok(cut>.7&&save.save());
+ service.reset();assert.ok(save.load());service.advance(.01,3,r.s,[]);
+ assert.ok(Math.abs(r.s.clearedRoad-cut)<.01&&r.s.brine>.5);
+ const raw=JSON.parse(slot);raw.service[0][2]=-10;slot=JSON.stringify(raw);
+ assert.equal(save.load(),false);assert.equal(repairs,1);assert.ok(service.size>0);
+ delete raw.service;slot=JSON.stringify(raw);assert.ok(save.load());assert.equal(service.size,0);
 });

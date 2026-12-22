@@ -163,3 +163,13 @@ test('only exposed rain wets the cabin through an opening',()=>{
  for(let i=0;i<600;i++)care.engine(s,0,1/60);
  assert.ok(c.equipment.insideWater<water);
 });
+
+test('brine reaches the headlights in motion but not while parked and washes off',()=>{
+ const {s,c,care}=setup();
+ Object.assign(s,{brine:.9,v:0,road:true,vl:0});
+ for(let i=0;i<600;i++)care.engine(s,3,1/60);
+ assert.equal(c.equipment.salt,0);
+ s.v=14;
+ for(let i=0;i<600;i++)care.engine(s,3,1/60);
+ assert.ok(c.equipment.salt>.09);care.wash(6,.1);assert.equal(c.equipment.salt,0);
+});

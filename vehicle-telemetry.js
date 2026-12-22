@@ -19,11 +19,11 @@ const VehicleTelemetry=(()=>{
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
    bladeBlocked:wx.blocked,linkDamage:wx.linkDamage||0,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
    engine:c.temperature,oil:c.oilTemp,gearbox:c.gearTemp,battery:c.battery,
-   snowM:s.snowDepth||0,oilPressure:s.fluidOilPressure,
+   snowM:s.snowDepth||0,cleared:s.clearedRoad||0,brine:s.brine||0,oilPressure:s.fluidOilPressure,
    fluids:Object.fromEntries(Object.values(fluids.reservoirs).map(r=>[r.id,{litres:r.level,litresPerSec:r.rate,hole:r.hole}])),
    wheels:tyres.wheels.map((w,i)=>{
     const b=s.brakes[i],a=s.casings[i];
-    return {wheel:labels[i],steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
+    return {wheel:labels[i],cleared:s.clearedTyres?.[i]||0,brine:s.saltedTyres?.[i]||0,steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
      slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,

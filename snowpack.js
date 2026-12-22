@@ -5,7 +5,7 @@ const Snowpack=(()=>{
   const unit=.16,side=16,tileSize=side*unit,area=side*side;
   const clamp=x=>Math.max(0,Math.min(1,x));
   const key=(x,z)=>x*65536+z;
-  function field(road,capacity=480){
+  function field(road,capacity=480,service){
     const tiles=new Map(),tmp=new Float32Array(2);
     let time=0,depth=0,serial=0;
     function tile(x,z){
@@ -36,7 +36,8 @@ const Snowpack=(()=>{
       const i=(ix&15)+(iz&15)*side;
       if(bank)return t?clamp((t.cut[i]-time)/66):0;
       const rut=t?clamp((t.rut[i]-time)/38):0;
-      return depth*(1-.82*rut)+(t ? .024*clamp((t.rim[i]-time)/21) : 0);
+      const h=depth*(1-.82*rut)+(t ? .024*clamp((t.rim[i]-time)/21) : 0);
+      return service?.size?service.depth(x,z,h):h;
     }
     function stamp(x,z,radius,bank=false){
       const cx=x/unit-.5,cz=z/unit-.5,r=radius/unit;
@@ -80,7 +81,8 @@ const Snowpack=(()=>{
           const x=st.x+d*s+side*c,z=st.z+d*c-side*s;
           const h=sample(x,z);
           sum+=h;bias+=k?-h:h;
-          const compact=road.roof?.(x,z)?0:clamp(1-h/Math.max(.001,depth));
+          const cut=st.clearedTyres?.[j*2+k]||0;
+          const compact=road.roof?.(x,z)?0:clamp(1-h/Math.max(.001,depth*(1-.94*cut)))*(1-cut);
           tmp[k]=(j?st.gripRear:st.gripFront)+(k?-.5:.5)*(j?st.splitR:st.splitF)
             -.048*compact-.035*clamp((h-.06)/.09);
         }
@@ -143,6 +145,9 @@ const Snowpack=(()=>{
       uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...U},fog:true,transparent:true,
       vertexShader:`
         uniform sampler2D powderMap;
+        uniform sampler2D serviceMap;
+        uniform vec3 serviceTile;
+        varying float clearance;
         uniform sampler2D pitCells;
         uniform vec2 pitOrigin,pitFill;
         uniform vec3 powderTile;
@@ -158,6 +163,12 @@ const Snowpack=(()=>{
           float fade=1.-smoothstep(powderTile.z*.32,powderTile.z*.47,d);
           float drift=sin(xz.x*1.72+xz.y*.43)*sin(xz.y*1.19-xz.x*.58);
           float h=powderDepth*(1.+.105*drift)*(1.-.82*s.g)+.024*s.a;
+          clearance=0.;
+          if(serviceTile.z>.0){
+            vec2 cleared=texture2D(serviceMap,(xz-serviceTile.xy)/serviceTile.z).rg;
+            clearance=cleared.r;
+            h=h*(1.-.94*clearance)+.096*cleared.g;
+          }
           if(pitFill.y<.058&&s.r>.5){
             vec4 hole=texture2D(pitCells,(xz-pitOrigin)/112.);
             if(hole.b>.0){
@@ -174,6 +185,7 @@ const Snowpack=(()=>{
           #include <fog_vertex>
         }`,
       fragmentShader:`
+        varying float clearance;
         uniform vec3 citySky;
         uniform float cityFill,streetLamps,streetSun,beamStrength;
         uniform vec4 beamPose;
@@ -204,7 +216,7 @@ const Snowpack=(()=>{
           float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
             (1.-smoothstep(.32,1.,side/(2.+.35*max(0.,d))));
           snow+=vec3(.4,.46,.54)*beamStrength*lamp*(1.-.48*rut);
-          gl_FragColor=vec4(snow,smoothstep(.075,.96,relief.w)*smoothstep(.48,.97,relief.x));
+          gl_FragColor=vec4(snow,(1.-clearance)*smoothstep(.075,.96,relief.w)*smoothstep(.48,.97,relief.x));
           #include <tonemapping_fragment>
           #include <encodings_fragment>
           #include <fog_fragment>
@@ -266,7 +278,9 @@ const Snowpack=(()=>{
     tick(0,true);scene.add(mesh);return {burst,tick,mesh};
   }
   function create(T,scene,mobile,road,U,banks){
-    const f=field(road,mobile?480:960),body={},parked={};
+    const crew=typeof WinterService!=='undefined'?WinterService.create(T,U,road,mobile):null;
+    const service=crew?.field;
+    const f=field(road,mobile?480:960,service),body={},parked={};
     const poses=new WeakMap();
     let ground,chunks,season=0,push=0,scatter=0,urgent=false;
     const playerUniform=U.bodySnow.value;
@@ -288,7 +302,7 @@ const Snowpack=(()=>{
           urgent=true;
         }
         const floor=f.sample(x,z);
-        const bridge=road.roof?.(x,z)?0:Math.max(f.depth,bank)-floor;
+        const bridge=road.roof?.(x,z)?0:Math.max(f.depth*(1-.94*(st.clearedTyres?.[i]||0)),bank)-floor;
         support+=.25*clamp((bridge+.045-clearance)/.12);
       }
       st.belly=support;
@@ -310,8 +324,8 @@ const Snowpack=(()=>{
         return;
       }
       if(dist<.055&&Math.abs(a.h-prev.h)<.035)return;
-      const front=player?1.45:a.bus?1.85:1.27;
-      f.trace(prev,a,player?.844:a.bus?.89:.73,front,player?1.525:front);
+      const front=player?1.45:a.plow?1.55:a.bus?1.85:1.27;
+      f.trace(prev,a,player?.844:a.bus||a.plow?.89:.73,front,player?1.525:front);
       if(player&&dist>.01){
         const speed=Math.hypot(a.v,a.vl||0),ux=dx/dist,uz=dz/dist;
         const c=Math.cos(a.h),s=Math.sin(a.h),dir=ux*s+uz*c,side=ux*c-uz*s;
@@ -348,6 +362,7 @@ const Snowpack=(()=>{
       prev.x=a.x;prev.z=a.z;prev.h=a.h;
     }
     function tick(w,dt,player,cars){
+      crew?.render(dt,player);
       if(w!==season){
         if(w!==3){
           f.clear();push=scatter=0;
@@ -394,7 +409,7 @@ const Snowpack=(()=>{
       body.loose=body.packed=body.snowCover=body.ice=0;
       playerUniform.set(0,0,0);
     }
-    return {tick,contact,cleanBody,body,field:f,get resistance(){return push}};
+    return {tick,contact,cleanBody,body,field:f,service,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.
