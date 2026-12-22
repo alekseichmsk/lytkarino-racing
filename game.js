@@ -1149,7 +1149,7 @@ PT("pre-landmarks");{const LMs=window.LM||[];const white=new THREE.MeshLambertMa
 // ---------- credits screen ----------
 {const d=document.createElement('div');d.id='credits';d.style.cssText='display:none;position:fixed;inset:6% 8%;background:rgba(10,14,20,.88);color:#dde;font:13px/1.45 Arial,sans-serif;padding:14px 18px;border-radius:10px;overflow:auto;z-index:50;backdrop-filter:blur(4px)';
  d.innerHTML='<b style="font-size:16px">Лыткарино Racing — источники и авторы</b> <span id="crx" style="float:right;cursor:pointer;font-size:18px">✕</span><ul style="padding-left:18px">'+
- '<li><b>Городской транспорт</b> — Quaternius (LowPoly Cars и Public Transport), Kenney (Car Kit), CC0. <a href="models/fleet.txt" target="_blank" rel="noopener">Источники</a></li>'+
+ '<li><b>Городской транспорт</b> — Kenney (Car Kit 2.0), Quaternius (Public Transport), CC0. <a href="models/fleet.txt" target="_blank" rel="noopener">Источники</a></li>'+
  '<li><b>«Жигули» в потоке и на парковках</b>: модель «Zhiguli Soviet Cars» © spacelynxcanfly (sketchfab.com/3d-models/zhiguli-soviet-cars-7c3f4bee5d37401d853d2206dc7859fc), лицензия CC BY 4.0 (creativecommons.org/licenses/by/4.0); оптимизирована (сжатие геометрии, текстуры 1024 px WebP).</li>'+
  '<li><b>Деревья и кусты</b>: сгенерированы библиотекой ez-tree © 2024 Daniel Greenheck, лицензия MIT (github.com/dgreenheck/ez-tree), включая текстуры коры и листьев из пакета; трава — собственный шейдер.</li>'+
  '<li><b>Карта, здания, дороги, вода, магазины, достопримечательности</b>: © участники OpenStreetMap, лицензия ODbL (openstreetmap.org/copyright).</li>'+
@@ -1224,7 +1224,7 @@ lineMesh(barriers.wl,new THREE.MeshLambertMaterial({map:wallT}),2.1,.22,4);
 if(THREE.GLTFLoader){
  const ld=new THREE.GLTFLoader();
  if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);
- const extra=ld.loadAsync('models/fleet.glb').then(gl=>CityFleet.unpack(THREE,gl.scene))
+ const extra=ld.loadAsync('models/fleet.glb?v=20261222k1').then(gl=>CityFleet.unpack(THREE,gl.scene))
   .catch(error=>{console.warn('Fleet unavailable',error);return null});
  ld.load('models/zhiguli.glb',async gl=>{const V=[];gl.scene.updateMatrixWorld(true);gl.scene.traverse(o=>{if(o.isMesh){const g=new THREE.BufferGeometry();Object.entries(o.geometry.attributes).forEach(([n,at])=>{const k=at.itemSize,f=new Float32Array(at.count*k),G=['getX','getY','getZ','getW'];for(let i=0;i<at.count;i++)for(let c=0;c<k;c++)f[i*k+c]=at[G[c]](i);g.setAttribute(n,new THREE.BufferAttribute(f,k));});g.setIndex(o.geometry.index);g.applyMatrix4(o.matrixWorld);g.computeBoundingBox();const bb=g.boundingBox,c=bb.getCenter(new THREE.Vector3());g.translate(-c.x,-bb.min.y,-c.z);g.computeBoundingBox();
   const sz=bb.getSize(new THREE.Vector3());if(sz.x>sz.z)g.rotateY(Math.PI/2);const m=o.material;if(mobile||GSET.preset=='low'){m.normalMap=null;}m.envMapIntensity=.6;V.push([o.name,g,m]);}});
@@ -1496,7 +1496,7 @@ const body=new THREE.Group();car.add(body);window.__carBody=body;body.visible=fa
  // car frame: +z forward, front bumper z=+2.461, front axle z=+1.587, rear axle z=-1.388, rear bumper z=-2.461
  B(rbox(2.0,.24,4.9,.08,blk),0,.34,-.0);// black cladding / sills (bottom at ~.21)
  B(rbox(2.0,.62,4.86,.18,paint),0,.73,0);// main body, beltline ~1.02
- B(rbox(1.92,.1,1.36,.05,paint),0,1.01,1.79,.06);// hood (bumper top -> windshield base z 1.14)
+ B(rbox(1.92,.1,1.36,.05,paint),0,1.01,1.79,.06).name='BackupHood';// hood (bumper top -> windshield base z 1.14)
  B(rbox(1.94,.36,.3,.12,paint),0,.83,2.33);// front fascia
  B(rbox(1.72,.62,2.5,.14,glass),0,1.38,-.95);// greenhouse side glass (spec: roof 2100, windshield 29deg)
  [-1,1].forEach(sx=>{B(rbox(.06,.62,.08,.02,blk),sx*.87,1.37,-.55);B(rbox(.06,.6,.08,.02,blk),sx*.87,1.36,-1.55);});// B/C pillars
@@ -1790,7 +1790,9 @@ const SURF=[[1,.75,0,0,0],[.9,.65,.08,.1,.012],[.7,.6,.45,.35,.03],[.65,.4,.7,.6
 function segD(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz||1;let t=((x-a[0])*dx+(z-a[1])*dz)/L;t=Math.max(0,Math.min(1,t));const px=a[0]+dx*t,pz=a[1]+dz*t;return[Math.hypot(x-px,z-pz),px,pz];}
 function onRoad(x,z){return roads.covers(x,z,.8);}
 const parkedShapes=new WeakMap(PCAR.L.map(car=>[car[4],car]));
+const care=CarCare.create(street.U.soiling.value);
 const fluids=VehicleFluids.create(st);
+const engineService=EngineService.create(st,care,fluids);
 const fluidStains=VehicleFluids.stains(THREE,S,mobile,onRoad);
 
 const leaveFluidMark=(r,amount)=>fluidStains.drop(r,amount,st);
@@ -1801,9 +1803,10 @@ const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,()=>{
 });
 function reportImpact(e){
  const damage={...e,speed:e.damageSpeed??e.speed,closingSpeed:e.speed};
+ if(damage.speed>3.5)window.__bay?.finish();
  if(!driveFx.hit(damage))return;
  st.lastHit={kind:e.kind,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz};
- fluids.hit(damage,st.h);Powertrain.damage(st,damage);
+ fluids.hit(damage,st.h);Powertrain.damage(st,damage);engineService.hit(damage);
  window.__tour?.impact(damage);patrol.crash(e);
  const k=Math.min(1,.17+damage.speed/23);
  COLX.shk=Math.max(COLX.shk,k);
@@ -1813,6 +1816,7 @@ function reportImpact(e){
  COLX.log.push([e.broken?'break':'hit',e.kind,Math.round(e.speed*3.6)]);
 }
 function repairCar(){
+ window.__bay?.finish();engineService.repair();
  window.__tour?.repair();Powertrain.reset(st);driveFx.repair();fluids.reset(true);care.repaired();WX.linkDamage=WX.bladeWear=WX.motorHeat=0;WX.blocked=WX.cutout=false;Handling.resetBrakes(st);st.lastHit=null;st.scrape=0;COLX.shk=0;
 }
 // ---------- COL: full collisions (trees, posts, fences/walls/guardrails, bus shelters) on top of building/parked-car polygons ----------
@@ -2103,6 +2107,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   if(Math.abs(pad.steer)>Math.abs(stIn))stIn=pad.steer;
   thrIn=Math.max(thrIn,pad.gas);brkIn=Math.max(brkIn,pad.brake);if(pad.hand)hb=1;
  }
+ if(window.__bay?.active){thrIn=stIn=brkIn=0;hb=1;st.epb=true;}// no extra pedal stroke while servicing
  if(window.__PLY&&__PLY.foot){thrIn=0;brkIn=0;stIn=0;hb=1;}// on foot: car parked (player.js)
  if(TST){const r=tstScript(dt);thrIn=r.thr;brkIn=r.br;stIn=r.steer;hb=0;}else if(HBT){dT+=dt;const t=dT;hb=t<1.5?1:0;thrIn=(t>.5&&t<1.5)||(t>3.5&&t<4.5)||t>6.5?1:0;brkIn=(t>4.5&&t<5.5)?1:0;if(t>2&&t<2.05)st.epb=true;if(t>5.6&&t<5.65)st.autohold=true;if(t>5.8&&t<5.85){st.epb=true;}if(t>6.2&&t<6.25)st.epb=false;}else if(DRIFT){const d=driftScript(dt);thrIn=d.thr;brkIn=d.br;stIn=d.steer;hb=d.hb;if(st.mode!=2)setMode(2);}else if(demo){thrIn=Q.includes('full')?1:Q.includes('cruise')?(st.v<36?.5:.3):(st.v<16?1:.35);brkIn=0;stIn=0;hb=0;}
  const s=Math.sin(st.h),c=Math.cos(st.h);let vf=st.vx*s+st.vz*c,vl=st.vx*c-st.vz*s;
@@ -2154,6 +2159,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(!DYNO&&!trial.active)fluidStains.contact(st,s,c);
  const depth=!st.road&&!DYNO&&!trial.active&&window.__fordDepth?window.__fordDepth(st.x+1.9*s,st.z+1.9*c):0;
  Powertrain.intake(st,depth,dt);
+ window.__bay?.service.tick(dt);
  fluids.update(dt,DYNO?null:leaveFluidMark);
  care.engine(st,WX.w,dt,trial.active);
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
@@ -2315,7 +2321,10 @@ function frame(t){
  street.tick(st.x,st.z,tour.outage?0:phase,WX.w,COLX.brkN,GSTR.revision);
  lanterns.visible=sunlight>0&&!tour.outage;
  if(lanterns.visible)lanterns.material.uniforms.viewportHeight.value=R.domElement.height;
- if(SKY.tick)SKY.tick(Math.min(dt,.05));if(skySample)blendSky();EXH.tick(Math.min(dt,.05));SGN.tick(Math.min(dt,.05));COLX.tick(Math.min(dt,.05));fluidStains.render(dt,WX.w);WPT.tick(Math.min(dt,.05));window.__CURB&&__CURB.tick(dt);featTick(dt);weatherTick(dt);postTick(dt);audioUpd(dt);uiTick();bodyTick(dt);tour.tick(dt);fxTick(dt);if(R.shadowMap.enabled&&(shF++%((PCMAX?1:GSET.shadow>=3?2:3)+DRS.level)==0))R.shadowMap.needsUpdate=true;PF.m(7);if(window.__PLY&&__PLY.tick)__PLY.tick(dt);if(!/nofrz/.test(Q))frzTick();ibsTick();PF.m(8);if(window.__PLY&&__PLY.cam)RENDER(__PLY.cam);else if(chase)RENDER(chaseCam);else{const cb=window.__carBody;const nu=R.shadowMap.needsUpdate;R.shadowMap.needsUpdate=false;renderMirrors();PF.m(9);renderRearCam();PF.m(10);R.shadowMap.needsUpdate=nu;if(cb)cb.visible=false;RENDER(cam);if(cb)cb.visible=true;}PF.m(11);PF.e();if(/pf/.test(Q)){window.__pfc=R.info.render.calls;window.__pft=R.info.render.triangles;}}
+ if(SKY.tick)SKY.tick(Math.min(dt,.05));if(skySample)blendSky();EXH.tick(Math.min(dt,.05));SGN.tick(Math.min(dt,.05));COLX.tick(Math.min(dt,.05));fluidStains.render(dt,WX.w);WPT.tick(Math.min(dt,.05));window.__CURB&&__CURB.tick(dt);featTick(dt);weatherTick(dt);postTick(dt);audioUpd(dt);uiTick();bodyTick(dt);tour.tick(dt);fxTick(dt);if(R.shadowMap.enabled&&(shF++%((PCMAX?1:GSET.shadow>=3?2:3)+DRS.level)==0))R.shadowMap.needsUpdate=true;PF.m(7);if(window.__PLY&&__PLY.tick)__PLY.tick(dt);if(!/nofrz/.test(Q))frzTick();ibsTick();PF.m(8);
+ const serviceCamera=window.__bay?.frame(Math.min(.24,elapsed*.001));
+ if(serviceCamera)RENDER(serviceCamera);
+ else if(window.__PLY&&__PLY.cam)RENDER(__PLY.cam);else if(chase)RENDER(chaseCam);else{const cb=window.__carBody;const nu=R.shadowMap.needsUpdate;R.shadowMap.needsUpdate=false;renderMirrors();PF.m(9);renderRearCam();PF.m(10);R.shadowMap.needsUpdate=nu;if(cb)cb.visible=false;RENDER(cam);if(cb)cb.visible=true;}PF.m(11);PF.e();if(/pf/.test(Q)){window.__pfc=R.info.render.calls;window.__pft=R.info.render.triangles;}}
  if(/prof/.test(Q)&&cullN%30==5){const i=R.info.render;let tri=0,n=0;S.traverse(o=>{if(o.isMesh&&o.visible){n++;}});{const A=[];S.traverseVisible(o=>{if(o.isMesh&&o.geometry){const g=o.geometry;let t=(g.index?g.index.count:g.attributes.position.count)/3;if(o.isInstancedMesh)t*=o.count;A.push([t|0,o.type,(o.material&&o.material.type)||'',o.parent===S?'S':o.parent.type,g.type]);}});A.sort((a,b)=>b[0]-a[0]);console.log('PROF top '+A.slice(0,12).map(a=>a.join(':')).join(' | '));}console.log('PROF pos',st.x.toFixed(0),st.z.toFixed(0),'chunksVis',CHUNKS.filter(m=>m.visible).length,'/',CHUNKS.length,'sat',S.children.filter(o=>o.isMesh&&o.geometry.type=='PlaneGeometry'&&o.material.map&&o.visible).length);{const rc=CHUNKS.filter(m=>m.material===roadM);const near=rc.map(m=>{const c=m.geometry.boundingSphere.center;return [Math.hypot(c.x-st.x,c.z-st.z)|0,m.visible,m.position.y.toFixed(2),m.rotation.x.toFixed(2),c.y.toFixed(1)];}).sort((a,b)=>a[0]-b[0]).slice(0,3);console.log('PROF roads',JSON.stringify(near),'ground',ground.visible,ground.position.y,'chase',chase);}{const cnt=a=>a.filter(o=>o.visible).length;let oth=0;S.traverseVisible(o=>{if(o.isMesh&&!CHUNKS.includes(o)&&!TREECH.includes(o)&&!SMALL.includes(o)&&!FURNCH.includes(o)){oth++;let r=o;while(r.parent&&r.parent!==S)r=r.parent;const k=(r.name||r.type)+(r===o?':'+o.material.type:':'+r.id+':'+(r.userData.ai?'ai':'')+(r===car?'CAR':''));(window.__OC=window.__OC||{})[k]=(window.__OC[k]||0)+1;}});console.log('PROF oth',JSON.stringify(Object.entries(window.__OC).sort((a,b)=>b[1]-a[1]).slice(0,12)));{let d=0,n=0,mm={};car.traverse(o=>{if(!o.isMesh)return;if(o.parent===car)d++;else n++;mm[o.material.uuid]=(mm[o.material.uuid]||0)+1;});const dump=(g,dep)=>g.children.forEach(c=>{let n=0;c.traverse(o=>{if(o.isMesh)n++;});if(n>3)console.log('PROF tree','-'.repeat(dep),c.type,c.name,c.id,'direct',c.children.filter(o=>o.isMesh&&!o.children.length).length,'total',n);if(dep<2)dump(c,dep+1);});dump(car,0);console.log('PROF carmesh direct',d,'nested',n,'mats',Object.keys(mm).length);}console.log('PROF vis chunks',cnt(CHUNKS),'tree',cnt(TREECH),'small',cnt(SMALL),'furn',cnt(FURNCH),'other',oth);}console.log('PROF frame',fr,'calls',i.calls,'tris',i.triangles,'meshes',n,'t',(performance.now()-PT0).toFixed(0));}
  if(!boot.ready)boot.frame(R);
  requestAnimationFrame(frame);}
@@ -2829,7 +2838,7 @@ WX.road0={r:roadM.roughness,c:roadM.color.clone()};
 // The same fractional clock drives the sky, street, wet asphalt and tyres.
 // Reuse colours and uniforms, with no scene traversal or per-frame textures.
 const autoSky=CityWeather.cycle();
-const care=CarCare.create(street.U.soiling.value);
+
 const pack=Snowpack.create(THREE,S,mobile,roads,street.U,snowbanks);
 const palette=hex=>hex.map(v=>new THREE.Color(v));
 const skyTint=palette([0x3d7cc9,0x2b2f5a,0x02040c]),cloudTint=palette([0x7a838c,0x7a838c,0x0a0c10]);
@@ -3157,6 +3166,7 @@ setTimeout(gsetApply,0);
  // button cannot change which setting it displays or which panel it opens.
  const items=[
   ['Поездки',()=>tour.open(),()=>true,()=>'Гараж · Город',true],
+  ['Под капот',()=>window.__bay.open(),()=>true,()=>'BMW X5 · 8',true],
   ['Заезды',()=>trial.open(),()=>trial.active,()=>'На время',true],
   ['ABS',()=>st.absOn=!st.absOn,()=>st.absOn],
   ['EBD',()=>st.ebdOn=!st.ebdOn,()=>st.ebdOn,()=>!st.ebdOn?'Выкл':!st.absOn||st.absFault?'Нужен ABS':'Вкл'],
@@ -3591,7 +3601,7 @@ AMB.tick=dt=>{dt=Math.min(dt,.05)*FAST;tt+=dt;
 fit();
 // shared handles for player.js (on-foot mode, driver IK)
 window.__tourRoll=()=>reportImpact({speed:10,nx:Math.sin(st.h),nz:Math.cos(st.h),cx:0,cz:0,kind:'kerb'});
-const garageSlot=VehicleSave.create({s:st,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
+const garageSlot=VehicleSave.create({s:st,service:EngineService,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
  repair:repairCar,weather:setWeather,storage:()=>localStorage});
 const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
  stream:(x,z)=>{
@@ -3602,6 +3612,8 @@ const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:(
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
 }},care,fluids,clearSnow:()=>{pack.cleanBody();st.roofSlide=st.roofSnow=0;WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
+window.__bay=EngineBay.create(THREE,{s:st,service:engineService,care,fluids,body,XM,damage:driveFx.damage,trial,tour,canvasMode,
+ clearDrivingInput,setChase,chasing:()=>chase,setGear,power:()=>{audioInit();engineToggle();},preview:new URLSearchParams(Q).has('hood')});
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'));
 if(canvasMode)R.bind({C,lights:LIGHTS,traffic,pack,trial,parked:PCAR.L,lamps,st,WX,car,cam,dispC,tour,PED,

@@ -109,7 +109,7 @@ const CarDamage=(()=>{
       hubs[i]={inset,setback,tie,damper,rim,arm:k,dx:-side*inset,dz:(i<2?-1:1)*setback,
         camber:side*k*(.12+inset),toe:side*(.086*tie+.5*setback),sag:.068*k};
     }
-    let bay=null,glass=null;
+    let lifted=null,glass=null;
     const local=new T.Matrix4();
     const inCar=mesh=>local.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
     function dispose(group){
@@ -220,29 +220,28 @@ const CarDamage=(()=>{
       else if(Math.abs(z)>1.8)add(z>0?'nose':'tail',10,18);
       bindings();
     }
-    function refresh(){
-      for(const root of [model.root,model.cab]){
-        if(!root)continue;
-        root.traverse(mesh=>{
-          if(!mesh.isMesh||!mesh.geometry.index)return;
-          const src=shell.original(mesh),count=src.index.count/3;
-          let hidden=null;
-          for(const id of removed){
-            const part=panels[id]?.[mesh.name];
-            if(!part||part[0]!==count)continue;
-            if(!hidden)hidden=new Uint8Array(count);
-            const ranges=part[1];
-            for(let k=0;k<ranges.length;k+=2)hidden.fill(1,ranges[k],ranges[k+1]);
-          }
-          if(!hidden)return;
-          const geo=shell.privateGeometry(mesh),index=geo.index;
-          let j=0;
-          for(let i=0;i<count;i++)if(!hidden[i]){
-            for(let k=0;k<3;k++)index.array[j++]=src.index.array[i*3+k];
-          }
-          index.array.fill(0,j);geo.setDrawRange(0,j);index.needsUpdate=true;
-        });
+    function mask(geo,src,name,ids){
+      const count=src.index.count/3,hidden=new Uint8Array(count),index=geo.index;
+      for(const id of ids){
+        const part=panels[id]?.[name];
+        if(!part||part[0]!==count)continue;
+        const ranges=part[1];
+        for(let k=0;k<ranges.length;k+=2)hidden.fill(1,ranges[k],ranges[k+1]);
       }
+      let j=0;
+      for(let i=0;i<count;i++)if(!hidden[i]){
+        for(let k=0;k<3;k++)index.array[j++]=src.index.array[i*3+k];
+      }
+      index.array.fill(0,j);geo.setDrawRange(0,j);index.needsUpdate=true;
+    }
+    function refresh(){
+      for(const root of [model.root,model.cab])root?.traverse(mesh=>{
+        if(!mesh.isMesh||!mesh.geometry.index)return;
+        const src=shell.original(mesh);
+        for(const id of removed)if(panels[id]?.[mesh.name]?.[0]===src.index.count/3){
+          mask(shell.privateGeometry(mesh),src,mesh.name,removed);break;
+        }
+      });
     }
     // Compact only the contacted part. Detached pieces never share
     // mutable buffers or materials with the vehicle or the cockpit copy.
@@ -275,26 +274,31 @@ const CarDamage=(()=>{
       }
       return group;
     }
-    function engineBay(){
-      const block=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.56,metalness:.32}),36);
-      const box=new T.Object3D();let n=0;
-      function add(x,y,z,w,h,d,color,turn=0){
-        box.position.set(x,y,z);box.scale.set(w,h,d);box.rotation.y=turn;box.updateMatrix();
-        block.setMatrixAt(n,box.matrix);block.setColorAt(n++,new T.Color(color));
+    // Open the actual painted panel and emblem. Temporary geometries
+    // never enter the dent, detached-part or replay histories. Keep other
+    // missing triangles hidden and restore the exact pre-inspection meshes.
+    function liftHood(){
+      if(lifted||removed.has('hood')||!model.root)return null;
+      restPanels();body.updateWorldMatrix(true,true);
+      const panel=extract('hood'),copies=[];
+      if(!panel.children.length){bindings();return null;}
+      panel.name='HoodPanel';
+      for(const name of Object.keys(panels.hood)){
+        const m=model.root.getObjectByName(name);
+        if(!m)continue;
+        const src=shell.original(m),previous=m.geometry;
+        if(src.index?.count!==3*panels.hood[name][0])continue;
+        const copy=previous.clone();
+        mask(copy,src,name,[...removed,'hood']);
+        copies.push({m,src,previous,copy});m.geometry=copy;
       }
-      add(0,.745,1.52,1.29,.26,.86,0x10171b);
-      add(0,.745,1.983,.96,.27,.048,0x20232a);
-      for(let i=0;i<6;i++)add(0,.662+i*.036,2.01,.92,.012,.032,0x575961);
-      add(0,.923,1.577,.72,.14,.695,0x22272f);
-      for(const side of [-1,1]){
-        add(side*.53,.91,1.61,.25,.12,.6,0x34383c);
-        add(side*.36,1.016,1.56,.042,.034,.83,0xaaaaaf,-side*.62);
-        for(let i=0;i<7;i++)add(side*.22,1.001,1.43+i*.071,.15,.019,.03,0x545966);
-        add(side*.11,1.004,1.65,.014,.015,.57,0xbfc4cb);
-        add(side*.52,.98,1.7,.084,.025,.092,side===1?0x18629a:0xe1ab31);
-      }
-      add(0,.90,1.942,1.05,.05,.082,0x343a41);
-      block.count=n;block.name='EngineBay';car.add(block);return block;
+      lifted={panel,copies};
+      return panel;
+    }
+    function lowerHood(){
+      if(!lifted)return;
+      for(const {m,previous,copy} of lifted.copies){m.geometry=previous;copy.dispose();}
+      dispose(lifted.panel);lifted=null;bindings();
     }
     function detach(id,e){
       if(removed.has(id))return;
@@ -315,8 +319,7 @@ const CarDamage=(()=>{
           -e.nx*tangent*.64-sideways*s+(hatch?-3.8*c:e.nz*2.1)),
         axis:new T.Vector3(hood?-1:1,side*.6,hood?.29:side||.4).normalize(),omega:hood?5.3:hatch?6.6:12});
       removed.add(id);
-      if(hood)bay=engineBay();
-      else if(side){
+      if(side){
         const mirror=mirrors()[side>0?1:2];
         if(mirror)mirror.mesh.visible=false;
       }
@@ -433,6 +436,7 @@ const CarDamage=(()=>{
       refresh();bindings();
     }
     function hit(e,x,z,nx,nz){
+      lowerHood();
       if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
       body.updateWorldMatrix(true,true);
       const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed);
@@ -499,7 +503,7 @@ const CarDamage=(()=>{
       }
     }
     function repair(){
-      restPanels();
+      lowerHood();restPanels();
       for(const id in mounts)mounts[id]=0;
       st.brokenWindow=st.looseness=st.mountTravel=st.rattle=st.wheelVibration=st.archRub=0;
       pending.length=0;
@@ -507,14 +511,14 @@ const CarDamage=(()=>{
       for(const w of model.wheels||[])w.sp.visible=true;
       st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=0;hubs.fill(null);st.dark=false;
       for(const {group} of cracked.values())dispose(group);
-      if(glass)dispose(glass);if(bay)dispose(bay);
-      glass=bay=null;cracked.clear();flying.length=0;
+      if(glass)dispose(glass);
+      glass=null;cracked.clear();flying.length=0;
       for(const [id,k] of [['left',1],['right',2]])if(removed.has(id)){
         const o=mirrors()[k];if(o)o.mesh.visible=true;
       }
       removed.clear();bends.fill(0);st.pull=st.bendDrag=0;
     }
-    return {hit,roof,tick,repair,restPanels,bends,removed,cracked,flying,original:shell.original};
+    return {hit,roof,tick,repair,liftHood,lowerHood,restPanels,bends,removed,cracked,flying,original:m=>lifted?.copies.find(c=>c.m===m)?.src||shell.original(m)};
   }
   return {create,pieces,outcome};
 })();

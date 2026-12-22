@@ -339,3 +339,23 @@ test('garage restores each snow zone and migrates older single-layer coats befor
  delete data.snowPanels;slot=JSON.stringify(data);
  assert.ok(save.load());assert.ok(pack.panels.every(p=>p.loose===.51&&p.ice===.14));
 });
+test('underhood upgrades and selective wear round-trip, invalid saves cannot repair the car',()=>{
+ const engine=vm.runInNewContext(read('engine-service')+'\nEngineService');
+ const r=rig(),{s,care,fluids}=r;r.tick(1);r.step();P.reset(s);
+ const b=engine.create(s,care,fluids);
+ let slot,repairs=0;
+ const store=A.create({...r,service:engine,powertrain:P,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  weather(){},repair(){repairs++;P.reset(s);b.repair()},storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v})});
+ s.modules.intake.plus=true;s.modules.belt.wear=.94;fluids.reservoirs.coolant.level=4;
+ assert.ok(store.save());s.modules.intake.plus=false;b.repair();
+ assert.ok(store.load());b.tick(0);
+ assert.equal(s.motorFactor,1.02);assert.ok(s.beltDrive<.3);
+ assert.equal(fluids.ratio('coolant'),.4);
+ const data=JSON.parse(slot);
+ for(const v of [null,{wear:-1,plus:true},{wear:2,plus:false},{wear:0,plus:1},{plus:true}]){
+  data.modules.intake=v;slot=JSON.stringify(data);assert.equal(store.load(),false);
+ }
+ assert.equal(repairs,1);assert.equal(s.modules.belt.wear,.94);
+ delete data.modules;slot=JSON.stringify(data);assert.ok(store.load());b.tick(0);
+ assert.equal(s.motorFactor,1);assert.equal(s.beltDrive,1);
+});

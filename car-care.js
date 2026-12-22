@@ -113,9 +113,9 @@ const CarCare=(()=>{
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
   function start(s,w){
    const cold=clamp(-(c.temperature??outside[w])/22);
-   if(c.battery<.08+.14*cold)return false;
+   if(c.battery*(s.startPower??1)<.08+.14*cold)return false;
    c.battery=clamp(c.battery-.007-.011*cold);
-   s.crank=s.startDuration=.9+.55*cold+.24*(1-c.battery);
+   s.crank=s.startDuration=(.9+.55*cold+.24*(1-c.battery))*(s.startTime??1);
    return true;
   }
   function engine(s,w,dt,trial=false){
@@ -129,14 +129,14 @@ const CarCare=(()=>{
    s.cabinHumidity=c.humidity??.5;
    accessories(c,s,w,dt);
    const load=(s.on&&c.equipment.comfort?1.2:0)+(s.rearSweep>.01?.23:0)+(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
-   c.battery=clamp(c.battery+dt*(s.on?.00084:-.000016)-dt*load*.00014);
+   c.battery=clamp(c.battery+dt*(s.on?.0011*(s.chargeRate??1)-.00026:-.000016)-dt*load*.00014);
    c.oilTemp=approach(c.oilTemp??ambient,s.on?c.temperature+10+17*s.thr:ambient,dt,s.on?49:260);
    c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr+(trial?0:s.gearHeat||0):ambient,dt,s.on?(s.gearHeat>55?48:110):290);
    s.oilC=c.oilTemp;s.gearC=c.gearTemp;
    s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
-   const loss=1-clamp(s.fluidCoolant??1);
+   const loss=1-clamp(s.fluidCoolant??1)*clamp(s.heatTransfer??1);
    const warmup=86/(1+1.45*s.thr);
-   const target=s.on?91+loss*(67+25*s.thr):ambient;
+   const target=s.on?91+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
    c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
    s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
    s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);

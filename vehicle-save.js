@@ -8,7 +8,7 @@ const VehicleSave=(()=>{
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
  const spills='level hole x z';
- function create({s,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+ function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
   const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
     lensIce:0,mirrorIce:0,salt:0,insideWater:0});
   const snowRow=z=>[z?.loose??0,z?.packed??0,z?.ice??0];
@@ -16,7 +16,7 @@ const VehicleSave=(()=>{
    const c=care.c;
    const kit=equipment();
    for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
-   return {version:2,kit,service:[],...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+   return {version:2,kit,service:[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     environment:{slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
@@ -43,6 +43,7 @@ const VehicleSave=(()=>{
      (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
       h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
    if(!Array.isArray(v.service)||v.service.length&&(!pack.service||!WinterService.valid(v.service)))return false;
+   if(service&&!service.valid(v.modules))return false;
    const baseline=capture();
    if(!matches({...v,hits:[],service:[]},{...baseline,hits:[]}))return false;
    if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
@@ -78,6 +79,7 @@ const VehicleSave=(()=>{
     data.booster=1;
     data.care={...data.care,wetClothes:0};
    }
+   if(service&&data?.version===2&&!Object.hasOwn(data,'modules'))data.modules=service.fresh();
    if(powertrain&&data?.version===2&&!Object.hasOwn(data,'mechanics'))data.mechanics=powertrain.fresh();
    if(data?.version===2&&Array.isArray(data.tyres)){
     for(const tyre of data.tyres)if(tyre&&typeof tyre==='object'&&!Object.hasOwn(tyre,'sidewall'))tyre.sidewall=0;
@@ -104,6 +106,7 @@ const VehicleSave=(()=>{
    Object.assign(s,data.environment,{lastWeather:data.weather});
    wx.windowGap=s.windowGap;
    if(powertrain)s.mechanics=data.mechanics;
+   if(service)s.modules=data.modules;
    s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
    weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
    if(pits)pits.fill.set(data.roadWater,0,data.roadIce);

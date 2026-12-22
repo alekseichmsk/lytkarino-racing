@@ -105,6 +105,13 @@ const Powertrain=(()=>{
     if(d.axles.some(x=>x>=1))return 'Обрыв полуоси';
     if(d.wear>=.95)return 'Износ коробки';
     if(d.clutchWear>=.9)return 'Пробуксовка сцепления';
+    if(st.spark<.01)return 'Отказ зажигания';
+    if(!st.on&&st.starterDrive<.08)return 'Проверьте стартер';
+    if(st.boosterCapacity<.45)return 'Ослаблено усиление тормозов';
+    if(st.motorFailed)return 'Неисправен двигатель';
+    if(st.beltDrive<.2)return 'Обрыв приводного ремня';
+    if(st.chargeRate<.2)return 'Нет зарядки АКБ';
+    if(st.heatTransfer<.5)return 'Проверьте охлаждение';
     if(d.intercooler>.35)return 'Потеря наддува';
     return '';
   }
@@ -207,13 +214,13 @@ const Powertrain=(()=>{
     // take more time to spool and add torque only under load.
     st.turbo=turbo===1||turbo===2?turbo:0;
     const coupledDrive=(reverse||st.sel==='D')&&!st.free&&!st.impactCut;
-    const load=st.on?st.thr*clip((st.rpm-760)/1340)*(coupledDrive?1:.18)*(1-.88*d.intercooler):0;
-    const response=load>(st.boost||0)?5.6+st.mode-st.turbo*1.35:8.2;
+    const load=st.on?st.thr*clip((st.rpm-760)/1340)*(coupledDrive?1:.18)*(1-(st.coolerLoss??.88)*d.intercooler)*(st.boostFlow??1):0;
+    const response=load>(st.boost||0)?(5.6+st.mode-st.turbo*1.35)*(st.spoolRate??1):8.2;
     st.boost=approach(st.boost||0,load,dt,response);
     const target=coupledDrive?st.turbo*st.boost*clip((st.rpm-1500)/1700):0;
     st.extraBoost=Math.min(st.turbo,approach(st.extraBoost||0,target,dt,target>(st.extraBoost||0)?5:12));
     st.converterGain=manual||!engaged?1:1+.19*clip((st.rpm-inputRpm)/2100)*(1-st.converterLock);
-    st.engineNm=st.on?torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*st.thr:0;
+    st.engineNm=st.on?torque(st.rpm,st.boost)*(1+.09*st.extraBoost)*(st.motorFactor??1)*st.thr:0;
     st.driveRatio=connected;
     if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
     const force=st.engineNm*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.converterGain*st.clutch;

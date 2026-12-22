@@ -80,10 +80,10 @@ const VehicleFluids=(()=>{
       }
       if(st.on)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
       st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
-      st.acCharge=ratio('ac');st.acLeak=reservoirs.ac.rate;
+      st.acCharge=clip(ratio('ac')*(st.acFlow??1));st.acLeak=reservoirs.ac.rate;
       st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;
       const oil=ratio('oil'),atf=ratio('atf');st.gearOil=atf;
-      st.fluidOilPressure=st.on?clip((oil-.07)/.55):0;
+      st.fluidOilPressure=st.on?clip((oil-.07)/.55)*(st.oilFlow??1):0;
       if(st.on&&oil<.37)wear=clip(wear+dt*(.37-oil)*.15*(1+(st.thr||0)));
       st.diffTemp=(st.diffTemp??(st.brakeAmbient??19));
       const lube=ratio('differential');
@@ -97,10 +97,23 @@ const VehicleFluids=(()=>{
       const r=reservoirs[id];
       return clip(ratio(id)/.75)*(1-.76*r.hole);
     }
-    function canStart(){return reservoirs.fuel.level>.001&&wear<.995&&!st.fluidOverheat;}
+    function canStart(){return !st.motorFailed&&(st.spark??1)>=.01&&reservoirs.fuel.level>.001&&wear<.995&&!st.fluidOverheat;}
     function refuel(){reservoirs.fuel.level=reservoirs.fuel.cap;}
     function wash(){return reservoirs.washer.level>=.015;}
-    function washerDose(){reservoirs.washer.level=Math.max(0,reservoirs.washer.level-.060);}
+    function washerDose(){reservoirs.washer.level=Math.max(0,reservoirs.washer.level-(st.washDose??.060));}
+    // Fitting a part seals only its own circuit. Filling is a separate action.
+    function service(id){
+      if(id==='motor')wear=0;
+      else if(['oil','coolant','washer','ac'].includes(id)){
+        const r=reservoirs[id];
+        r.hole=r.rate=r.trace=0;damaged=parts.some(p=>reservoirs[p.id].hole>0);
+      }else return false;
+      update(0);return true;
+    }
+    function fill(id){
+      if(!['oil','coolant','washer','ac'].includes(id)||reservoirs[id].hole)return false;
+      reservoirs[id].level=reservoirs[id].cap;update(0);return true;
+    }
     function reset(keepFuel=false){
       const fuel=reservoirs.fuel.level;
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
@@ -130,7 +143,7 @@ const VehicleFluids=(()=>{
       update(0);
     }
     reset();
-    return {restore,get wear(){return wear;},reservoirs,ratio,hit,update,reset,refuel,canStart,wash,washerDose,warning,get damaged(){return damaged;}};
+    return {restore,service,fill,get wear(){return wear;},reservoirs,ratio,hit,update,reset,refuel,canStart,wash,washerDose,warning,get damaged(){return damaged;}};
   }
 
   // Bounded, one draw call for all spilled fluid on the road. These are

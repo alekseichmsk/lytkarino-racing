@@ -630,6 +630,7 @@ const Touring=(()=>{
   const readout=el('p','tourData',tabs[1]);
   button(tabs[1],'К мойке',()=>{start(7);panel.close()});
   const fanButton=button(tabs[1],'Обдув стёкол',()=>{care.c.fan=!care.c.fan;fanButton.classList.toggle('selected',care.c.fan)});
+  button(tabs[1],'Под капот',()=>{panel.close();window.__bay.open();});
   button(tabs[1],'Телеметрия',()=>{window.__vehicleLog.toggle();panel.close()});
   const exportLog=button(tabs[1],'Скачать заезд',()=>window.__vehicleLog.download());
   if(garageSlot){
@@ -638,7 +639,7 @@ const Touring=(()=>{
    const info=el('p','slotInfo',tabs[1]);
    info.textContent='Один слот на этом устройстве. Сохраняются машина, погода и следы уборки рядом. Место остаётся прежним.';
    function slot(saving){
-    if(!XM.ready||!XM.cabOk||!s.brakes||care.c.zones[0].temp==null){
+    if(!XM.ready||!s.brakes||care.c.zones[0].temp==null){
      info.textContent='Дождитесь загрузки автомобиля.';return;
     }
     if(s.free||Math.hypot(s.v,s.vl)>.1||trial.active||mode!==0){
@@ -758,10 +759,10 @@ const Touring=(()=>{
    const temperatures=(s.brakes||[]).map(b=>Math.round(b.temperature)+'°').join(' / ');
    const c=care.c;
    readout.textContent+=' · Тормоза '+temperatures+' · Салон '+Math.round(c.cabin||0)+' °C · Стекло '+Math.round(c.zones[0].temp)+' °C · АКБ '+Math.round(c.battery*100)+'%';
-   const labels={coolant:'Антифриз',oil:'Масло',atf:'Масло КПП',brakeA:'Контур A',brakeB:'Контур B',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
+   const labels={coolant:'Антифриз',oil:'Масло',atf:'Масло КПП',brakeA:'Контур A',brakeB:'Контур B',ac:'Хладагент',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
    for(const r of Object.values(fluids.reservoirs)){
     if(r.id==='fuel'&&!r.hole)continue;
-    readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+' л'+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
+    readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+(r.id==='ac'?' кг':' л')+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
    }
    if(s.absFault)readout.textContent+=' · Неисправность ABS';
    readout.textContent+=' · Износ щёток '+Math.round((WX.bladeWear||0)*100)+'%';

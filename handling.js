@@ -75,7 +75,9 @@ const Handling=(()=>{
     // is stopped. Keeping the pedal down does not repeatedly drain it.
     const rise=Math.max(0,st.brk-(st.lastPedal||0));
     st.lastPedal=st.brk;
-    st.booster=st.on===false?clamp(st.booster-.31*rise,0,1):blend(st.booster,1,1-Math.exp(-dt*1.25));
+    const capacity=st.boosterCapacity??1;
+    st.booster=st.on===false?clamp(st.booster-.31*rise,0,capacity):
+      blend(Math.min(capacity,st.booster),capacity,1-Math.exp(-dt*(st.vacuumRate??1.25)));
     if(st.basOn===false||!st.on||!st.absOn||st.brakes.some(b=>!b.sensor))st.basTime=0;
     else if(st.brk>.42&&rise>dt*4.8&&speed>7)st.basTime=.34;
     else st.basTime=st.brk<.35?0:Math.max(0,st.basTime-dt);

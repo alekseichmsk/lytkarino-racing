@@ -79,3 +79,17 @@ test('a dent stays with its car when replay or culling reuses a draw slot',async
  fleet.draw(0,2,m,0,0,0,0);
  assert.deepEqual([...crush.array.slice(0,4)],[0,0,0,0]);
 });
+test('the eight replacement models have Kenney sources, dynamic paint, working lights, plates, rims and a two-colour light bar',async()=>{
+ const file=read('models/fleet.glb');
+ const doc=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
+ assert.deepEqual(doc.nodes.slice(0,8).map(n=>n.extras.sourceModel),
+  ['sedan','hatchback-sports','suv','sedan-sports','suv-luxury','taxi','police','delivery']);
+ const shapes=await models();
+ for(let j=0;j<8;j++){
+  const a=shapes[j].attributes.fleetPart,roles=new Set();
+  for(let i=0;i<a.count;i++)roles.add(a.getX(i));
+  for(const id of [0,1,2,3,4,5,6,11])assert.ok(roles.has(id),F.types[j]+' role '+id);
+  if(j===6)assert.ok(roles.has(9)&&roles.has(10));
+ }
+ assert.ok(file.length<200*1024);
+});
