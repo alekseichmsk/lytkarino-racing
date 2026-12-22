@@ -139,6 +139,7 @@ const BMW = (() => {
   }
 
   function rimFinish(m,wood,axis) {
+    m.extensions={...m.extensions,derivatives:true};
     RacingGraphics.patch(m,'wheel-inlay',sh=>{
       sh.uniforms.rimAxis={value:axis};
       sh.uniforms.wood={value:wood};
@@ -258,6 +259,7 @@ const BMW = (() => {
   function lampMaterial(o,m,L,U) {
     const lens=m.name==='GLASS_LIGHT', top=m.name==='Red_Glass';
     if(lens){
+      m.extensions={...m.extensions,derivatives:true};
       m.color.setHex(0x293845);m.roughness=.24;
       m.opacity=.24;m.side=THREE.FrontSide;m.depthWrite=false;
       RacingGraphics.grade(m,'lens',U);

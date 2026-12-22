@@ -84,6 +84,7 @@ const Potholes=(()=>{
     }
     g.setDrawRange(0,0);
     const mat=new T.ShaderMaterial({
+      extensions:{derivatives:true},
       uniforms:{...U,...uniforms,...T.UniformsUtils.clone(T.UniformsLib.fog),gravel:{value:asphalt.map}},
       fog:true,side:T.DoubleSide,
       vertexShader:`
@@ -95,10 +96,10 @@ const Potholes=(()=>{
         void main(){
           float water=max(0.,basin.y-basin.z*(1.-pitFill.x-pitFill.z));
           float frozen=max(0.,basin.y-basin.z*(1.-pitFill.z));
-          float packed=min(basin.y,pitFill.y);
+          float snowHeight=min(basin.y,pitFill.y);
           world=position;
-          world.y+=max(water,packed);
-          info=vec3(basin.x,water-frozen,packed);
+          world.y+=max(water,snowHeight);
+          info=vec3(basin.x,water-frozen,snowHeight);
           glaze=frozen;
           vec4 mvPosition=viewMatrix*vec4(world,1.);
           gl_Position=projectionMatrix*mvPosition;

@@ -142,6 +142,7 @@ const Snowpack=(()=>{
     const g=new T.PlaneGeometry(span-unit,span-unit,n-1,n-1);
     g.rotateX(-Math.PI/2);
     const mat=new T.ShaderMaterial({
+      extensions:{derivatives:true},
       uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...U},fog:true,transparent:true,
       vertexShader:`
         uniform sampler2D powderMap;
