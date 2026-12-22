@@ -64,3 +64,17 @@ test('holding the pedal at rest creates no heat and vehicle repair restores ambi
   assert.equal(st.brakeFadeF,1);
   assert.equal(st.brakeFadeR,1);
 });
+test('touch brake has a light bottom edge, a progressive middle and a full-stop target',()=>{
+ const b=handling.touchBrake;
+ assert.equal(b(-.2),0);assert.ok(b(0)>.05&&b(0)<.15);
+ assert.ok(b(.25)>b(0)&&b(.25)<.5&&b(.5)>.65&&b(.5)<.9);
+ assert.equal(b(.7),1);assert.equal(b(2),1);
+});
+test('electronic brake distribution follows load transfer and falls back on a sensor fault',()=>{
+ const s=vehicle(),road=[1,.75,0,0,0];
+ function tick(){handling.integrate(s,1/60,s.v,s.vl,0,false,road,2420);return s.brakeBias}
+ s.v=24;s.brk=0;const idle=tick();s.brk=.8;
+ for(let i=0;i<10;i++)tick();
+ assert.ok(s.brakeBias>idle+.09&&s.brakeBias<.75);
+ s.brakes[0].sensor=false;assert.equal(tick(),.62);
+});

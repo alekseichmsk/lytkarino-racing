@@ -2,43 +2,65 @@
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
  const wheelNames=['переднее левое','переднее правое','заднее левое','заднее правое'];
- const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,inflation:24,rubber:0,drive:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
+ const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,inflation:24,rubber:6,drive:0,transmission:0,diffLock:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   s.contactLoad=[1,1,1,1];s.casings=wheels;
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
-   flight=elapsed=vy=vp=vb=0;ride.y=ride.bank=ride.pitch=0;
+   flight=elapsed=vy=vp=vb=flutter=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    roll=omega=air=dy=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
   const ride={y:0,pitch:0,bank:0};
-  let vy=0,vp=0,vb=0,flight=0,elapsed=0;
+  let vy=0,vp=0,vb=0,flight=0,elapsed=0,flutter=0;
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
+   const damping=[.89,1,1.13][s.mode]??1;
+   const viscous=damping*(1+.23*sat((5-(s.brakeAmbient??19))/25));
    for(let j=0;j<count;j++){
     const free=flight>0||Math.cos(roll)<.86;
     let force=0,torque=0,bank=0;
+    // Measure all four corners before advancing any wheel. The bar
+    // redistributes load within one axle and does no work in heave.
     for(let i=0;i<4;i++){
-     const a=wheels[i],t=tyres[i],hub=s.hubs?.[i];
-     const x=(i%2?-1:1)*.84+(hub?.dx||0),z=(i<2?1.59:-1.38)+(hub?.dz||0);
+     const a=wheels[i],hub=s.hubs?.[i];
+     a.x=(i%2?-1:1)*.84+(hub?.dx||0);a.z=(i<2?1.59:-1.38)+(hub?.dz||0);
+     a.stroke=a.y-(ride.y+ride.bank*a.x-ride.pitch*a.z)-(hub?.sag||0);
+     a.closing=a.v-(vy+vb*a.x-vp*a.z);
+    }
+    for(let i=0;i<4;i+=2){
+     const l=wheels[i],r=wheels[i+1];
+     const link=free||(s.missing&(3<<i))?0:
+       (l.stroke-r.stroke)*(i===0?12100:9700)+(l.closing-r.closing)*510;
+     l.barN=link;r.barN=-link;
+    }
+    for(let i=0;i<4;i++){
+     const a=wheels[i],t=tyres[i],{x,z,stroke,closing}=a;
      const ground=(t.sf>1?.026:t.sf===1?.008:.0015)*sat(speed/5);
      const surface=(t.roadY||0)+ground*(.71*Math.sin((t.x||0)*1.6+(t.z||0)*1.41)+.29*Math.sin((t.z||0)*4.78-(t.x||0)*3.31));
      const bump=a.bump>0?a.height*Math.sin(Math.PI*a.bump):0;
      a.bump=Math.max(0,a.bump-h*a.rate);
-     const stroke=a.y-(ride.y+ride.bank*x-ride.pitch*z)-(hub?.sag||0);
-     const closing=a.v-(vy+vb*x-vp*z);
-     const stop=Math.sign(stroke)*Math.max(0,Math.abs(stroke)-.092)*155000;
-     const viscous=1+.23*sat((5-(s.brakeAmbient??19))/25);
-     const spring=39000*stroke+(closing>0?2950:4100)*closing*viscous+stop;
+     // Progressive bump/rebound buffers, with a digressive damper
+     // above 0.4 m/s so sharp pothole edges do not kick the body rigidly.
+     const excess=Math.max(0,Math.abs(stroke)-(stroke>0?.08:.099));
+     a.stopN=Math.sign(stroke)*excess*(52000+Math.min(.065,excess)*2300000);
+     const hub=s.hubs?.[i];
+     const rate=(closing>0?3070:4380)*viscous*(1-.68*(hub?.damper||0));
+     const damper=rate*closing*(.64+.36/(1+Math.max(0,Math.abs(closing)-.4)*1.4));
+     const spring=39000*(1-.19*(hub?.arm||0))*stroke+damper+a.stopN+a.barN;
      const missing=!!(s.missing&(1<<i));
      // A bare hub supports the car much lower than an inflated tyre.
      const radiusLoss=missing?.183:.093*a.flat;
-     const normal=free?0:Math.max(0,5935+215000*(surface+bump-radiusLoss-a.y)-1700*a.v);
+     const omega=missing||s.jammed&(1<<i)?0:(t.omega??speed/.377);
+     a.angle=(a.angle+omega*h)%(2*Math.PI);
+     a.runout=hub?.rim&&omega?.012*hub.rim*sat(Math.abs(omega)/14)*Math.sin(a.angle):0;
+     const normal=free?0:Math.max(0,5935+215000*(surface+bump+a.runout-radiusLoss-a.y)-1700*a.v);
      a.load=missing?0:normal/5935;
      const acc=(normal-5935-spring)/53;
      a.v+=h*acc;
@@ -48,11 +70,11 @@ const Touring=(()=>{
      force+=spring;torque-=z*spring;bank+=x*spring;
     }
     const az=free?0:(s.along||0),ax=free?0:(s.alat||0);
-    // Anti-roll bars couple the two sides. Brake dive is positive pitch.
+    // Brake dive is positive pitch. Roll stiffness now comes from the links.
     const sprung=(s.mass||2420)-212;
     vy+=h*((force-(sprung-2208)*9.81)/sprung+(free?9.81:0));
     vp+=h*(torque-(s.payloadMoment||0)*9.81-sprung*.55*az-15400*ride.pitch)/4500;
-    vb+=h*(bank+sprung*.56*ax-60000*ride.bank-4900*vb)/1420;
+    vb+=h*(bank+sprung*.56*ax-1800*vb)/1420;
     ride.y=Math.min(.11,Math.max(-.12,ride.y+h*vy));
     ride.pitch=Math.max(-.073,Math.min(.073,ride.pitch+h*vp));
     ride.bank=Math.max(-.104,Math.min(.104,ride.bank+h*vb));
@@ -102,6 +124,7 @@ const Touring=(()=>{
     const i=(z<0?2:0)+(x<0?1:0);
     if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65){
       wheels[i].puncture=true;
+      wheels[i].sidewall=sat(wheels[i].sidewall+(e.speed-11)/17);
       const b=s.brakes?.[i];
       if(b&&e.speed>17){
        b.damage=sat(b.damage+(e.speed-17)/19);
@@ -120,15 +143,22 @@ const Touring=(()=>{
    }
   }
   function step(dt,v,wx,tyres){
-   let drag=0,pull=0;const summer=[1,.95,.93,.65,.57],winter=[.93,.98,.98,1.27,1.15],stud=[.86,.92,.89,1.17,1.52];
+   const rubber=s.rubber=c.rubber===6?(wx===4?2:wx===3?1:0):c.rubber;
+   let drag=0,pull=0;const summer=[1,.99,.97,.78,.7],winter=[.93,.98,.98,1.27,1.15],stud=[.86,.92,.89,1.17,1.52];
    const allSeason=[.97,.98,.94,.88,.78],sport=[1.08,.91,.84,.51,.43],offRoad=[.86,.9,.85,1.11,.86];
-   const base=([summer,winter,stud,allSeason,sport,offRoad][c.rubber]?.[wx]||1)*(1+c.size*(wx===0?.022:-.018));
+   const compoundTable=[summer,winter,stud,allSeason,sport,offRoad][rubber]||summer;
+   const base=compoundTable[wx]*(1+c.size*(wx===0?.022:-.018));
+   const damp=compoundTable[1]*(1-c.size*.018);
    const hits=s.kerbHits;
    for(let i=0;i<4;i++){
     const impact=hits?.[i]||(s.kerb?.i===i?s.kerb.impact:0);
     if(!impact||s.free)continue;
     const a=wheels[i];
     a.bump=1;a.height=Math.min(.112,.044+impact*.004);a.rate=Math.min(16,6+impact*.76);
+    // A sharp kerb can bruise the sidewall without an instant blowout.
+    const pinch=sat((impact-7)/12)*(.22+.56*sat((2.5-a.pressure)/1.4));
+    a.sidewall=sat(a.sidewall+pinch);
+    if(a.sidewall>.9)a.puncture=true;
     if(impact>16&&Math.abs(s.vl)>12&&!s.road&&!flight){
      launch(Math.sign(s.vl)*5.7,2.9);s.rollover=true;
     }
@@ -136,11 +166,23 @@ const Touring=(()=>{
    s.kerb=null;if(hits)hits.fill(0);
    vertical(dt,v,tyres);
    let front=0,rear=0,jamDrag=0,jamYaw=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=0;
    wheels.forEach((w,i)=>{
     const t=tyres[i],side=i%2?-1:1;
     t.missing=!!(s.missing&(1<<i));
     t.jammed=!t.missing&&!!(s.jammed&(1<<i));
     s.contactLoad[i]=t.missing||t.jammed?0:w.load;
+    const hub=s.hubs?.[i];
+    w.rub=0;
+    if(!t.missing&&!s.free){
+     s.suspensionNoise=Math.max(s.suspensionNoise,sat((Math.abs(w.closing)-.09)*.76+Math.abs(w.stopN)/4800));
+     s.wheelVibration=Math.max(s.wheelVibration,Math.abs(w.runout)/.012);
+     if(hub&&!t.jammed){
+      const clearance=.052-hub.inset-.65*hub.setback-.3*Math.max(0,w.stroke)-Math.abs(w.runout);
+      w.rub=sat(-clearance/.046)*sat(Math.abs(t.rim??v)/2);
+      s.archRub=Math.max(s.archRub,w.rub);drag+=w.rub*465;pull+=side*w.rub*.011;
+     }
+    }
     if(t.missing){
      t.weight=0;
      drag+=2340;pull+=side*(i<2?.059:.031);return;
@@ -152,10 +194,13 @@ const Touring=(()=>{
     const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
     w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
     w.tread=1-w.wear;w.width=s.competition?1:1+(c.size||0)*.08;
-    w.studs=Math.max(0,w.studs-dt*(c.rubber===2&&wx<3?v*(1+10*t.slip)/120000:0));
-    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3);
-    const compound=c.rubber===2&&wx===4?.75+.25*w.studs:c.rubber===5&&t.sf>=2?1.32:1;
-    const grip=base*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
+    // Keep the selected tyres but blend their snow/ice advantage out
+    // where the blade or salt has exposed hard, wet pavement.
+    const exposed=wx===3?(s.clearedTyres?.[i]||0):wx===4?.68*(s.saltedTyres?.[i]||0):0;
+    w.studs=Math.max(0,w.studs-dt*(rubber===2?v*(1+10*t.slip)*(wx<3?1:exposed)/120000:0));
+    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall;
+    const compound=rubber===2&&wx===4?.75+.25*w.studs:rubber===5&&t.sf>=2?1.32:1;
+    const grip=(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;
@@ -172,8 +217,13 @@ const Touring=(()=>{
     const adhesion=w.adhesion*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
+   // The same normalized excursion drives the visible mounts and trim noise.
+   const excite=s.looseness?sat(v/26+s.suspensionNoise+.43*s.wheelVibration):0;
+   flutter=(flutter+dt*(6+v*.13))%(2*Math.PI);
+   s.mountTravel=excite*(.26*Math.sin(flutter*5)+.13*Math.sin(flutter*9));
+   s.rattle=(s.looseness||0)*(.31*excite+Math.abs(s.mountTravel));
    s.jamDrag=jamDrag;s.jamYaw=jamYaw;
-   s.offset=pull;s.extraDrag=drag;s.rwd=c.drive===1;s.fwd=c.drive===2;s.pipe=c.pipe;s.studs=c.rubber===2;
+   s.offset=pull;s.extraDrag=drag;s.rwd=c.drive===1;s.fwd=c.drive===2;s.pipe=c.pipe;s.studs=rubber===2;
    s.tyreF=front*(s.hydro?1:1-.45*sat((v-19)/16)*sat((s.water||0)*1.6));s.tyreR=rear;
    s.limit=(1+.12*c.power)*(s.missing?.44:1);
    bag=Math.max(0,bag-dt);s.bag=bag;
@@ -181,8 +231,8 @@ const Touring=(()=>{
   }
   repair();return {repair,crash,step,wheels,ride};
  }
- function soil(mask,wheels,weather,speed,dt){
-  const rain=weather===1||weather===2;
+ function soil(mask,wheels,weather,speed,dt,exposure=1){
+  const rain=exposure>0&&(weather===1||weather===2);
   mask.z=sat(mask.z+dt*(rain?.43:-.036));
   if(speed<.5)return;
   for(let i=0;i<4;i++){
@@ -212,7 +262,7 @@ const Touring=(()=>{
  function create(T,{S,garageSlot,filmOptions,finish,care,fluids,clearSnow,landing,car,body,cab,st:s,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing,hemi,graph,hit,roads,DRS,mobile,trial}){
   let c={...presets};
   try{const data=JSON.parse(localStorage.tourX5);for(const k in c)if(typeof data[k]===typeof c[k])c[k]=data[k]}catch{}
-  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,5],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,2],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
+  for(const [k,min,max] of [['size',0,2],['turbo',0,2],['power',0,2],['pipe',0,2],['rubber',0,6],['inflation',16,33],['freight',0,300],['passengers',0,4],['deadzone',0,30],['drive',0,2],['transmission',0,2],['diffLock',0,2],['height',-5,7],['tint',12,87],['dayCycle',0,2]])c[k]=Math.round(Math.max(min,Math.min(max,c[k])));
   const mech=vehicle(s,c),el=(tag,id,parent=document.body)=>{const b=document.createElement(tag);b.id=id;parent.append(b);return b};
   const panel=el('dialog','tour'),hud=el('output','tourHud'),bag=el('div','srs'),watch=el('button','watch');
   watch.hidden=bag.hidden=hud.hidden=true;
@@ -422,7 +472,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=s.vaporLock?'Перегрев тормозной жидкости':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'';
+   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -537,7 +587,7 @@ const Touring=(()=>{
    car.rotation.set(0,s.h,s.roll,'YXZ');
    car.position.y+=s.lift;
    if(s.landing){landing(s.landing);s.landing=null}
-   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt);
+   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt,WX.fall);
    if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
    watch.hidden=!film.available||!!window.__PLY?.foot;
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
@@ -580,15 +630,16 @@ const Touring=(()=>{
   const readout=el('p','tourData',tabs[1]);
   button(tabs[1],'К мойке',()=>{start(7);panel.close()});
   const fanButton=button(tabs[1],'Обдув стёкол',()=>{care.c.fan=!care.c.fan;fanButton.classList.toggle('selected',care.c.fan)});
+  button(tabs[1],'Под капот',()=>{panel.close();window.__bay.open();});
   button(tabs[1],'Телеметрия',()=>{window.__vehicleLog.toggle();panel.close()});
   const exportLog=button(tabs[1],'Скачать заезд',()=>window.__vehicleLog.download());
   if(garageSlot){
    button(tabs[1],'Сохранить авто',()=>slot(true));
    button(tabs[1],'Загрузить авто',()=>slot(false));
    const info=el('p','slotInfo',tabs[1]);
-   info.textContent='Один слот на этом устройстве. Загружается состояние машины и погода. Место остаётся прежним.';
+   info.textContent='Один слот на этом устройстве. Сохраняются машина, погода и следы уборки рядом. Место остаётся прежним.';
    function slot(saving){
-    if(!XM.ready||!XM.cabOk||!s.brakes||care.c.zones[0].temp==null){
+    if(!XM.ready||!s.brakes||care.c.zones[0].temp==null){
      info.textContent='Дождитесь загрузки автомобиля.';return;
     }
     if(s.free||Math.hypot(s.v,s.vl)>.1||trial.active||mode!==0){
@@ -618,9 +669,11 @@ const Touring=(()=>{
   climateSelect('recirc','Рециркуляция',['Выкл','Вкл']);
   climateSelect('ac','Кондиционер',['Выкл','Вкл']);
   climateSelect('summerWash','Омыватель',['Зимний −25 °C','Летний 0 °C']);
+  let gearbox;
   function field(i,k,label,values){
    const l=document.createElement('label');l.textContent=label;tabs[i].append(l);
    const b=document.createElement(Array.isArray(values)?'select':'input');l.append(b);
+   if(k==='transmission')gearbox=b;
    if(Array.isArray(values))values.forEach((v,j)=>b.add(new Option(v,k==='inflation'?j+16:j)));
    else Object.assign(b,values);
    b.value=+c[k]===c[k]||typeof c[k]==='boolean'?+c[k]:c[k];
@@ -637,15 +690,18 @@ const Touring=(()=>{
   field(1,'paint','Кузов',{type:'color'});field(1,'rim','Диски',{type:'color'});
   field(1,'plate','Номер',{type:'text',maxLength:8});field(1,'height','Клиренс, см',{type:'number',min:-5,max:7});
   field(1,'tint','Тонировка',{type:'range',min:12,max:87});
+  field(1,'transmission','Коробка (на стоянке)',['АКПП · 8 ступеней','МКПП · автосцепление','МКПП · педаль']);
+  field(1,'diffLock','Дифференциал',['Авто','Свободный','Блокировка до 45 км/ч']);
+  el('p','gearHelp',tabs[1]).textContent='МКПП · Нажмите + для первой передачи. Удерживайте «Сцепл.» или 0 при переключении с педалью. Клавиши − и + меняют передачу. Нажмите на спидометр или 7 для просмотра приборов.';
   field(1,'drive','Привод',['Полный','Задний','Передний']);
-  field(1,'rubber','Шины',['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные']);
+  field(1,'rubber','Шины',['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные','Авто по погоде']);
   field(1,'inflation','Давление, бар',Array.from({length:18},(_,i)=>((16+i)/10).toFixed(1)));
   field(1,'size','Ширина колёс',['Стандарт','+8%','+16%']);
   field(1,'power','Мотор',['Стандарт','+12%','+24%']);field(1,'pipe','Выпуск',['Штатный','Спорт','Трасса']);
   field(1,'turbo','Турбина',['Штатная','Спорт · +9%','Гоночная · +18%']);
   field(2,'dayCycle','Смена суток',['Выкл','6 минут','18 минут']);
   field(2,'showers','Переменный дождь',['Выкл','Вкл']);
-  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза в ливень'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
+  for(const [k,n] of [['autumn','Листопад'],['mist','Низкий туман'],['storm','Гроза или метель'],['pursuit','Погони ДПС'],['rush','Час пик'],['works','Дорожные работы']])field(2,k,n,['Выкл','Вкл']);
   const hint=document.createElement('p');tabs[2].append(hint);
   hint.textContent='Переменный дождь действует только в тёплую погоду. В заездах на время условия фиксируются. При включённом трафике погоню вызовут скорость выше 100 км/ч в течение 2 секунд, проезд на красный или сильное ДТП. Скройтесь на 8 секунд или остановитесь рядом с патрулём на 3 секунды.';
   const net=tabs[3];
@@ -697,19 +753,21 @@ const Touring=(()=>{
   button(net,names[9],()=>{if(peer.ch?.readyState==='open'){start(9);panel.close()}else status.textContent='Сначала установите соединение'});
   button(net,'Отключить',()=>{disconnect();code.value='';status.textContent='Отключено';if(mode===9)start(0)});
   function open(){
+   gearbox.disabled=trial.active||Math.hypot(s.v,s.vl)>.1;
    film.stop();clearDrivingInput();fanButton.classList.toggle('selected',care.c.fan);readout.textContent='Бак '+Math.round(fluids.ratio('fuel')*100)+'% · Износ '+Math.round(Math.max(...mech.wheels.map(w=>w.wear))*100)+'% · Шины '+mech.wheels.map(w=>Math.round(w.heat)+'°').join(' / ');
    readout.textContent+=' · Двигатель '+Math.round(care.c.temperature)+' °C · Грязь на кузове '+Math.round((finish.x+finish.y)*50)+'%';
    const temperatures=(s.brakes||[]).map(b=>Math.round(b.temperature)+'°').join(' / ');
    const c=care.c;
    readout.textContent+=' · Тормоза '+temperatures+' · Салон '+Math.round(c.cabin||0)+' °C · Стекло '+Math.round(c.zones[0].temp)+' °C · АКБ '+Math.round(c.battery*100)+'%';
-   const labels={coolant:'Антифриз',oil:'Масло',atf:'АКПП',brakeA:'Контур A',brakeB:'Контур B',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
+   const labels={coolant:'Антифриз',oil:'Масло',atf:'Масло КПП',brakeA:'Контур A',brakeB:'Контур B',ac:'Хладагент',washer:'Омыватель',fuel:'Бензин',differential:'Редуктор'};
    for(const r of Object.values(fluids.reservoirs)){
     if(r.id==='fuel'&&!r.hole)continue;
-    readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+' л'+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
+    readout.textContent+=' · '+labels[r.id]+' '+r.level.toFixed(2)+(r.id==='ac'?' кг':' л')+(r.hole?' (течь '+Math.round(r.rate*1000)+' мл/с)':'');
    }
    if(s.absFault)readout.textContent+=' · Неисправность ABS';
    readout.textContent+=' · Износ щёток '+Math.round((WX.bladeWear||0)*100)+'%';
-   if(WX.cutout)readout.textContent+=' · Дворники остывают';
+   if(WX.linkDamage>=1)readout.textContent+=' · Сломан привод дворников';
+   else if(WX.cutout)readout.textContent+=' · Дворники остывают';
    if(c.washerFrozen)readout.textContent+=' · Омыватель замёрз';
    exportLog.disabled=!window.__vehicleLog.data().length;
    panel.showModal();filmOptions.quiet(true);
@@ -717,7 +775,7 @@ const Touring=(()=>{
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
-    if(mech.wheels.some(w=>w.wear>=1))document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
+    if(WX.linkDamage>=1||mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }
  return {vehicle,sprint,create,presets,soil};
 })();

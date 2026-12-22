@@ -1,29 +1,36 @@
 Lytkarino Racing — fleet.glb
 
-The following three asset packs were downloaded from itch.io. All source
-models are dedicated to the public domain under CC0 1.0 Universal.
-https://creativecommons.org/publicdomain/zero/1.0/
-
-Quaternius — LowPoly Cars
-https://quaternius.itch.io/lowpoly-cars
-Realistic Car Pack - Nov 2018.zip, OBJ folder
-NormalCar1, NormalCar2, SUV, SportsCar, SportsCar2, Taxi and Cop
-
-Kenney — Car Kit 2.0
+Kenney — Car Kit 2.0 (CC0 1.0 Universal)
 https://kenney-assets.itch.io/car-kit
-kenney_car-kit.zip, Models/OBJ format/van.obj
+Downloaded kenney_car-kit.zip from itch.io, upload 10689618.
+SHA-256 f8a69b83fbf94c9850079bc6e078ea3d8ba4c7393dd9f57f8ba544963d1b1d14
+See License.txt in the archive and https://creativecommons.org/publicdomain/zero/1.0/
 
-Quaternius — Public Transport Pack
+Runtime slot       Models/OBJ format
+NormalCar1         sedan.obj
+NormalCar2         hatchback-sports.obj
+SUV                suv.obj
+SportsCar          sedan-sports.obj
+SportsCar2         suv-luxury.obj
+Taxi               taxi.obj
+Cop                police.obj
+van                delivery.obj
+
+Bus — Quaternius, Public Transport Pack (CC0 1.0 Universal)
 https://quaternius.com/packs/publictransport.html
 Distributed on itch.io by Eclair Assets
 https://eclair-assets.itch.io/public-transport-glb-pack-12-free-cc0-3d-models
 quaternius_public_transport_glb_cc0_v1.zip, source_reference/Bus.obj
 
-To rebuild from the repository root, copy the nine listed OBJ files
-to one directory, install meshoptimizer 0.18.1 for Node.js, then run
-node tools_fleet.mjs /path/to/that/directory
+Rebuild from the repository root with meshoptimizer 0.18.1 installed for Node.js.
+Unpack Car Kit, then run
+node tools_fleet.mjs "/path/to/Models/OBJ format"
 
-Adaptations include alignment and scaling to the traffic simulation, wheel
-and material identifiers, indexed geometry and meshopt compression.
-The game assigns paint, glass, wheel animation, plates, patrol markings
-and lights in fleet.js. The GLB is a geometry resource for that renderer.
+For a clean build, place Bus.obj in the same directory first. If it is
+absent, the converter retains the bus from the checked-in models/fleet.glb.
+The old slot identifiers keep traffic, collision and replay mappings stable.
+The converter aligns each body to +Z, scales the wheel sections independently,
+maps the source palette to material IDs, adds rear plate faces and packs the
+indexed data with meshopt. The game handles paint, animated axles, lights,
+patrol lettering, weather and dents at runtime. These CC0 terms cover the
+listed traffic models only. See x5_LICENSE.txt for the player vehicle.

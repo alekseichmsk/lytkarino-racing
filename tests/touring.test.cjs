@@ -40,7 +40,7 @@ test('roll settles without sinking or remaining in the air',()=>{
  m.repair();assert.equal(s.roll,0);
 });
 test('winter compounds and water change axle adhesion and power tuning affects drive',()=>{
- const {c,run,s}=fixture();run(1,25,4);const summer=s.tyreF;c.rubber=2;run(1,25,4);
+ const {c,run,s}=fixture();c.rubber=0;run(1,25,4);const summer=s.tyreF;c.rubber=2;run(1,25,4);
  assert.ok(s.tyreF>summer*2);c.power=2;c.drive=1;s.water=.8;run(1,40,2);
  assert.ok(s.tyreF<s.tyreR&&s.limit>1&&s.rwd);
 });
@@ -52,4 +52,31 @@ test('a depression under one tyre unloads it before the opposite spring reacts',
  assert.ok(m.wheels[0].load<m.wheels[1].load);
  w[0].roadY=0;run(120);
  assert.ok(Math.abs(m.wheels[0].y)<.006);
+});
+test('seasonal tyres switch with weather and an explicit choice always wins',()=>{
+ const {s,c,run}=fixture();
+ for(const [wx,profile] of [[0,0],[3,1],[4,2],[2,0],[3,1]]){
+  run(1,12,wx);assert.equal(s.rubber,profile);assert.equal(s.studs,profile===2);
+ }
+ c.rubber=3;run(1,15,4);assert.equal(s.rubber,3);assert.ok(!s.studs);
+});
+test('anti-roll forces cancel in heave and transfer load only across a connected axle',()=>{
+ const {m,w,s,run}=fixture();w[0].roadY=w[1].roadY=.05;run(2,0);
+ const [l,r]=m.wheels;
+ assert.equal(l.barN,0);assert.equal(l.stroke,r.stroke);
+ w[0].roadY=.11;run(2,0);
+ assert.ok(l.barN>0);assert.equal(l.barN+r.barN,0);
+ s.missing=1;run(1,0);assert.equal(l.barN+r.barN,0);assert.equal(l.barN,0);
+ m.repair();assert.ok(m.wheels.every(a=>a.stroke===0&&a.barN===0&&a.stopN===0));
+});
+test('progressive bump stop engages on compression, dampers react differently to speed and mode',()=>{
+ function sample(offset,mode){
+  const {m,s,run}=fixture();s.mode=mode;
+  const a=m.wheels[0];a.y=offset;a.v=.9;
+  m.step(1/240,0,0,Array.from({length:4},()=>({roadY:offset,sf:0,slip:0,spin:0})));
+  return [a.stopN,a.v];
+ }
+ assert.equal(sample(.06,1)[0],0);
+ assert.ok(sample(.12,1)[0]>2*sample(.10,1)[0]);
+ assert.ok(sample(.06,0)[1]>sample(.06,2)[1]);
 });

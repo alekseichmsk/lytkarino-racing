@@ -1,0 +1,142 @@
+// Dashboard reads the last completed physics step. No independent simulation.
+const VehicleInstruments=(()=>{
+ 'use strict';
+ function create(s,input,care,fluids,onReset,wx={}){
+  const by=id=>document.getElementById(id);
+  const dash=by('telemetry'),panel=by('gaugePanel'),keys=by('shiftKeys'),pedal=by('clutchKey');
+  const rpm=by('rpmValue'),cool=by('coolValue'),oil=by('oilValue'),fuel=by('fuelValue');
+  const put=(node,value,alert=false)=>{
+   if(node.textContent!==value)node.textContent=value;
+   if(node.classList.contains('hot')!==alert)node.classList.toggle('hot',alert);
+  };
+  const deg=v=>v==null?'—':Math.round(v)+'°';
+  const pct=v=>v==null?'—':Math.round(v*100)+'%';
+  const rows={};
+  for(const [heading,labels] of [
+   ['Двигатель',['Момент','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
+   ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
+   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
+   ['Повреждения',['Ступицы','Контакт с аркой','Крепления','Тормозной контур A','Тормозной контур B','Масло редуктора','Хладагент']],
+   ['Помощники',['ABS','EBD','BAS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
+   ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Глубина снега','Очищено под колёсами','Действие реагента','Слякоть','Глубина воды']],
+   ['Снег на кузове',['Крыша','Капот','Багажник','Левый борт','Правый борт']],
+   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Дворники','Износ щёток','Урон привода','Свет фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
+  ]){
+   const group=document.createElement('section'),h=document.createElement('h3');
+   h.textContent=heading;group.append(h);panel.append(group);
+   for(const name of labels){
+    const row=document.createElement('div'),b=document.createElement('b');
+    row.append(name,b);group.append(row);rows[name]=b;
+   }
+  }
+  let next=0,held=null;
+  function tick(){
+   const now=performance.now();
+   if(now<next)return;
+   next=now+90;
+   const c=care.c,d=s.mechanics,litres=fluids.reservoirs.fuel.level;
+   put(rpm,String(s.on?Math.round(s.rpm):0),s.rpm>=6100&&!!s.on);
+   put(cool,deg(c.temperature),c.temperature>=107);
+   put(oil,deg(c.oilTemp),c.oilTemp>=130||!!s.on&&s.fluidOilPressure<.35);
+   put(fuel,litres.toFixed(1)+' л',fluids.ratio('fuel')<.12);
+   if(keys.hidden!==!s.manual)keys.hidden=!s.manual;
+   if(pedal.hidden!==(s.transmission!==2))pedal.hidden=s.transmission!==2;
+   if(panel.hidden||!d)return;
+   put(rows['Момент'],Math.round(s.engineNm||0)+' Н·м');
+   put(rows['Наддув'],pct(s.boost));
+   put(rows['Давление масла'],pct(s.fluidOilPressure),!!s.on&&s.fluidOilPressure<.35);
+   put(rows['Износ мотора'],pct(fluids.wear),fluids.wear>.5);
+   put(rows['Заряд АКБ'],pct(c.battery),c.battery<.2);
+   put(rows['Вода во впуске'],d.hydrolock?'Гидроудар':pct(d.water),d.hydrolock||d.water>.08);
+   put(rows['Привод'],(s.fwd?'FWD':s.rwd?'RWD':'AWD')+(s.manual?' · 6 МКПП':' · 8 АКПП'));
+   put(rows['Дифференциал'],s.lockedDiff?'Заблокирован':s.lockMode===1?'Свободный':s.lockMode===2?'Ожидание':'Авто');
+   put(rows['Масло КПП'],deg(s.gearC),s.gearC>=133);
+   put(rows['Редуктор'],deg(s.diffTemp),s.diffTemp>125);
+   put(rows['Износ КПП'],pct(d.wear),d.wear>.7);
+   rows['Блокировка ГТ'].parentNode.hidden=!!s.manual;
+   put(rows['Блокировка ГТ'],pct(s.converterLock));
+   for(const key of ['Сцепление','Износ сцепления'])rows[key].parentNode.hidden=!s.manual;
+   put(rows['Сцепление'],deg(d.clutchC)+' · '+pct(s.clutch),d.clutchC>235);
+   put(rows['Износ сцепления'],pct(d.clutchWear),d.clutchWear>.7);
+   put(rows['Скольжение'],Math.round(s.slipRPM||0)+' об/мин');
+   put(rows['Кардан'],s.fwd?'—':pct(1-d.shaft),!s.fwd&&d.shaft>0);
+   put(rows['Полуоси'],d.axles.map(x=>Math.round(100*(1-x))).join(' / ')+'%',d.axles.some(x=>x>0));
+   put(rows['Интеркулер'],pct(1-d.intercooler),d.intercooler>.35);
+   const four=(a,key,n=0)=>a?.map(b=>b[key]?.toFixed(n)??'—').join(' / ')||'—';
+   const status=(enabled,active)=>!enabled?'Выкл':active?'Работает':'Готов';
+   put(rows['ABS'],s.absFault?'Датчик':status(s.absOn,s.abs),!!s.absFault);
+   const avail=s.absOn&&!s.absFault;
+   put(rows['EBD'],!s.ebdOn?'Выкл':!avail?'Недоступен':status(true,s.ebd&&s.brk>.03));
+   put(rows['BAS'],!s.basOn?'Выкл':!avail?'Недоступен':status(true,s.bas));
+   put(rows['Антибукс'],status(s.tcOn,s.tc));
+   put(rows['DSC'],status(s.dscOn,s.dsc));
+   put(rows['Уклон'],((s.roadGrade||0)*100).toFixed(1)+'%');
+   put(rows['Старт в гору'],s.hillTime>0?s.hillTime.toFixed(1)+' с':status(s.hillOn,false));
+   put(rows['Баланс тормозов'],pct(s.brakeBias)+' / '+pct(1-s.brakeBias));
+   put(rows['Скольжение оси'],s.understeer>.25?'Снос передней':s.oversteer>.25?'Занос задней':'—');
+   put(rows['Аквапланирование'],pct(Math.max(...(s.hydro||[0]))));
+   put(rows['Комплект'],['Летние','Зимние','Шипы','Всесезонные','Спортивные','Внедорожные'][s.rubber]||'—');
+   put(rows['Ход, мм'],s.casings?.map(a=>Math.round(1000*(a.stroke||0))).join(' / ')||'—');
+   put(rows['Диски, °C'],four(s.brakes,'temperature'),!!s.vaporLock);
+   put(rows['Шины, °C'],four(s.casings,'heat'));
+   put(rows['Шины, бар'],four(s.casings,'pressure',1));
+   const percent4=(a,fn)=>a?.map(b=>Math.round(100*fn(b))).join(' / ')+'%';
+   put(rows['Протектор'],percent4(s.casings,a=>1-a.wear));
+   put(rows['Урон боковин'],percent4(s.casings,a=>a.sidewall||0),s.casings?.some(a=>a.sidewall>.45));
+   put(rows['Колодки'],percent4(s.brakes,b=>1-b.wear),s.brakes?.some(b=>b.wear>.91));
+   put(rows['Влага на дисках'],percent4(s.brakes,b=>b.wet));
+   put(rows['Ступицы'],s.hubs?.map((b,i)=>s.missing&(1<<i)?'×':s.jammed&(1<<i)?'Клин':b?'Удар':'✓').join(' / ')||'—',!!(s.missing||s.jammed));
+   put(rows['Контакт с аркой'],pct(s.archRub||0),s.archRub>.1);
+   put(rows['Крепления'],pct(1-(s.looseness||0)),s.looseness>.2);
+   for(const [key,id] of [['Масло ДВС','oil'],['Антифриз','coolant'],['Масло коробки','atf'],['Омыватель','washer'],['Тормозной контур A','brakeA'],['Тормозной контур B','brakeB'],['Масло редуктора','differential'],['Хладагент','ac']]){
+    const r=fluids.reservoirs[id];put(rows[key],r.level.toFixed(2)+' л',r.hole>0||r.level<r.cap*.25);
+   }
+   const kit=c.equipment;
+   if(kit){
+    put(rows['Лобовое'],deg(c.zones[0].temp));put(rows['Край стекла'],deg(c.zones[1].temp));
+    put(rows['Лёд по краям'],pct(c.zones[1].ice),c.zones[1].ice>.48);
+    put(rows['Свет фар'],pct(s.lensTransmission),s.lensTransmission<.6);
+    put(rows['Лёд на зеркалах'],pct(kit.mirrorIce));
+    put(rows['Руль'],deg(kit.wheelC));put(rows['Сиденье'],deg(kit.seatC));
+    put(rows['Влага в салоне'],pct(kit.insideWater));put(rows['Соль'],pct(kit.salt));
+   }
+   put(rows['Дворники'],wx.linkDamage>=1?'Ремонт':wx.cutout?'Защита':wx.stuck?'Примерзли':wx.cyc?'Взмах':'Покой',
+    wx.linkDamage>=1||!!wx.stuck||!!wx.cutout);
+   put(rows['Износ щёток'],pct(wx.bladeWear||0),wx.bladeWear>.55);
+   put(rows['Урон привода'],pct(wx.linkDamage||0),wx.linkDamage>.5);
+   put(rows['Ветер'],Math.hypot(s.windX||0,s.windZ||0).toFixed(1)+' м/с');
+   const winter=wx.w>=3;
+   const zones=s.snowPanels;
+   rows['Крыша'].parentNode.parentNode.hidden=!winter&&!(s.roofSnow||zones?.some(z=>z.snowCover));
+   put(rows['Крыша'],pct(s.roofSnow||0));
+   ['Капот','Багажник','Левый борт','Правый борт'].forEach((name,i)=>put(rows[name],pct(zones?.[i]?.snowCover||0)));
+   for(const name of ['Глубина снега','Очищено под колёсами','Действие реагента']){
+    rows[name].parentNode.hidden=!winter||(wx.w===4&&name!=='Действие реагента');
+   }
+   put(rows['Глубина снега'],Math.round((s.snowDepth||0)*1000)+' мм');
+   put(rows['Очищено под колёсами'],pct(s.clearedRoad||0));
+   put(rows['Действие реагента'],pct(s.brine||0));
+   put(rows['Слякоть'],Math.round((s.slush||0)*100)+'%');
+   put(rows['Воздух'],deg(s.brakeAmbient));put(rows['Салон'],deg(c.cabin));put(rows['Асфальт'],deg(s.roadTemp));
+   put(rows['Глубина воды'],Math.round(100*(s.fordDepth||0))+' см');
+  }
+  function toggle(){
+   panel.hidden=!panel.hidden;dash.setAttribute('aria-expanded',String(!panel.hidden));next=0;tick();
+  }
+  dash.onclick=()=>{toggle();dash.blur();};
+  by('closeGauges').onclick=toggle;
+  addEventListener('keydown',e=>{if(e.code==='Escape'&&!panel.hidden)toggle();});
+  for(const [id,dir] of [['shiftDown',-1],['shiftUp',1]]){
+   by(id).onpointerdown=e=>{e.preventDefault();input.shiftRequest=dir;};
+  }
+  function release(){held=null;input.clutch=0;pedal.classList.remove('held');}
+  pedal.onpointerdown=e=>{
+   e.preventDefault();if(held!==null)return;
+   held=e.pointerId;pedal.setPointerCapture(held);input.clutch=1;pedal.classList.add('held');
+  };
+  pedal.onpointerup=pedal.onpointercancel=pedal.onlostpointercapture=e=>{if(e.pointerId===held)release();};
+  onReset(release);
+  return {tick,toggle,get open(){return !panel.hidden;}};
+ }
+ return {create};
+})();

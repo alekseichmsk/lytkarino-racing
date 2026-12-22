@@ -5,9 +5,9 @@ const fs=require('node:fs'),vm=require('node:vm');
 const T=require('../lib/three.r149.min.js');
 const read=name=>fs.readFileSync(require.resolve('../'+name+'.js'),'utf8');
 const document={body:{append(){}},createElement:()=>({style:{}})};
-const {H,C,W,S,F,Y,V,L,A}=vm.runInNewContext(
- ['handling','car-care','weather','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save']
- .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave})',{document});
+const {H,C,W,S,F,Y,V,L,A,P,M}=vm.runInNewContext(
+ ['handling','car-care','weather','winter-service','windshield','vehicle-fluids','tyres','touring','vehicle-telemetry','vehicle-save','powertrain']
+ .map(read).join('\n')+'\n({H:Handling,C:CarCare,W:CityWeather,S:Windshield,F:VehicleFluids,Y:Tyres,V:Touring,L:VehicleTelemetry,A:VehicleSave,P:Powertrain,M:WinterService})',{document});
 const dry=[1,.72,0,0,0];
 function rig(){
  const s={on:true,thr:0,brk:0,h:0,x:0,z:0,v:0,r:0,vl:0,steer:0,mode:1,road:true,
@@ -105,9 +105,10 @@ test('garage round trip preserves ruptured lines, empty tank, thermal zones and 
 test('diagnostic overlay samples four contacts and holds at most 1200 immutable readings',()=>{
  const {s,tyres,care,fluids,wx,step,tick}=rig();
  tick(.1);W.contact(s,0,dry,0,1);step();
- const log=L.create(s,tyres,care,fluids,wx,true);
+ P.reset(s);const log=L.create(s,tyres,care,fluids,wx,true);
  for(let i=0;i<1300;i++)log.tick(.1);
  assert.equal(log.data().length,1200);const sample=log.data()[0];assert.equal(sample.wheels.length,4);
+ s.mechanics.axles[0]=1;assert.equal(sample.mechanics.axles[0],0);
  assert.ok(sample.seconds>=10);care.c.zones[0].ice=1;assert.notEqual(sample.glass[0].ice,1);
  log.toggle();log.tick(.2);assert.equal(log.data()[0],sample);
 });
@@ -237,4 +238,124 @@ test('DSC brakes the outside wheel on excess yaw, respects the diagonal and dise
  assert.ok(right[0].stabilityForce>0&&right[1].force===0);
  assert.ok(yaw(1,false).every(b=>!b.stabilityForce));
  assert.ok(yaw(1,true,0).every(b=>!b.stabilityForce));
+});
+test('garage validates drive damage before repair and accepts earlier version 2 snapshots',()=>{
+ const r=rig(),{s}=r;r.tick(1);r.step();P.reset(s);
+ let slot;
+ const store=A.create({...r,powertrain:P,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  weather(){},repair(){P.reset(s)},storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v})});
+ Object.assign(s.mechanics,{shaft:1,wear:.4,hydrolock:true});s.mechanics.axles[2]=.6;
+ assert.ok(store.save());P.reset(s);assert.ok(store.load());
+ assert.equal(s.mechanics.axles[2],.6);assert.equal(s.mechanics.shaft,1);
+ assert.ok(!s.on&&s.mechanics.hydrolock);
+ const data=JSON.parse(slot);data.mechanics.axles[2]=2;slot=JSON.stringify(data);
+ assert.ok(!store.load());assert.equal(s.mechanics.wear,.4);
+ delete data.mechanics;slot=JSON.stringify(data);
+ assert.ok(store.load());assert.equal(s.mechanics.wear,0);
+});
+test('operation of the driver window is progressive, cools the cabin and closing it restores heat',()=>{
+ const a=rig(),b=rig();
+ for(const car of [a,b]){
+  car.c.fan=true;car.c.temperature=85;car.c.started=true;car.c.cabin=21;
+ }
+ a.s.windowOpen=true;a.tick(.5);b.tick(.5);
+ assert.ok(a.s.windowGap>0&&a.s.windowGap<1);
+ a.tick(20);b.tick(20);
+ assert.equal(a.s.windowGap,1);assert.ok(b.c.cabin-a.c.cabin>6);
+ a.s.windowOpen=false;const temp=a.c.cabin;a.tick(6);
+ assert.equal(a.s.windowGap,0);assert.ok(a.c.cabin>temp);
+});
+test('garage retains an open window and slush, rejects out-of-range gaps and migrates the old slot',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ Object.assign(r.s,{windowOpen:true,windowGap:.32,slush:.45,flurry:.2,rainfall:.86});
+ assert.ok(save.save());const raw=JSON.parse(slot);
+ r.s.windowGap=0;r.s.slush=0;
+ assert.ok(save.load());assert.equal(r.wx.windowGap,.32);assert.equal(r.s.slush,.45);
+ raw.environment.windowGap=1.5;slot=JSON.stringify(raw);assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete raw.environment;slot=JSON.stringify(raw);
+ assert.ok(save.load());assert.equal(r.s.windowGap+r.s.slush,0);assert.ok(!r.s.windowOpen);
+});
+test('garage retains cracked sidewall, heater and AC leak, validates thermal state before repair',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ r.s.casings[0].sidewall=.44;r.c.equipment.comfort=true;r.c.equipment.lensIce=.26;
+ r.fluids.hit({cx:.52,cz:2.45,nx:0,nz:-1,speed:21},0);
+ assert.ok(save.save());r.s.casings[0].sidewall=0;r.fluids.reset();
+ r.c.equipment.comfort=false;r.c.equipment.lensIce=0;
+ assert.ok(save.load());assert.equal(r.s.casings[0].sidewall,.44);assert.ok(r.c.equipment.comfort);
+ assert.equal(r.c.equipment.lensIce,.26);assert.ok(r.fluids.reservoirs.ac.hole);
+ const old=JSON.parse(slot);old.kit.lensIce=-.5;slot=JSON.stringify(old);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete old.kit;delete old.fluids.ac;for(const w of old.tyres)delete w.sidewall;
+ slot=JSON.stringify(old);assert.ok(save.load());assert.equal(r.s.casings[0].sidewall,0);assert.equal(r.fluids.ratio('ac'),1);
+});
+test('frozen residue and broken wiper linkage persist, old saves load without latent damage',()=>{
+ const r=rig();r.tick(1);r.step();
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ r.s.frozenSlush=.64;r.wx.linkDamage=1;r.wx.wm=3;
+ assert.ok(save.save());r.s.frozenSlush=r.wx.linkDamage=0;
+ assert.ok(save.load());assert.equal(r.wx.linkDamage,1);assert.equal(r.s.frozenSlush,.64);
+ r.wx.w=1;W.atmosphere(r.s,r.wx,.2,false,false);
+ assert.ok(r.s.slush>.62&&r.s.frozenSlush===0);
+ r.c.cycles=2;r.tick(2);assert.ok(r.wx.blocked&&!r.wx.a&&!r.c.cycles);
+ const raw=JSON.parse(slot);raw.blades.damage=1.1;slot=JSON.stringify(raw);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete raw.blades.damage;delete raw.environment.frozenSlush;slot=JSON.stringify(raw);
+ assert.ok(save.load());assert.equal(r.s.frozenSlush+r.wx.linkDamage,0);
+});
+
+test('garage keeps the nearby treated lane, rejects invalid cells before repair and reads a pre-service slot',()=>{
+ const r=rig();r.tick(1);r.step();
+ const service=M.field({covers:()=>true}),truck={plow:true,v:5,x:0,z:6,h:0,s:30,preview:true};
+ let slot,repairs=0;r.wx.w=3;
+ service.advance(.02,3,r.s,[truck]);service.advance(7,3,r.s,[]);
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{},service},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ const cut=r.s.clearedRoad;assert.ok(cut>.7&&save.save());
+ service.reset();assert.ok(save.load());service.advance(.01,3,r.s,[]);
+ assert.ok(Math.abs(r.s.clearedRoad-cut)<.01&&r.s.brine>.5);
+ const raw=JSON.parse(slot);raw.service[0][2]=-10;slot=JSON.stringify(raw);
+ assert.equal(save.load(),false);assert.equal(repairs,1);assert.ok(service.size>0);
+ delete raw.service;slot=JSON.stringify(raw);assert.ok(save.load());assert.equal(service.size,0);
+});
+test('garage restores each snow zone and migrates older single-layer coats before applying any changes',()=>{
+ const r=rig();r.tick(1);r.step();
+ const pack={body:{loose:.51,packed:.11,ice:.14},panels:[.2,.3,.4,.7].map(loose=>({loose,packed:.01,ice:.13}))};
+ let slot,repairs=0;
+ const save=A.create({...r,pack,fx:{records:[],restorePanels(){}},
+   storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ assert.ok(save.save());pack.panels[3].loose=.1;r.s.roofSlide=.8;
+ assert.ok(save.load());assert.equal(r.s.roofSlide,0);
+ assert.equal(r.s.snowPanels[3].loose,.7);assert.equal(pack.panels[1].ice,.13);
+ const data=JSON.parse(slot);data.snowPanels[2][0]=1.3;slot=JSON.stringify(data);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete data.snowPanels;slot=JSON.stringify(data);
+ assert.ok(save.load());assert.ok(pack.panels.every(p=>p.loose===.51&&p.ice===.14));
+});
+test('underhood upgrades and selective wear round-trip, invalid saves cannot repair the car',()=>{
+ const engine=vm.runInNewContext(read('engine-service')+'\nEngineService');
+ const r=rig(),{s,care,fluids}=r;r.tick(1);r.step();P.reset(s);
+ const b=engine.create(s,care,fluids);
+ let slot,repairs=0;
+ const store=A.create({...r,service:engine,powertrain:P,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  weather(){},repair(){repairs++;P.reset(s);b.repair()},storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v})});
+ s.modules.intake.plus=true;s.modules.belt.wear=.94;fluids.reservoirs.coolant.level=4;
+ assert.ok(store.save());s.modules.intake.plus=false;b.repair();
+ assert.ok(store.load());b.tick(0);
+ assert.equal(s.motorFactor,1.02);assert.ok(s.beltDrive<.3);
+ assert.equal(fluids.ratio('coolant'),.4);
+ const data=JSON.parse(slot);
+ for(const v of [null,{wear:-1,plus:true},{wear:2,plus:false},{wear:0,plus:1},{plus:true}]){
+  data.modules.intake=v;slot=JSON.stringify(data);assert.equal(store.load(),false);
+ }
+ assert.equal(repairs,1);assert.equal(s.modules.belt.wear,.94);
+ delete data.modules;slot=JSON.stringify(data);assert.ok(store.load());b.tick(0);
+ assert.equal(s.motorFactor,1);assert.equal(s.beltDrive,1);
 });

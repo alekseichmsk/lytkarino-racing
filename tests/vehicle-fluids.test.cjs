@@ -110,3 +110,27 @@ test('spills use bounded instancing and rain washes marks away',()=>{
  visual.render(1,0);assert.equal(scene.children[0].count,48);
  visual.render(20,2);assert.equal(scene.children[0].count,0);assert.equal(visual.active,0);
 });
+test('repair seals an empty tank without adding fuel, refuelling is explicit',()=>{
+ const s={on:true},f=fluid.create(s);f.hit(rear(33),0);f.update(200);
+ assert.equal(f.ratio('fuel'),0);f.reset(true);
+ assert.equal(f.ratio('fuel'),0);assert.equal(f.reservoirs.fuel.hole,0);assert.ok(!f.canStart());
+ f.refuel();assert.ok(f.canStart());
+});
+test('condensate is water, a punctured condenser hisses and loses cooling without a refrigerant puddle',()=>{
+ const s={on:true,thr:0},f=fluid.create(s),c=care.create({});
+ c.c.ac=true;c.engine(s,0,1/60);const drops=[];
+ const deposit=r=>drops.push(r.id);
+ f.update(30,deposit);assert.deepEqual(drops,['condensate']);
+ f.hit(event(25,.53,2.45,0,-1),0);f.update(.1,deposit);
+ assert.ok(s.acLeak>0);
+ f.update(38,deposit);c.engine(s,0,.1);
+ assert.ok(!s.acRunning&&s.acCharge===0&&!drops.includes('ac')&&s.acLeak===0);
+ f.reset(true);c.engine(s,0,.1);assert.ok(s.acRunning);
+});
+test('the pumped automatic loses lubricant faster than the manual at the same casing breach',()=>{
+ const oil=manual=>{
+  const f=fluid.create({manual,on:true,gearC:75});
+  f.hit(event(32,.96,0,-1,0),0);f.update(7);return f.ratio('atf');
+ };
+ assert.ok(oil(true)>oil(false)&&oil(true)<1);
+});

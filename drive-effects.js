@@ -76,6 +76,11 @@ const DriveEffects=(()=>{
             panel=(.25+.75*ribs)*(1-.87*crossPillar)*(.76+.24*sat(1-crease/.105));
             d2=(dz/(.53+.37*force))**2+(dx/.52)**2+(h/.53)**2;
           }
+          // A rolled lip resists folding more than the skin over the tyre.
+          if(Math.abs(original.x)>.77&&Math.abs(original.z)>.91){
+            const arch=Math.hypot(original.z-(original.z>0?1.59:-1.38),original.y-.384);
+            panel*=1-.39*sat(1-Math.abs(arch-.47)/.078);
+          }
           if(d2>=1)continue;
           if(!dst)dst=privateGeometry(mesh).attributes.position;
           p.fromBufferAttribute(positions,i).applyMatrix4(matrix);
@@ -121,7 +126,7 @@ const DriveEffects=(()=>{
           p.fromBufferAttribute(src,i).applyMatrix4(matrix);
           const roof=Math.min(1,(original.y-1.08)/.61);
           const weight=Math.max(.15,.72-side*.31*original.x);
-          const crush=Math.min(.325*roof,original.y-p.y+power*roof*weight*(.27+.045*Math.cos(5*original.z)));
+          const crush=Math.min(.325*roof,original.y-p.y+power*roof*weight*(.27+.045*Math.cos(5*original.z))*(1-.23*sat(1-Math.abs(Math.abs(original.x)-.69)/.11)));
           p.y=original.y-crush;p.x=original.x+side*.22*crush;
           p.applyMatrix4(inverse);
           if(!dst)dst=privateGeometry(mesh).attributes.position;
@@ -216,6 +221,7 @@ const DriveEffects=(()=>{
         history.push({revision,geometries});
         if(history.length>3)history.shift().geometries.forEach(g=>g.dispose());
       }
+      damage.restPanels();
       damage.revision=++revision;
     }
     function landing({roof,side,energy}){
@@ -288,6 +294,7 @@ const DriveEffects=(()=>{
       loading=true;
       try{
         for(const row of hits){
+          damage.restPanels();
           records.push(row);
           if(row.length===2){
             for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);

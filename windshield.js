@@ -35,9 +35,9 @@ const Windshield=(()=>{
   // switch is turned off, and include the tip of a stroke between frames.
   const travel=1.95;
   function motor(s,dt,rain,snow,kmh){
-    const auto=s.wm===4,fast=s.wm===3,wet=rain>0||snow;
-    const run=s.washRun||fast||s.wm===2||(auto&&rain===2&&kmh>=55);
-    const rate=snow?13:rain===2?47:rain===1?19:0;
+    const auto=s.wm===4,fast=s.wm===3,wet=(rain>0||snow)&&(s.fall??1)>.001;
+    const run=s.washRun||fast||s.wm===2||(auto&&wet&&rain===2&&kmh>=55);
+    const rate=(snow?13:rain===2?47:rain===1?19:0)*(s.fall??1);
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;
     const trigger=auto&&wet&&s.drops>=(rain===2?13:38-Math.min(19,kmh*.19));
@@ -47,11 +47,19 @@ const Windshield=(()=>{
     const request=remaining||run||trigger||s.intT>=4.5||s.single;
     // Thermal cutout disconnects the motor under a frozen blade.
     // The crank resumes at the same angle when the contact releases.
-    const stall=s.stuck&&request&&!s.cutout;
+    const stall=s.stuck&&request&&!s.cutout&&!(s.linkDamage>=1);
+    // Sustained manual force against ice strains the linkage. The rain
+    // sensor, a one-shot wipe and the time spent cooling cannot break it.
+    if(stall&&(s.wm===2||fast)){
+      const strain=Math.max(0,(s.motorHeat||0)-.45);
+      s.linkDamage=Math.min(1,(s.linkDamage||0)+dt*strain*(fast?.82:.57));
+    }
+    const broken=s.linkDamage>=1;
     s.motorHeat=Math.max(0,Math.min(1,(s.motorHeat||0)+dt*(stall?.68:
-      request&&!s.stuck&&!s.cutout?-.05+(.035*(s.bladeLoad||0)):-.17)));
+      request&&!s.stuck&&!s.cutout&&!broken?-.05+(.035*(s.bladeLoad||0)):-.17)));
     s.cutout=s.cutout?s.motorHeat>.3:s.motorHeat>=1;
-    s.blocked=!!(request&&(s.stuck||s.cutout));
+    s.blocked=!!(request&&(s.stuck||s.cutout||broken));
+    if(broken)s.single=false;
     if(s.blocked||(!remaining&&!run&&!trigger&&s.intT<4.5&&!s.single))return;
     s.single=false;
     if(!remaining)s.period=s.washRun?1:fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;
@@ -238,7 +246,7 @@ const Windshield=(()=>{
       const moving=high-low>.00001;
       if(!moving&&!shed&&elapsed<.095)return;
       const elapsedMelt=elapsed*Math.min(1,Math.max(0,temp)/10)*.19;
-      const amount=falling?elapsed*(1+.33*wind):0;
+      const amount=falling?elapsed*Number(falling)*(1+.33*wind):0;
       elapsed=0;
       settled=Math.min(1,settled+amount/6);
       const out=to>from;
@@ -267,7 +275,7 @@ const Windshield=(()=>{
         if(compression)m=Math.max(m,sill[i]*compression);
         maximum=Math.max(maximum,m);mass[i]=m;pixels[4*i]=Math.round(255*m);
       }
-      map.needsUpdate=true;mesh.visible=falling||maximum>.001;
+      map.needsUpdate=true;mesh.visible=!!falling||maximum>.001;
     }
     clear();
     return {mesh,deposit,clear};
@@ -362,7 +370,7 @@ const Windshield=(()=>{
         // thaws. Never reinterpret snow particles as liquid droplets.
         if(last!==w&&(last===3||w===3))clear(true);
         last=w;
-        if(!active&&!live&&!layer?.mesh.visible)return;
+        if(!active&&!live&&!layer?.mesh.visible&&!climate.roofSlide)return;
       }else if(!active||last!==w){
         if(last)clear(!visible&&w===3);
         last=active?w:0;
@@ -372,22 +380,22 @@ const Windshield=(()=>{
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;
-      if(!moving&&acc<(mobile?.029:.015))return;
+      if(!moving&&!climate.roofSlide&&acc<(mobile?.029:.015))return;
       const elapsed=acc;acc=0;
       const snow=w===3,wind=Math.min(1.65,kmh/87);
-      if(snow){
+      if(snow||climate.roofSlide>0){
         if(!layer){
           layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
           mesh.add(layer.mesh);
         }
-        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide);
+        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide,snow?(climate.fall??1):0);
       }else{
         if(layer?.mesh.visible)layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,0,false);
         grid.fill(-1);
       }
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
       const rain=climate.rainLevel??w;
-      if(active)spawn+=elapsed*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
+      if(active)spawn+=elapsed*(climate.fall??1)*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
       for(;spawn>=1;spawn--){
         const d=pool[cursor];cursor=(cursor+1)%capacity;
         d.life=0;d.u=Math.random();d.v=Math.random();

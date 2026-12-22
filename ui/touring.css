@@ -46,3 +46,10 @@ body.inFilm > :not(#gl):not(#replay){visibility:hidden!important;pointer-events:
 @media(max-width:790px){#pursuit{font-size:11px;top:calc(var(--top) + 8px);padding:6px 9px;left:calc(var(--left) + 131px)}}
 @media(max-width:650px){#pursuit{top:calc(var(--top) + 79px);right:var(--right);left:auto}}
 @media(max-width:540px){#pursuit{top:calc(var(--top) + 162px)}}
+
+@media (max-width:950px) {
+ body:not(.walking) #tourHud { top:calc(var(--dial-top) + 81px); max-width:48vw; left:60% }
+}
+@media (max-width:670px) {
+ body:not(.walking) #tourHud { top:calc(var(--dial-top) + 110px); left:auto; right:var(--right); transform:none; max-width:55vw }
+}

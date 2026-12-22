@@ -9,23 +9,65 @@ const CarCare=(()=>{
  const outside=[19,11,7,-8,-16];
  // Centre, edge, sill, rear, left and right glass. Temperatures in
  // degrees C and coverage fractions in [0,1]. Ice is never a wiper mask.
+ // The rear wiper, seat and de-icers share the simulation clock and
+ // auxiliary electrical supply. Instantaneous loads aren't saved as timers.
+ function accessories(c,s,w,dt){
+  const k=c.equipment,v=Math.hypot(s.v||0,s.vl||0),air=outside[w]??19;
+  const fall=s.roofCover?0:w===3?s.flurry??1:w===1||w===2?s.rainfall??w:0;
+  const winter=w>=3,open=Math.max(s.windowGap||0,s.doorGap||0,s.brokenWindow||0);
+  const power=!!s.on&&c.battery>.014,warm=power&&k.comfort;
+  const airflow=1+v*.032+(s.roofCover?0:s.wind||0)*.05;
+  const cabin=c.cabin??air;
+  k.seatC=approach(k.seatC??cabin,warm?36:cabin,dt,warm?27:88);
+  k.wheelC=approach(k.wheelC??cabin,warm?32:cabin,dt,warm?18:46);
+  k.mirrorC=approach(k.mirrorC??air,air+(power&&c.rearHeat?39/airflow:0),dt,10/airflow);
+  k.mirrorIce=clamp(k.mirrorIce+dt*(clamp(-k.mirrorC/8)*(.003+fall*.012)*(1-k.mirrorIce)-
+   clamp(k.mirrorC/6)*.12));
+  k.lensC=approach(k.lensC??air,air+(s.lampPower?18:0)/airflow,dt,16/airflow);
+  const splash=s.road?clamp(v*.065)*((s.slush||0)+.12*(s.water||0)+.68*(s.brine||0)):0;
+  k.lensIce=clamp(k.lensIce+dt*(clamp(-k.lensC/7)*(.003+.018*fall+.024*splash)-
+    .087*clamp(k.lensC/7)-.14*c.rinse));
+  k.salt=clamp(k.salt+dt*((winter||s.slush>.01)?(.004+.022*(s.brine||0))*splash:0)-dt*(.035*c.rinse+(!winter?.003*fall:0)));
+  k.insideWater=clamp(k.insideWater+dt*(.009*open*fall*(1+v*.034)-
+   (.002+(c.fan&&power?.008:0)+(s.acRunning?.011:0))*k.insideWater));
+  s.lensTransmission=clamp(1-.53*k.lensIce-.23*k.salt-.21*c.side)*(1-.28*(s.snowPanels?.[0]?.snowCover||0));
+  if(!power)return;
+  const rear=c.zones[3];
+  const enabled=k.rearWiper||s.sel==='R'&&fall>.1;
+  const stuck=rear.ice>.48&&(rear.temp??air)<0;
+  const a=k.rearCycle;
+  if(a===0)k.rearWait=Math.max(0,k.rearWait-dt);
+  if(!stuck&&(enabled||a>0)){
+   if(a>0||k.rearWait<=0){
+    k.rearCycle=a+dt/(1.31+.6*rear.ice);
+    if(k.rearCycle>=1){k.rearCycle=0;k.rearWait=1.35;}
+   }
+  }
+  const blade=.5-.5*Math.cos(6.283185*k.rearCycle);
+  s.rearSweep=Math.abs(blade-k.rearAngle)/Math.max(.001,dt);
+  k.rearAngle=blade;
+  if(s.rearSweep>.01)k.rearClear=1;
+  else k.rearClear=clamp(k.rearClear-dt*(.023+.22*fall));
+ }
  function thermal(c,dt,s,wx,speed,occupied){
   const ambient=outside[wx.w]??19;
   const power=!!s.on,heat=power&&c.electric,flow=clamp((c.blower??3)/3);
   const air=clamp((c.temperature-8)/56);
   const hot=power&&c.fan?air*flow:0;
-  const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot;
-  c.cabin=approach(c.cabin??ambient,target,dt,hot?22:65);
+  const gap=clamp(Math.max(s.windowGap||0,s.doorGap||0,s.brokenWindow||0));
+  wx.windowGap=s.windowGap||0;
+  const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot*(1-gap*.74);
+  c.cabin=approach(c.cabin??ambient,target,dt,gap>.01?13/(1+gap*speed*.2):hot?22:65);
   const riders=Math.max(0,Math.min(4,s.passengerCount||0));
-  const precipitation=wx.w>=1&&wx.w<=3;
+  const precipitation=(wx.fall??1)>0&&wx.w>=1&&wx.w<=3;
   c.wetClothes=approach(c.wetClothes,occupied&&precipitation&&speed<.5?.28+riders*.18:0,dt,precipitation?55:180);
-  const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+riders*.035+c.wetClothes*.09+
-    (c.recirc?.075:0)-(power&&c.ac&&ambient>1?.36*flow:0));
+  const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+.21*c.equipment.insideWater+riders*.035+c.wetClothes*.09+
+    (c.recirc?.075:0)-(power&&c.ac&&ambient>1&&(s.acCharge??1)>.22?.36*flow:0)-gap*.12);
   c.humidity=approach(c.humidity??humidity,humidity,dt,8);
   c.dew=c.cabin-(1-c.humidity)*20;
   const chill=1/(1+speed*.012);
   const duct=hot*(c.direction===1?.18:c.direction===2?.52:1);
-  const winter=ambient<0,liquid=wx.w===1||wx.w===2||c.rinse>0;
+  const winter=ambient<0,liquid=precipitation&&wx.w<=2||c.rinse>0;
   for(let i=0;i<c.zones.length;i++){
    const z=c.zones[i],rear=i===3;
    const side=i>=4;
@@ -53,7 +95,7 @@ const CarCare=(()=>{
   c.washerFrozen=c.nozzle<=(c.summerWash?0:-25);
   c.frozen=c.frozen?base.ice>.16&&base.temp<3:base.ice>.56&&base.temp<0;
   wx.stuck=c.frozen;
-  wx.bladeLoad=clamp(base.ice*.8+(wx.w===3?.19:0));
+  wx.bladeLoad=clamp(base.ice*.8+(wx.w===3?.19*(wx.fall??1):0));
   wx.blower=c.fan&&power?flow:0;
   wx.glassTemp=centre.temp;
   wx.coastWater=true;
@@ -64,29 +106,37 @@ const CarCare=(()=>{
  }
  function create(finish){
   const c={zones:Array.from({length:6},()=>({temp:null,ice:0,water:0,inside:0})),wetClothes:0,
+   equipment:{comfort:false,rearWiper:false,seatC:null,wheelC:null,mirrorC:null,lensC:null,
+    lensIce:0,mirrorIce:0,salt:0,insideWater:0,rearCycle:0,rearWait:0,rearAngle:0,rearClear:0},
    battery:1,oilTemp:null,gearTemp:null,electric:false,rearHeat:false,ac:false,recirc:false,summerWash:false,blower:3,direction:0,setpoint:22,
    temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
   function start(s,w){
    const cold=clamp(-(c.temperature??outside[w])/22);
-   if(c.battery<.08+.14*cold)return false;
+   if(c.battery*(s.startPower??1)<.08+.14*cold)return false;
    c.battery=clamp(c.battery-.007-.011*cold);
-   s.crank=s.startDuration=.9+.55*cold+.24*(1-c.battery);
+   s.crank=s.startDuration=(.9+.55*cold+.24*(1-c.battery))*(s.startTime??1);
    return true;
   }
   function engine(s,w,dt,trial=false){
+   const delta=(s.windowOpen?1:0)-(s.windowGap||0);
+   s.windowGap=clamp((s.windowGap||0)+Math.sign(delta)*Math.min(Math.abs(delta),dt*.71));
    const ambient=outside[w]??19;
    if(!c.started)c.temperature=ambient;
    if(s.on)c.started=true;
-   const accessories=(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
-   c.battery=clamp(c.battery+dt*(s.on?.00084:-.000016)-dt*accessories*.00014);
+   s.rearSweep=0;
+   s.acRunning=!!(s.on&&c.ac&&ambient>1&&(s.acCharge??1)>.22);
+   s.cabinHumidity=c.humidity??.5;
+   accessories(c,s,w,dt);
+   const load=(s.on&&c.equipment.comfort?1.2:0)+(s.rearSweep>.01?.23:0)+(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
+   c.battery=clamp(c.battery+dt*(s.on?.0011*(s.chargeRate??1)-.00026:-.000016)-dt*load*.00014);
    c.oilTemp=approach(c.oilTemp??ambient,s.on?c.temperature+10+17*s.thr:ambient,dt,s.on?49:260);
-   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr:ambient,dt,s.on?110:290);
+   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr+(trial?0:s.gearHeat||0):ambient,dt,s.on?(s.gearHeat>55?48:110):290);
    s.oilC=c.oilTemp;s.gearC=c.gearTemp;
    s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
-   const loss=1-clamp(s.fluidCoolant??1);
+   const loss=1-clamp(s.fluidCoolant??1)*clamp(s.heatTransfer??1);
    const warmup=86/(1+1.45*s.thr);
-   const target=s.on?91+loss*(67+25*s.thr):ambient;
+   const target=s.on?91+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
    c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
    s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
    s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
@@ -112,7 +162,7 @@ const CarCare=(()=>{
    const drying=c.fan&&s.on&&c.blower>0&&c.direction!==1;
    const fog=clamp((c.dew-c.zones[0].temp)/5);
    const target=drying||!occupied?0:clamp(.028*(s.passengerCount||0)+.05*c.wetClothes+Math.max(fog,humid*(1-.86*air)*
-    (1-.27*clamp(speed/26)))+(c.recirc?.09:0)-(c.ac&&s.on?.32:0));
+    (1-.27*clamp(speed/26)))+(c.recirc?.09:0)-(s.acRunning?.32:0));
    c.mist=approach(c.mist,target,dt,drying?(3.6-2.2*air)*3/c.blower:occupied?19:40);
    let dose=0;
    if(!s.free&&speed>.5)for(const t of wheels){
@@ -120,7 +170,7 @@ const CarCare=(()=>{
     const rate=deposits[t.kind]||0;
     dose+=rate*.25*speed*dt*(1+t.depth+t.spin*.85);
    }
-   const rinse=wx.w===2?.014:wx.w===1?.004:0;
+   const rinse=(wx.fall??1)*(wx.w===2?.014:wx.w===1?.004:0);
    const load=c.film*Math.exp(-rinse*dt)+dose;
    // Dirt keeps accumulating in recently wiped arcs even after the
    // unswept corners have reached saturation.
@@ -129,6 +179,7 @@ const CarCare=(()=>{
    c.side=clamp(c.side*Math.exp(-rinse*.7*dt)+1.45*dose);
   }
   function parked(wx){
+   if(wx.linkDamage>=1){c.cycles=0;wx.washRun=false;return;}
    if(wx.washRun&&wx.from>0&&wx.cyc===0)c.cycles=Math.max(0,c.cycles-1);
   }
   function stopBay(){c.foam=c.rinse=0}
@@ -143,9 +194,10 @@ const CarCare=(()=>{
    c.film=clamp(c.film-loss);c.side=clamp(c.side-loss);
    if(elapsed<6)return false;
    for(const z of c.zones){z.ice=0;z.water=1;}c.frozen=false;
+   c.equipment.salt=c.equipment.lensIce=c.equipment.mirrorIce=0;
    finish.set(0,0,1,0);c.film=c.side=c.jet=c.cycles=c.wet=0;stopBay();return true;
   }
-  return {c,start,engine,spray,climate,parked,wash,stopBay,repaired(){c.battery=1;if(c.temperature>91)c.temperature=91;}};
+  return {c,start,engine,spray,climate,parked,wash,stopBay,repaired(){c.battery=1;if(c.gearTemp>95)c.gearTemp=95;if(c.temperature>91)c.temperature=91;}};
  }
  function inBay(x,z,yaw,speed){
   return Math.abs(x)<.44&&Math.abs(z)<.85&&Math.abs(Math.sin(yaw))<.23&&speed<.22;
@@ -174,7 +226,7 @@ const CarCare=(()=>{
    expiry+=loss;
    if((!moving||!film)&&!loss&&film>=prev){prev=film;return}
    const low=Math.min(wx.from,wx.a),high=wx.peak?1.95:Math.max(wx.from,wx.a);
-   const clean=c.wet>0?1:wx.w===2?.76:wx.w===1?.56:.11;
+   const clean=c.wet>0?1:wx.fall===0?.11:wx.w===2?.76:wx.w===1?.56:.11;
    const target=Math.round(clean*film);
    let changed=false;
    for(let i=0;i<n;i++){
@@ -194,6 +246,7 @@ const CarCare=(()=>{
  // leave a second, floating window. Both meshes share model coordinates.
  function surfaces(T,patch,XM,U,c,M,axis,u0,v0,width,height,blades,mobile){
   const sheet=pane(T,width,height,blades,mobile);
+  const opening={value:0},glassFilm={value:new T.Vector4()},rearBlade={value:new T.Vector2()};
   const inner={value:new T.Vector4()},lateral={value:new T.Vector4()};
   const ice={value:new T.Vector4()},weather={value:new T.Vector4()},service={value:new T.Vector4()};
   const patched=new Set();
@@ -201,7 +254,7 @@ const CarCare=(()=>{
    if(!mat||patched.has(mat))return;
    patched.add(mat);
    patch(mat,'care-'+kind,sh=>{
-    Object.assign(sh.uniforms,{careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
+    Object.assign(sh.uniforms,{careOpening:opening,glassFilm,rearBlade,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
@@ -209,8 +262,13 @@ const CarCare=(()=>{
     sh.vertexShader='uniform mat4 careFrame,careInverse; varying vec3 careP,careLocal;\n'+sh.vertexShader.replace(
      '#include <project_vertex>','careP=('+position+').xyz;careLocal=transformed;\n#include <project_vertex>');
     let code='';
+    if(glass){
+     sh.vertexShader='attribute float driverPane;varying float slideMask;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nslideMask=driverPane;');
+     sh.fragmentShader='uniform vec4 glassFilm; uniform vec2 rearBlade; uniform float careOpening; varying float slideMask;\n'+sh.fragmentShader;
+    }
     if(glass)code=`
-     if(dot(careState+careIce+careInner+careLateral,vec4(1.))+careWash.x+careWash.y>.002){
+     if(slideMask>.5&&careOpening>0.&&careP.y>1.64-.54*careOpening)discard;
+     if(dot(glassFilm,vec4(1.))+rearBlade.x+dot(careState+careIce+careInner+careLateral,vec4(1.))+careWash.x+careWash.y>.002){
      bool frontPane=careP.z<-.55&&abs(careP.x)<.80;
      vec2 q=frontPane?(vec2(careP.x,dot(careP,careAxis))-careBounds.xy)/careBounds.zw:
        vec2(careP.z*.42+careP.x*.57,(careP.y-.94)*1.63);
@@ -232,6 +290,23 @@ const CarCare=(()=>{
      float water=careWash.y*smoothstep(.45,.95,texture2D(careNoise,q*vec2(1.3,.17)+vec2(0.,careWash.z*.56)).b);
      vec3 filmTint=mix(vec3(.32,.21,.11),vec3(.66,.72,.76),careSoil.w);
      bool rearPane=careP.z>1.3&&abs(careP.x)<.81;
+     if(!frontPane){
+      float film=rearPane?glassFilm.x:(careP.x<0.?glassFilm.y:glassFilm.z);
+      vec2 stream=vec2(q.x*2.8+careP.x*.71,q.y*.78);
+      float drop=smoothstep(.63,.91,texture2D(careNoise,stream+vec2(0.,careWash.z*.056)).b);
+      float cleared=0.;
+      if(rearPane){
+       vec2 arm=vec2(careP.x,careP.y-1.09);
+       float phi=atan(arm.y,arm.x),r=length(arm);
+       float arc=step(.16,phi)*step(phi,2.98)*step(.075,r)*step(r,.62);
+       cleared=arc*rearBlade.y;
+       if(arc>.5&&abs(phi-(.19+2.76*rearBlade.x))*r<.012){
+        outgoingLight=vec3(.014,.017,.018);diffuseColor.a=.98;
+       }
+      }
+      dust=dust*(1.-.68*cleared)+glassFilm.w*(.05+.17*fleck.r);
+      water+=film*(.035+.29*drop)*(1.-.96*cleared);
+     }
      float sill=1.-smoothstep(.02,.25,q.y);
      float frozen=frontPane?mix(mix(careIce.x,careIce.y,border),careIce.z,sill):
        (rearPane?careIce.w:(careP.x>0.?careLateral.x:careLateral.y));
@@ -276,7 +351,21 @@ const CarCare=(()=>{
    mat.needsUpdate=true;
   }
   for(const root of [XM.root,XM.cab])root?.traverse(o=>{
-   if(o.name==='Body_8')install(o.material,'glass');
+   if(o.name==='Body_8'){
+    const g=o.geometry;
+    if(g.attributes.position&&!g.attributes.driverPane){
+     const labels=new Float32Array(g.attributes.position.count);
+     // Use the same GLB ranges as breakage. The windshield overlaps
+     // the driver's window in projection and must never be clipped.
+     const spec=typeof CarDamage!=='undefined'?CarDamage.pieces.leftGlass.Body_8:null;
+     if(spec&&g.index?.count===spec[0]*3){
+      const [start,end]=spec[1];
+      for(let i=start*3;i<end*3;i++)labels[g.index.getX(i)]=1;
+     }
+     g.setAttribute('driverPane',new T.BufferAttribute(labels,1));
+    }
+    install(o.material,'glass');
+   }
    if(o.material?.name==='CARPAINT')install(o.material,'paint');
   });
   // DISK is also used on the body. Isolate its wheel instances before
@@ -291,11 +380,14 @@ const CarCare=(()=>{
    if(['TIRE','DISK','material'].includes(o.material?.name))install(o.material,'wheel');
   });
   const render=wx=>{
+   opening.value=wx.windowGap||0;
    sheet.tick(c,wx);
    weather.value.set(c.film,c.side,c.mist,c.jet);
    const [centre,edge,base,rear,left,right]=c.zones;
    inner.value.set(centre.inside,edge.inside,base.inside,rear.inside);
-   lateral.value.set(left.ice,right.ice,left.inside,right.inside);
+   glassFilm.value.set(rear.water,left.water,right.water,c.equipment.salt);
+   rearBlade.value.set(c.equipment.rearAngle,c.equipment.rearClear);
+   lateral.value.set(right.ice,left.ice,right.inside,left.inside);
    ice.value.set(centre.ice,edge.ice,base.ice,rear.ice);
    service.value.set(c.foam,c.rinse,wx.t,c.rearHeat?clamp((rear.temp+8)/12):0);
   };

@@ -84,6 +84,7 @@ const Potholes=(()=>{
     }
     g.setDrawRange(0,0);
     const mat=new T.ShaderMaterial({
+      extensions:{derivatives:true},
       uniforms:{...U,...uniforms,...T.UniformsUtils.clone(T.UniformsLib.fog),gravel:{value:asphalt.map}},
       fog:true,side:T.DoubleSide,
       vertexShader:`
@@ -95,10 +96,10 @@ const Potholes=(()=>{
         void main(){
           float water=max(0.,basin.y-basin.z*(1.-pitFill.x-pitFill.z));
           float frozen=max(0.,basin.y-basin.z*(1.-pitFill.z));
-          float packed=min(basin.y,pitFill.y);
+          float snowHeight=min(basin.y,pitFill.y);
           world=position;
-          world.y+=max(water,packed);
-          info=vec3(basin.x,water-frozen,packed);
+          world.y+=max(water,snowHeight);
+          info=vec3(basin.x,water-frozen,snowHeight);
           glaze=frozen;
           vec4 mvPosition=viewMatrix*vec4(world,1.);
           gl_Position=projectionMatrix*mvPosition;
@@ -201,12 +202,17 @@ const Potholes=(()=>{
     function liquid(x,z){
       return fill.x>0?Math.max(0,holes.sample(x,z,fill.x+fill.z)-Math.max(fill.y,solid(x,z))):0;
     }
+    function rut(x,z){return road.rut?.(x,z)||0;}
     function glaze(x,z){
-      return clamp((solid(x,z)-fill.y)/.009);
+      const frozen=Math.max(solid(x,z),fill.z*rut(x,z)*.66);
+      return clamp((frozen-fill.y)/.009);
     }
     function wheel(t){
       const h=t.sf===0?holes.sample(t.x,t.z):0;
-      t.roadY=-Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)));
+      const track=t.rut=t.sf===0?rut(t.x,t.z):0;
+      const patch=t.sf===0?(road.wear?.(t.x,t.z)||0):0;
+      t.roadY=patch*clamp(1-fill.y/.015)-Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)),track*(1-fill.z)-fill.y);
+      if(track>0)t.depth=Math.max(t.depth||0,clamp((track*fill.x-fill.y)/.036));
       if(fill.y>0&&h>.006&&!(t.holeDepth>.006))t.snowKick=Math.min(h,fill.y);
       t.holeDepth=h;
       const now=h?liquid(t.x,t.z):0;
@@ -230,7 +236,7 @@ const Potholes=(()=>{
       t.pool=now;
     }
     function pool(x,z){
-      return Math.min(1,liquid(x,z)/.036);
+      return clamp(Math.max(liquid(x,z),rut(x,z)*fill.x-fill.y)/.036);
     }
     return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze};
   }

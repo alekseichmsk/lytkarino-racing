@@ -53,9 +53,13 @@ const Tyres=(()=>{
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
-        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
+        const sheltered=st.coverAt?.(w.x,w.z);
+        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water*(sheltered?.12:1):0;
         if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
-        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3?weather:0,w.depth);
+        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3&&!sheltered?weather:0,w.depth);
+        const original=w.kind;
+        const exposed=original===8?(st.clearedTyres?.[i]||0):original===9?.68*(st.saltedTyres?.[i]||0):0;
+        if(exposed>.55)w.kind=5;
         const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
@@ -79,7 +83,9 @@ const Tyres=(()=>{
         const slide=front?0:(st.slide||0)*st.thr;
         // Reverse has a lower force cap. Use its own demand range for
         // wheel flare without raising the force that moves the vehicle.
-        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd);
+        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd)&&
+          (st.mechanics?.axles[i]??0)<1&&(st.lockMode!==1||(st.mechanics?.axles[i^1]??0)<1)&&
+          (front||(st.mechanics?.shaft??0)<1)&&(!st.manual||st.clutch>.01);
         const stall=driven?load*ramp(use,reverse?.08:.24,reverse?.34:.94):0;
         const excessLimit=Math.max(4,14-speed*.23);
         const solved=rotor?.omega!=null;
@@ -110,8 +116,11 @@ const Tyres=(()=>{
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
         set.extra+=w.spinSpeed*(st.rwd||st.fwd?.5:front?.18:.32);
-        contacts[w.kind]+=.25;
-        scrub[w.kind]+=.25*w.slip;
+        contacts[original]+=.25*(1-exposed);
+        scrub[original]+=.25*w.slip*(1-exposed);
+        if(exposed){
+          contacts[5]+=.25*exposed;scrub[5]+=.25*w.slip*exposed;
+        }
         set.wet+=w.depth*.25;
       }
       st.spin=set.spin;

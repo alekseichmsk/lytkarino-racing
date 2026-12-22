@@ -122,6 +122,7 @@ const CityWindows = (() => {
       m.emissive.setRGB(1,1,1);
       m.emissiveIntensity=0;
       m.userData.rooms=true;
+      m.extensions={...m.extensions,derivatives:true};
       m.onBeforeCompile=shader=>{
         // One sample replaces the old emissive map. The same tile on a
         // different floor/side has independent, camera-stable room lights.

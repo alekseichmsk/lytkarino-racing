@@ -4,16 +4,24 @@ const VehicleSave=(()=>{
  'use strict';
  const key='lytkarino.x5.condition.v1';
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
- const tyre='wear heat puncture flat studs';
+ const tyre='wear heat puncture flat studs sidewall';
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
  const spills='level hole x z';
- function create({s,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+ function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+  const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
+    lensIce:0,mirrorIce:0,salt:0,insideWater:0});
+  const snowRow=z=>[z?.loose??0,z?.packed??0,z?.ice??0];
   function capture(){
    const c=care.c;
-   return {version:2,booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
-    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
-    dirt:finish.toArray(),snow:['loose','packed','ice'].map(k=>pack.body[k]||0),
+   const kit=equipment();
+   for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
+   return {version:2,kit,service:[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+    environment:{slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
+     rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
+    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
+    dirt:finish.toArray(),snow:snowRow(pack.body),
+    snowPanels:Array.from({length:4},(_,i)=>snowRow(pack.panels?.[i])),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
     fluids:Object.fromEntries(Object.entries(fluids.reservoirs).map(([id,r])=>[id,pick(r,spills)])),
     oilWear:fluids.wear,overheated:!!s.fluidOverheat,diffTemp:s.diffTemp,
@@ -34,13 +42,18 @@ const VehicleSave=(()=>{
    if(!v.hits.every(h=>Array.isArray(h)&&
      (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
       h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
+   if(!Array.isArray(v.service)||v.service.length&&(!pack.service||!WinterService.valid(v.service)))return false;
+   if(service&&!service.valid(v.modules))return false;
    const baseline=capture();
-   if(!matches({...v,hits:[]},{...baseline,hits:[]}))return false;
+   if(!matches({...v,hits:[],service:[]},{...baseline,hits:[]}))return false;
+   if(powertrain&&(!fraction(v.mechanics,'wear clutchWear shaft water intercooler')||
+      !v.mechanics.axles.every(unit)||!between(v.mechanics.clutchC,-80,1000)))return false;
    return [v.weather,v.wiper].every(n=>Number.isInteger(n)&&between(n,0,4))&&
-    between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&
+    fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush frozenSlush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
+    between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&v.snowPanels.every(row=>row.every(unit))&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
-    fraction(v.blades,'wear heat')&&unit(v.care.wetClothes)&&
-    v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs'))&&
+    fraction(v.blades,'wear heat damage')&&unit(v.care.wetClothes)&&
+    v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
@@ -48,6 +61,7 @@ const VehicleSave=(()=>{
   }
   function save(){
    const data=capture();
+   if(pack.service&&wx.w>=3)data.service=pack.service.snapshot(s);
    if(!valid(data))return false;
    storage().setItem(key,JSON.stringify(data));return true;
   }
@@ -65,16 +79,48 @@ const VehicleSave=(()=>{
     data.booster=1;
     data.care={...data.care,wetClothes:0};
    }
+   if(service&&data?.version===2&&!Object.hasOwn(data,'modules'))data.modules=service.fresh();
+   if(powertrain&&data?.version===2&&!Object.hasOwn(data,'mechanics'))data.mechanics=powertrain.fresh();
+   if(data?.version===2&&Array.isArray(data.tyres)){
+    for(const tyre of data.tyres)if(tyre&&typeof tyre==='object'&&!Object.hasOwn(tyre,'sidewall'))tyre.sidewall=0;
+   }
+   if(data?.version===2&&!Object.hasOwn(data,'environment')){
+    data.environment={slush:0,windowOpen:false,windowGap:0,flurry:data.weather===3?1:0,
+     rainfall:data.weather===1||data.weather===2?data.weather:0};
+   }
+   if(data?.version===2&&data.fluids&&typeof data.fluids==='object'&&
+    !Object.hasOwn(data.fluids,'ac')&&fluids.reservoirs.ac){
+    const {cap,x,z}=fluids.reservoirs.ac;
+    data.fluids.ac={level:cap,hole:0,x,z};
+   }
+   if(data?.version===2&&!Object.hasOwn(data,'kit'))data.kit=equipment();
+   if(data?.version===2&&data.environment&&typeof data.environment==='object'&&!Object.hasOwn(data.environment,'frozenSlush'))data.environment.frozenSlush=0;
+   if(data?.version===2&&data.blades&&typeof data.blades==='object'&&!Object.hasOwn(data.blades,'damage'))data.blades.damage=0;
+   if(data?.version===2&&!Object.hasOwn(data,'service'))data.service=[];
+   if(data?.version===2&&!Object.hasOwn(data,'snowPanels')&&Array.isArray(data.snow))
+    data.snowPanels=Array.from({length:4},()=>data.snow.slice());
    if(!valid(data))return false;
-   repair();s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
+   repair();
+   pack.service?.restore(data.service);
+   if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
+   Object.assign(s,data.environment,{lastWeather:data.weather});
+   wx.windowGap=s.windowGap;
+   if(powertrain)s.mechanics=data.mechanics;
+   if(service)s.modules=data.modules;
+   s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
    weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
    if(pits)pits.fill.set(data.roadWater,0,data.roadIce);
-   wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;
+   wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;wx.linkDamage=data.blades.damage;
    wx.glass?.clear();wx.surface?.reset?.();
    Object.assign(care.c,data.care,{cycles:0,jet:0,delay:0,wet:0,overflow:0});
    finish.fromArray(data.dirt);
    [pack.body.loose,pack.body.packed,pack.body.ice]=data.snow;
    pack.body.snowCover=Math.min(1,pack.body.loose+.92*pack.body.packed);
+   pack.panels?.forEach((z,i)=>{
+    [z.loose,z.packed,z.ice]=data.snowPanels[i];
+    z.snowCover=Math.min(1,z.loose+.92*z.packed);
+   });
+   s.roofSnow=pack.body.snowCover;s.snowPanels=pack.panels;s.roofSlide=wx.roofSlide=0;
    data.zones.forEach((z,i)=>Object.assign(care.c.zones[i],z));
    for(let i=0;i<4;i++){
     Object.assign(s.casings[i],data.tyres[i]);Object.assign(s.brakes[i],data.brakes[i]);

@@ -81,7 +81,7 @@ test('repeated map crossings release geometry and settle to the same working set
 test('desktop maximum is opt-in and saved desktop choices cannot bypass phone limits',()=>{
   const src=read('game.js');
   const get=(mobile,Q,saved)=>runInNewContext(src.slice(src.indexOf('const GPRE='),src.indexOf('function gsetSave'))+'\n({GSET,GPRE,PCMAX})',
-    {Q,mobile,APPLE:mobile,navigator:{userAgent:mobile?'iPhone':''},localStorage:{getItem:()=>JSON.stringify(saved)}});
+    {Q,mobile,boot:{name:'',safe:false},APPLE:mobile,navigator:{userAgent:mobile?'iPhone':''},localStorage:{getItem:()=>JSON.stringify(saved)}});
   const pc=get(false,'?gq=max');
   assert.equal(pc.PCMAX,true);
   assert.ok(pc.GSET.dist>pc.GPRE.ultra.dist);
