@@ -30,7 +30,7 @@ const CarCare=(()=>{
   k.salt=clamp(k.salt+dt*((winter||s.slush>.01)?(.004+.022*(s.brine||0))*splash:0)-dt*(.035*c.rinse+(!winter?.003*fall:0)));
   k.insideWater=clamp(k.insideWater+dt*(.009*open*fall*(1+v*.034)-
    (.002+(c.fan&&power?.008:0)+(s.acRunning?.011:0))*k.insideWater));
-  s.lensTransmission=clamp(1-.53*k.lensIce-.23*k.salt-.21*c.side);
+  s.lensTransmission=clamp(1-.53*k.lensIce-.23*k.salt-.21*c.side)*(1-.28*(s.snowPanels?.[0]?.snowCover||0));
   if(!power)return;
   const rear=c.zones[3];
   const enabled=k.rearWiper||s.sel==='R'&&fall>.1;

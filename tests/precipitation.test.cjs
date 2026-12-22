@@ -280,3 +280,17 @@ test('only a sustained forced stall damages the linkage and failure survives tha
   }
  }
 });
+
+test('a one-frame roof slide reaches cold glass at high frame rates even after snowfall stops',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const tick=shed=>sheet.tick(1/120,4,35,true,720,[],0,0,false,{coastWater:true,roofSlide:shed,glassTemp:-4,fall:0});
+ tick(.23);
+ const layer=sheet.mesh.getObjectByName('Windshield snowpack');
+ assert.ok(layer.visible);
+ const data=layer.material.uniforms.frost.value.image.data;
+ const max=()=>data.reduce((peak,n,i)=>i%4?peak:Math.max(peak,n),0);
+ const amount=max();assert.ok(amount>70);
+ for(let i=0;i<15;i++)tick(0);
+ assert.equal(max(),amount);
+ sheet.clear();assert.equal(max(),0);
+});

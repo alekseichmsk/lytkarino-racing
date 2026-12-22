@@ -370,7 +370,7 @@ const Windshield=(()=>{
         // thaws. Never reinterpret snow particles as liquid droplets.
         if(last!==w&&(last===3||w===3))clear(true);
         last=w;
-        if(!active&&!live&&!layer?.mesh.visible)return;
+        if(!active&&!live&&!layer?.mesh.visible&&!climate.roofSlide)return;
       }else if(!active||last!==w){
         if(last)clear(!visible&&w===3);
         last=active?w:0;
@@ -380,15 +380,15 @@ const Windshield=(()=>{
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;
-      if(!moving&&acc<(mobile?.029:.015))return;
+      if(!moving&&!climate.roofSlide&&acc<(mobile?.029:.015))return;
       const elapsed=acc;acc=0;
       const snow=w===3,wind=Math.min(1.65,kmh/87);
-      if(snow){
+      if(snow||climate.roofSlide>0){
         if(!layer){
           layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
           mesh.add(layer.mesh);
         }
-        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide,climate.fall??1);
+        layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,climate.roofSlide,snow?(climate.fall??1):0);
       }else{
         if(layer?.mesh.visible)layer.deposit(elapsed,wind,from,to,peak,climate.glassTemp,0,false);
         grid.fill(-1);

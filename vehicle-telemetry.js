@@ -19,6 +19,7 @@ const VehicleTelemetry=(()=>{
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
    bladeBlocked:wx.blocked,linkDamage:wx.linkDamage||0,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
    engine:c.temperature,oil:c.oilTemp,gearbox:c.gearTemp,battery:c.battery,
+   roofSnow:s.roofSnow||0,snowPanels:s.snowPanels?.map(p=>({...p})),
    snowM:s.snowDepth||0,cleared:s.clearedRoad||0,brine:s.brine||0,oilPressure:s.fluidOilPressure,
    fluids:Object.fromEntries(Object.values(fluids.reservoirs).map(r=>[r.id,{litres:r.level,litresPerSec:r.rate,hole:r.hole}])),
    wheels:tyres.wheels.map((w,i)=>{

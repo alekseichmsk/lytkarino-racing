@@ -201,7 +201,7 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
 }
 @media(prefers-reduced-motion:reduce){#restoreCar{animation:none}}
 @media (orientation:landscape) and (max-height:550px) {
- #gaugePanel section { display:grid; grid-template-columns:1fr 1fr; padding:0 10px 5px; column-gap:8px }
+ #gaugePanel section:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; padding:0 10px 5px; column-gap:8px }
  #gaugePanel h3 { grid-column:1/-1; padding:7px 0 3px }
  #gaugePanel div:not([hidden]) { margin:0; padding:4px 0; font-size:10px; flex-direction:column; gap:2px }
  #gaugePanel b { font-size:12px }

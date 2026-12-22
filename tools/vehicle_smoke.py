@@ -112,6 +112,26 @@ def service_drive(browser, output, mobile, preset):
     after = page.evaluate(read)
     assert after['truck'][4] > first['truck'][4] and after['salt'] > 0, after
     print('moving', json.dumps(after), flush=True)
+    # Advance the parked car, keeping traffic still to inspect snow accumulation.
+    zones = page.evaluate('''()=>{
+        for(let i=0;i<60*30;i++)__PHY.step(1/60);
+        return [__ST.roofSnow,...__ST.snowPanels.map(p=>p.snowCover)];
+    }''')
+    print('snow zones', zones, flush=True)
+    assert zones[0] > zones[1] > zones[2] and max(zones[3:]) < zones[0], zones
+    page.wait_for_function('__ST.roofSnow>.7')
+    page.screenshot(path=str(output / 'parked.png'))
+    page.locator('#telemetry').click()
+    panel.get_by_text('Снег на кузове').evaluate("el=>el.scrollIntoView({block:'center'})")
+    page.screenshot(path=str(output / 'panels.png'))
+    page.locator('#telemetry').click()
+    hot = page.evaluate('''()=>{
+        for(let i=0;i<60*175;i++)__PHY.step(1/60);
+        return [__ST.oilC,__ST.roofSnow,...__ST.snowPanels.map(p=>p.snowCover)];
+    }''')
+    print('oil and warm snow zones', hot, flush=True)
+    assert hot[0] > 60 and hot[1] > .9 and hot[2] < .15, hot
+    page.screenshot(path=str(output / 'hot.png'))
     page.keyboard.press('y')
     page.wait_for_function('__WX.w===4 && __traffic.cars.some(a=>a.plow&&!a.lowered)')
     page.keyboard.press('y')

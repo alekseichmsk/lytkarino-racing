@@ -284,6 +284,62 @@ const Snowpack=(()=>{
     const poses=new WeakMap();
     let ground,chunks,season=0,push=0,scatter=0,urgent=false;
     const playerUniform=U.bodySnow.value;
+    // Panel order is also used by the paint shader, garage and instruments.
+    // The old 'body' coat is the roof, which feeds the windshield on braking.
+    const panels=Array.from({length:4},()=>({loose:0,packed:0,ice:0,snowCover:0}));
+    const [hood,tail,left,right]=panels;
+    const panelLoad=U.panelSnow??={value:new T.Vector4()};
+    const panelIce=U.panelIce??={value:new T.Vector4()};
+    function updatePanels(){
+      playerUniform.set(body.snowCover||0,body.ice||0,body.packed||0);
+      panelLoad.value.set(hood.snowCover,tail.snowCover,left.snowCover,right.snowCover);
+      panelIce.value.set(hood.ice,tail.ice,left.ice,right.ice);
+    }
+    function bodyStep(w,dt,p){
+      p.snowPanels=panels;
+      const speed=Math.hypot(p.v,p.vl||0);
+      const fall=p.roofCover?0:(p.flurry??1);
+      const sideWind=p.roofCover?0:((p.windX||0)*Math.cos(p.h)-(p.windZ||0)*Math.sin(p.h));
+      const hot=clamp(((p.oilC??0)-28)/62)/(1+.032*speed);
+      const spray=w===3&&p.road&&!p.free?clamp(speed/14)*clamp((p.snowDepth||0)/.08):0;
+      const melt=dt*hot;
+      coat(body,w,dt,speed,fall);
+      coat(hood,w,dt,speed*1.13,fall*.87);
+      coat(tail,w,dt,speed*.62,fall*.53);
+      coat(left,w,dt,speed*.77,fall*(.14+.25*clamp(-sideWind/9)));
+      coat(right,w,dt,speed*.77,fall*(.14+.25*clamp(sideWind/9)));
+      // Wind and acceleration move existing powder. Bound transfers by
+      // the amount left on the roof; anything not retained falls away.
+      if(body.loose>0){
+        const forward=clamp((-(p.along||0)-4)/6);
+        const back=clamp(((p.along||0)-3)/5);
+        const side=sideWind*.12-(p.alat||0);
+        const slide=Math.min(body.loose,dt*1.26*forward);
+        const rear=Math.min(body.loose-slide,dt*.54*back);
+        const lateral=Math.min(body.loose-slide-rear,dt*.29*clamp((Math.abs(side)-2.6)/5));
+        body.loose-=slide+rear+lateral;
+        if(slide>0)p.roofSlide=clamp((p.roofSlide||0)+.68*slide);
+        hood.loose=clamp(hood.loose+.24*slide);
+        tail.loose=clamp(tail.loose+.72*rear);
+        const flank=side>0?left:right;
+        flank.loose=clamp(flank.loose+.6*lateral);
+        body.snowCover=clamp(body.loose+.92*body.packed);
+      }
+      // The bonnet warms above the engine. Wet snow is pressed into
+      // recesses around the wheel arches and rear bumper.
+      hood.loose=Math.max(0,hood.loose-.051*melt);
+      hood.packed=Math.max(0,hood.packed-.032*melt);
+      hood.ice=Math.max(0,hood.ice-.061*melt);
+      for(const z of panels){
+        if(z!==hood&&spray>0){
+          const retention=1-.7*(p.brine||0);
+          z.packed=clamp(z.packed+dt*spray*retention*(z===tail?.014:.022)*(1-z.packed));
+        }
+        z.snowCover=clamp(z.loose+.92*z.packed);
+      }
+      p.roofSnow=body.snowCover;
+    }
+
     function contact(st,s,c,dt){
       if(season!==3||st.free)return;
       f.contact(st,s,c);
@@ -361,7 +417,7 @@ const Snowpack=(()=>{
       }
       prev.x=a.x;prev.z=a.z;prev.h=a.h;
     }
-    function tick(w,dt,player,cars){
+    function tick(w,dt,player,cars,fixed=false){
       crew?.render(dt,player);
       if(w!==season){
         if(w!==3){
@@ -375,16 +431,12 @@ const Snowpack=(()=>{
         for(const a of cars)poses.delete(a);
         season=w;
       }
-      if(w<3&&!body.snowCover&&!body.ice&&!parked.snowCover&&!U.parkSnow.value)return;
+      const before=playerUniform.x;
+      if(!fixed)bodyStep(w,dt,player);
+      updatePanels();
+      if(w<3&&!parked.snowCover&&!parked.ice&&!U.parkSnow.value&&!cars.some(a=>a.snowCover||a.ice))return;
       const speed=Math.hypot(player.v,player.vl||0);
-      const before=body.snowCover||0;
-      coat(body,w,dt,speed,player.roofCover?0:player.flurry??1);coat(parked,w,dt,0);
-      if(w===3&&body.loose>0&&player.along<-4&&player.v>1){
-        const shed=Math.min(body.loose,dt*(-player.along-4)*.21);
-        body.loose-=shed;body.snowCover=clamp(body.loose+.92*body.packed);
-        player.roofSlide=clamp((player.roofSlide||0)+shed);
-      }
-      playerUniform.set(body.snowCover,body.ice,body.packed);
+      coat(parked,w,dt,0);
       U.parkSnow.value=parked.snowCover;
       for(const a of cars)coat(a,w,dt,Math.abs(a.v||0),road.roof?.(a.x,a.z)?0:player.flurry??1);
       if(w!==3)return;
@@ -407,9 +459,10 @@ const Snowpack=(()=>{
     }
     function cleanBody(){
       body.loose=body.packed=body.snowCover=body.ice=0;
-      playerUniform.set(0,0,0);
+      for(const z of panels)z.loose=z.packed=z.snowCover=z.ice=0;
+      updatePanels();
     }
-    return {tick,contact,cleanBody,body,field:f,service,get resistance(){return push}};
+    return {tick,contact,cleanBody,body,panels,bodyStep,field:f,service,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.

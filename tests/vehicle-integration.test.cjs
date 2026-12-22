@@ -325,3 +325,17 @@ test('garage keeps the nearby treated lane, rejects invalid cells before repair 
  assert.equal(save.load(),false);assert.equal(repairs,1);assert.ok(service.size>0);
  delete raw.service;slot=JSON.stringify(raw);assert.ok(save.load());assert.equal(service.size,0);
 });
+test('garage restores each snow zone and migrates older single-layer coats before applying any changes',()=>{
+ const r=rig();r.tick(1);r.step();
+ const pack={body:{loose:.51,packed:.11,ice:.14},panels:[.2,.3,.4,.7].map(loose=>({loose,packed:.01,ice:.13}))};
+ let slot,repairs=0;
+ const save=A.create({...r,pack,fx:{records:[],restorePanels(){}},
+   storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather:w=>r.wx.w=w,repair(){repairs++}});
+ assert.ok(save.save());pack.panels[3].loose=.1;r.s.roofSlide=.8;
+ assert.ok(save.load());assert.equal(r.s.roofSlide,0);
+ assert.equal(r.s.snowPanels[3].loose,.7);assert.equal(pack.panels[1].ice,.13);
+ const data=JSON.parse(slot);data.snowPanels[2][0]=1.3;slot=JSON.stringify(data);
+ assert.equal(save.load(),false);assert.equal(repairs,1);
+ delete data.snowPanels;slot=JSON.stringify(data);
+ assert.ok(save.load());assert.ok(pack.panels.every(p=>p.loose===.51&&p.ice===.14));
+});

@@ -163,8 +163,9 @@ const RacingGraphics = (() => {
         ` + sh.fragmentShader;
         if(kind==='paint'||kind==='glass'){
           sh.uniforms.bodySnow=uniforms.bodySnow;
+          sh.uniforms.panelSnow=uniforms.panelSnow;sh.uniforms.panelIce=uniforms.panelIce;
           sh.uniforms.panelClock=uniforms.rainClock;
-          sh.fragmentShader='uniform vec3 bodySnow; uniform float panelClock;\n'+sh.fragmentShader;
+          sh.fragmentShader='uniform vec3 bodySnow; uniform vec4 panelSnow,panelIce; uniform float panelClock;\n'+sh.fragmentShader;
           sh.uniforms.carInverse=uniforms.carInverse;
           sh.uniforms.soiling=uniforms.soiling;sh.uniforms.grimeMap=uniforms.grimeMap;
           sh.vertexShader='uniform mat4 carInverse; varying vec3 paintLocal;\n'+sh.vertexShader.replace(
@@ -269,7 +270,7 @@ const RacingGraphics = (() => {
           }
           // A stable mask in vehicle space keeps frost attached to a
           // turning body. Thin ice lingers after loose powder has blown off.
-          if(bodySnow.x+bodySnow.y>.001){
+          if(bodySnow.x+bodySnow.y+dot(panelSnow+panelIce,vec4(1.))>.001){
             vec3 pSnow=paintLocal;
             vec2 uvSnow=pSnow.xz+vec2(.31,.67)*pSnow.y;
             vec3 grit=texture2D(grimeMap,uvSnow*.42).rgb;
@@ -277,8 +278,20 @@ const RacingGraphics = (() => {
             float upSnow=inverseTransformDirection(normal,viewMatrix).y;
             float topSnow=smoothstep(.35,.91,upSnow)*smoothstep(.46,1.04,pSnow.y);
             float frostBand=smoothstep(.29,.83,grit.r+.38*drift);
-            float crust=bodySnow.y*(.22+.61*frostBand)*smoothstep(.26,.64,pSnow.y);
-            float cover=topSnow*smoothstep(.09,.78,bodySnow.x*(.59+.69*drift+.46*grit.b)+bodySnow.z*.52);
+            float hood=smoothstep(.83,1.32,pSnow.z);
+            float tail=smoothstep(1.61,2.13,-pSnow.z);
+            float flank=smoothstep(.64,.98,abs(pSnow.x))*(1.-smoothstep(1.19,1.59,pSnow.y));
+            vec2 snowIce=mix(bodySnow.xy,vec2(panelSnow.x,panelIce.x),hood);
+            snowIce=mix(snowIce,vec2(panelSnow.y,panelIce.y),tail);
+            vec2 sides=pSnow.x>0.?vec2(panelSnow.z,panelIce.z):vec2(panelSnow.w,panelIce.w);
+            snowIce=mix(snowIce,sides,flank);
+            float crust=snowIce.y*(.22+.61*frostBand)*smoothstep(.26,.64,pSnow.y);
+            float sill=(1.-smoothstep(.31,.92,pSnow.y))*max(.69*tail,flank);
+            float arches=1.-smoothstep(.52,.83,length(vec2(abs(pSnow.z-.1)-1.49,pSnow.y-.4)));
+            topSnow=max(topSnow,sill*(.42+.42*arches)*(.61+.52*grit.g));
+            float press=bodySnow.z*.52*(1.-max(flank,max(hood,tail)));
+            float cover=topSnow*smoothstep(.09,.78,snowIce.x*(.59+.69*drift+.46*grit.b)+press);
+            ${kind==='glass'?'float paneRoof=smoothstep(1.43,1.65,pSnow.y)*smoothstep(.69,.95,upSnow);cover*=paneRoof;crust*=paneRoof;':''}
             vec3 frozen=(vec3(.058,.096,.155)+cityFill*vec3(.68,.77,.86))*(.81+.35*grit.g);
             outgoingLight=mix(outgoingLight,frozen*.71+reflection*.28,crust*.72);
             outgoingLight=mix(outgoingLight,frozen,cover*.99);
@@ -602,6 +615,7 @@ const RacingGraphics = (() => {
     const U = {
       soiling:{value:new THREE.Vector4(0,0,0,0)},grimeMap:{value:grimeTexture()},carInverse:{value:new THREE.Matrix4()},rainClock:{value:0},
       bodySnow:{value:new THREE.Vector3()},parkSnow:{value:0},
+      panelSnow:{value:new THREE.Vector4()},panelIce:{value:new THREE.Vector4()},
       serviceMap:{value:null},serviceTile:{value:new THREE.Vector3()},
       powderMap:{value:null},powderTile:{value:new THREE.Vector3()},powderDepth:{value:0},
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},

@@ -140,3 +140,39 @@ test('braking sheds loose roof snow without creating it on a clean car',()=>{
  p.roofSlide=0;p.along=0;pack.tick(3,.05,p,[]);
  assert.equal(p.roofSlide,0);
 });
+
+test('bonnet heat, crosswind, shelter and wheel spray change individual body panels',()=>{
+ const {pack,player:p,U}=setup();
+ Object.assign(p,{v:0,windX:8,windZ:0,oilC:93});
+ for(let i=0;i<20*60;i++)pack.bodyStep(3,1/60,p);
+ const [hood,tail,left,right]=pack.panels;
+ assert.ok(p.roofSnow>.5&&hood.snowCover<.04&&tail.snowCover>.2);
+ assert.ok(right.snowCover>left.snowCover*1.6&&hood.ice<tail.ice);
+ const before=p.roofSnow;
+ p.roofCover=1;pack.bodyStep(3,.02,p);assert.ok(p.roofSnow<=before);
+ pack.cleanBody();p.roofCover=0;p.v=16;p.snowDepth=.11;p.windX=0;
+ for(let i=0;i<600;i++)pack.bodyStep(3,1/60,p);
+ assert.ok(left.packed>.15&&left.packed>tail.packed&&right.packed===left.packed);
+ pack.tick(3,.016,p,[],true);
+ assert.ok(U.panelSnow.value.z===left.snowCover&&U.panelIce.value.y===tail.ice);
+ pack.cleanBody();assert.ok(!pack.panels.some(a=>a.loose+a.packed+a.ice+a.snowCover));
+ assert.equal(U.panelSnow.value.length()+U.panelIce.value.length(),0);
+});
+
+test('only available powder slides onto glass and adjacent panels, without duplication or frame dependence',()=>{
+ function run(patch,hz){
+  const {pack,player:p}=setup();
+  Object.assign(p,{roofCover:1,v:0,alat:0,along:0,...patch});
+  pack.body.loose=.52;
+  for(let i=0;i<hz/2;i++)pack.bodyStep(3,1/hz,p);
+  const total=z=>z.loose+z.packed;
+  const sum=pack.panels.reduce((a,z)=>a+total(z),total(pack.body)+(p.roofSlide||0));
+  assert.ok(sum<=.520001&&pack.body.loose>=-1e-12);
+  return [p.roofSlide||0,...pack.panels.map(total)];
+ }
+ const front=run({along:-9},30),back=run({along:7},60),side=run({alat:-7},60);
+ assert.ok(front[0]>.25&&front[1]>.08&&!front[2]);
+ assert.ok(back[2]>.1&&!back[0]&&!back[1]);
+ assert.ok(side[3]>.04&&!side[4]);
+ for(const [i,v] of run({along:-9},120).entries())assert.ok(Math.abs(front[i]-v)<.005);
+});

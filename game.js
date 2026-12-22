@@ -1645,7 +1645,7 @@ function lightTick(){
  const mask=st.brokenLamps||0;
  const lamps=street.U.lampHealth.value;
  st.lampPower=lights&&!st.dark;
- const transmission=(st.lensTransmission??1)*(1-.28*(street.U.bodySnow.value?.x||0));
+ const transmission=st.lensTransmission??1;
  lamps.set(transmission*(1-(mask&1)),transmission*(1-((mask>>1)&1)),1-((mask>>2)&1),1-((mask>>3)&1));
  if(typeof HB!='undefined'&&((fr&7)===0||mask!==lightTick.mask)){lightTick.mask=mask;lightsUpd();}
  street.U.beamPose.value.set(st.x,st.z,Math.sin(st.h),Math.cos(st.h));
@@ -2164,6 +2164,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   pits.wheel(t);
   if(WX.w===3&&t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
  }
+ if(!DYNO)pack.bodyStep?.(WX.w,dt,st);
  window.__vehicleLog?.tick(dt);
 }
 let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
@@ -2926,7 +2927,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
   L.material.uniforms.uA.value=(.23+.14*strength)*(tod===2?.86:1);
  }
  snowbanks.tick(WX.w,st,dt);
- pack.tick(WX.w,dt,st,traffic.cars);
+ pack.tick(WX.w,dt,st,traffic.cars,true);
  if(WX.w<3&&st.moisture!=null){
   __ROADU.uWetA.value=Math.min(1,st.moisture<=1?.74*st.moisture:.74+.26*(st.moisture-1));
   GND.U.uWet.value=Math.min(1,st.moisture<=1?.6*st.moisture:.6+.4*(st.moisture-1));
@@ -3556,7 +3557,7 @@ const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:(
  pausedAudio=v;
  if(!AU||document.hidden)return;
  (v?AU.ac.suspend():AU.ac.resume()).catch(()=>{});
-}},care,fluids,clearSnow:()=>{pack.cleanBody();WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
+}},care,fluids,clearSnow:()=>{pack.cleanBody();st.roofSlide=st.roofSnow=0;WX.glass?.clear()},finish:street.U.soiling.value,landing:driveFx.landing,car,body,cab,st,XM,WH,traffic,NAV,WX,tyres,repairCar,clearDrivingInput,RENDER,setChase,chasing:()=>chase,hemi,graph:graphTour,hit,roads,DRS,mobile,trial});
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'));
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
