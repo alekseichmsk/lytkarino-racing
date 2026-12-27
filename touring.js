@@ -523,33 +523,7 @@ const Touring=(()=>{
   const bolt=new T.Group();S.add(bolt);bolt.visible=false;
   const white=new T.MeshBasicMaterial({color:0xeaf6ff});
   for(let i=0;i<11;i++)block(bolt,i%2*1.05,9+i*4,0,.18,4.35,.18,white).rotation.z=i%2?.26:-.26;
-  // Sparse depth layers of ground mist fade to zero near the camera.
-  // One transparent draw, never rendered into the road reflection texture.
-  const mist=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
-   transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{tint:{value:S.fog?.color||new T.Color(0x8eacbd)}},
-   vertexShader:`varying vec2 v;varying float fade;
-    void main(){v=uv;vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
-    fade=smoothstep(6.,21.,-p.z)*(1.-smoothstep(42.,77.,-p.z));gl_Position=projectionMatrix*p;}`,
-   fragmentShader:`varying vec2 v;varying float fade;uniform vec3 tint;
-    void main(){vec2 r=2.*v-1.;float k=max(0.,1.-dot(r,r));
-    gl_FragColor=vec4(tint,k*k*fade*.235);
-    #include <encodings_fragment>
-    }`
-  }),14);
-  mist.frustumCulled=false;mist.visible=false;mist.renderOrder=5;S.add(mist);
-  function haze(){
-   mist.visible=c.mist&&DRS.level<4;
-   if(!mist.visible)return;
-   mist.count=DRS.level>1?7:14;
-   for(let i=0;i<mist.count;i++){
-    const x=(i*47+clock*.81-s.x)%114,z=(i*29-s.z)%114;
-    dummy.position.set(s.x+(x+171)%114-57,1.15+Math.cos(i+clock*.18)*.65,s.z+(z+171)%114-57);
-    dummy.rotation.set(0,s.h,0);dummy.scale.set(55,6+(i%4),1);dummy.updateMatrix();mist.setMatrixAt(i,dummy.matrix);
-   }
-   mist.instanceMatrix.needsUpdate=true;dummy.scale.setScalar(1);
-  }
   function atmosphere(dt){
-   haze();
    leaves.visible=c.autumn&&WX.w<3;
    const canopy=window.__IMP?.mm;
    if(canopy?.color&&canopy.userData.autumn!==leaves.visible){

@@ -257,6 +257,24 @@ const CityWeather=(()=>{
     wx.blizzard=st.blizzard;
     wx.snowWet=w===3?smooth(((st.roadTemp??-8)+6)/7):0;
   }
+  // Same two lobes in falling flakes, drifting powder and road mist.
+  // beam.zw is the car's forward axis, x/y are the two front lenses.
+  const headlightShader=`
+    uniform vec4 beam,lampHealth;
+    uniform float power,highBeam;
+    float headlight(vec3 p){
+      vec2 d=p.xz-beam.xy;
+      float z=dot(d,beam.zw)-2.15;
+      float x=dot(d,vec2(beam.w,-beam.z));
+      float range=mix(21.,39.,highBeam);
+      if(z<=0.||z>=range||power<=0.)return 0.;
+      float reach=smoothstep(.02,1.1,z)*(1.-smoothstep(.27*range,range,z));
+      float width=.23+mix(.255,.18,highBeam)*z;
+      vec2 sides=(vec2(x)+vec2(-.76,.76))/width;
+      float y=(p.y-.82+z*mix(.045,.009,highBeam))/(.16+z*mix(.095,.135,highBeam));
+      vec2 cones=1.-smoothstep(vec2(.02),vec2(1.),sides*sides+y*y);
+      return reach*power*min(1.2,dot(cones,lampHealth.xy));
+    }`;
   function winter(T,scene,mobile,road,U){
     // Interleave close flurries and a deeper curtain of fine snow. Both
     // volumes wrap in world space and keep falling as the camera turns.
@@ -269,14 +287,16 @@ const CityWeather=(()=>{
     const mat=new T.ShaderMaterial({
       depthWrite:false,transparent:true,
       uniforms:{roofPose:U.roofPose,roofSize:U.roofSize,driftWind:{value:new T.Vector2()},squall:{value:0},wetFlake:{value:0},clock:{value:0},pixels:{value:0},speed:{value:0},ambient:U.cityFill,beam:U.beamPose,
-        power:U.beamStrength||{value:0}},
+        power:U.beamStrength||{value:0},highBeam:U.highBeam||{value:0},
+        lampHealth:U.lampHealth||{value:new T.Vector4(1,1,1,1)},airVelocity:{value:new T.Vector2()}},
       vertexShader:`
         ${coverShader}
         uniform vec2 driftWind;
         uniform float squall,wetFlake;
         attribute vec4 seed;
-        uniform float clock,pixels,speed,ambient,power;
-        uniform vec4 beam;
+        uniform float clock,pixels,speed,ambient;
+        uniform vec2 airVelocity;
+        ${headlightShader}
         varying vec2 motion;
         varying float opacity,shade,stretch;
         void main(){
@@ -302,11 +322,11 @@ const CityWeather=(()=>{
           if(sheltered(point)||p.z>-.2||(abs(l)<2.57&&abs(r)<1.1&&point.y<1.94)||opacity<.01){
             gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
           }
-          float pool=smoothstep(1.9,4.,l)*(1.-smoothstep(8.,18.,l))*
-             (1.-smoothstep(.48,1.,abs(r)/(1.45+.39*max(0.,l))))*(1.-smoothstep(1.,2.8,point.y));
-          shade=.56+.68*ambient+.7*power*pool;
+          float pool=headlight(point);
+          shade=.49+.68*ambient+.82*pool;
+          opacity*=.88+.23*pool;
           vec3 air=vec3(.81+.63*cos(gust)+.5*cos(phase),-fall,.26-.54*sin(phase));
-          air.xz-=beam.zw*speed;
+          air.xz+=airVelocity*(.49+.13*seed.w)-beam.zw*speed;
           vec3 vel=mat3(viewMatrix)*air;
           vec2 screen=vel.xy-p.xy*vel.z/p.z;
           motion=normalize(screen*vec2(1.,-1.)+vec2(.001));
@@ -366,6 +386,7 @@ const CityWeather=(()=>{
       }
       mat.uniforms.clock.value=clock;
       mat.uniforms.driftWind.value.set(player.driftX||0,player.driftZ||0);
+      mat.uniforms.airVelocity.value.set(player.windX||0,player.windZ||0);
       mat.uniforms.squall.value=player.blizzard||0;
       mat.uniforms.wetFlake.value=smooth(((player.roadTemp??-8)+6)/7);
       mat.uniforms.pixels.value=Math.max(180,height);
@@ -380,5 +401,5 @@ const CityWeather=(()=>{
     }
     return {tick,flakes,tread};
   }
-  return {covers,coverShader,atmosphere,moisture,names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
+  return {covers,coverShader,headlightShader,atmosphere,moisture,names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
 })();

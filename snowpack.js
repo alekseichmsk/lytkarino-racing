@@ -216,7 +216,7 @@ const Snowpack=(()=>{
         varying float clearance;
         uniform vec3 citySky;
         uniform float cityFill,streetLamps,streetSun,beamStrength;
-        uniform vec4 beamPose;
+        uniform vec4 beamPose,lampHealth;
         uniform vec2 streetOrigin;
         uniform sampler2D streetMap;
         varying vec3 world;
@@ -243,6 +243,7 @@ const Snowpack=(()=>{
           float d=dot(car,beamPose.zw),side=abs(dot(car,vec2(beamPose.w,-beamPose.z)));
           float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
             (1.-smoothstep(.32,1.,side/(2.+.35*max(0.,d))));
+          lamp*=mix(lampHealth.x,lampHealth.y,smoothstep(-1.9,1.9,dot(car,vec2(-beamPose.w,beamPose.z))));
           snow+=vec3(.4,.46,.54)*beamStrength*lamp*(1.-.48*rut);
           // Shallow grazing glints along compressed wheel paths.
           float grazing=1.-abs(normalize(cameraPosition-world).y);

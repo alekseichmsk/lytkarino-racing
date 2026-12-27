@@ -1677,7 +1677,8 @@ function lightTick(){
  lamps.set(transmission*(1-(mask&1)),transmission*(1-((mask>>1)&1)),1-((mask>>2)&1),1-((mask>>3)&1));
  if(typeof HB!='undefined'&&((fr&7)===0||mask!==lightTick.mask)){lightTick.mask=mask;lightsUpd();}
  street.U.beamPose.value.set(st.x,st.z,Math.sin(st.h),Math.cos(st.h));
- street.U.beamStrength.value=lights?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
+ street.U.highBeam.value=HB.hi?1:0;
+ street.U.beamStrength.value=lights&&!st.dark?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
  const L=XM.L;if(!XM.ok||!L)return;const indOn2=indOn||LTQ.ih,brk=st.brk>.1||st.held||st.hillTime>0||st.hb||LTQ.brk,tail=lights||tod==2,iL=(st.haz||st.ind===-1)&&indOn2,iR=(st.haz||st.ind===1)&&indOn2,rev=st.sel==='R',night=tod==2?1:tod==1?.6:.25;
  rearGlow(chase&&(brk||tail)&&(tod!==0||WX.w>0),WX.w===3?0:WX.w===4?1:WX.w,(brk?.68:.24)*Math.min(1,night+WX.w*.25),rideHeight);
  BMW.updateLights(L,st.on&&!st.dark,lights&&!st.dark,HB.hi&&!st.dark,tail,brk,iL,iR,rev);
@@ -2214,6 +2215,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   if(WX.w===3&&t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
  }
  if(!DYNO)pack.bodyStep?.(WX.w,dt,st);
+ if(!DYNO)WX.air?.step(WX.w,dt,st,traffic.cars,pack.field,DRS.level);
  window.__vehicleLog?.tick(dt);
 }
 let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
@@ -2849,6 +2851,10 @@ setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0'
 const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,a:0,from:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0};
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
+if(!canvasMode){
+ WX.air=RoadAir.create(THREE,S,mobile,roads,street.U);
+ driveFx.transient.push(WX.air.trails);
+}
 const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U,trees,vegetation.blocked,vegetation.grass);
 WX.covers=covers;window.__WX=WX;
 {// rain streaks: one LineSegments draw call, animated fully in the vertex shader around the camera
@@ -3022,6 +3028,9 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  WX.roofSlide=st.roofSlide||0;st.roofSlide=0;
  pits.tick(st,WX.w,0,WX.rainLevel??w,street.U.powderDepth.value);
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
+ WX.air?.render(WX.w,st,tour.c.mist,DRS.level);
+ // The passing squall also softens the sunset, including at the lowest budget.
+ if(snowing&&SKY.U)SKY.U.uW.value.w=.6+.32*(st.blizzard||0);
  if(GRASS.m)GRASS.m.visible=WX.w<3&&GRASS.hasGrass;
  street.U.waterMix.value=0; // other cameras have their own viewing angles
  if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set((Math.sin(st.h)*st.v-(st.windX||0))*.045,(Math.cos(st.h)*st.v-(st.windZ||0))*.045);}
@@ -3317,6 +3326,7 @@ let previousDestination;
 function trialStop(){
  physicsClock.reset();
  pack.roadStep(0,0,st,traffic.cars);
+ WX.air?.reset();
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();fluids.refuel();fluidStains.clear();st.moisture=undefined;
  Object.assign(st,{v:0,vl:0,vx:0,vz:0,r:0,afR:0,arR:0,beta:0,gs:0,along:0,alat:0,
    thr:0,brk:0,steer:0,frontAngle:0,rearAngle:0,cruise:0,g:0,shift:0,rpm:800,

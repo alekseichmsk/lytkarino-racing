@@ -628,7 +628,7 @@ const RacingGraphics = (() => {
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
-      beamStrength:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
+      beamStrength:{value:0},highBeam:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
       streetMap: {value:map}, streetOrigin: {value:new THREE.Vector2()},
       streetSun: {value:0}, streetLamps: {value:0}
