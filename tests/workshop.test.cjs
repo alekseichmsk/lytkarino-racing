@@ -1,0 +1,201 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const T=require('../lib/three.r149.min.js');
+const read=f=>fs.readFileSync(require.resolve('../'+f+'.js'),'utf8');
+const env={performance:{now:()=>30}};
+const {Workshop,Handling:H,CarCare:C,VehicleFluids:F,VehicleSave:Slot,EngineService:E,Tyres:Y,
+ Touring:V,Powertrain:P,CarDamage:D,Impacts:I,RacingGraphics:G,FrameMeter:M,Snowpack,ServiceView}=vm.runInNewContext(
+ ['graphics','frame-meter','handling','tyres','touring','weather','car-care','vehicle-fluids','vehicle-save','engine-service',
+ 'powertrain','damage','impacts','snowpack','workshop','service-view'].map(read).join('\n')+
+ '\n({Workshop,Handling,CarCare,VehicleFluids,VehicleSave,EngineService,Tyres,Touring,Powertrain,CarDamage,Impacts,RacingGraphics,FrameMeter,Snowpack,ServiceView})',env);
+function garage(){
+ const s={x:14,z:24,h:0,v:0,vl:0,r:0,vx:0,vz:0,steer:0,thr:0,brk:0,road:true,sel:'P',on:false,brakeAmbient:19};
+ const car=new T.Group(),body=new T.Group(),scene=new T.Scene();car.add(body);scene.add(car);
+ const wheels=Array.from({length:4},()=>({sp:new T.Group(),g:new T.Group()}));
+ const damage=D.create(T,scene,{wheels},body,s,{},()=>[],()=>{});
+ const finish=new T.Vector4(0,0,0,0),care=C.create(finish),fluids=F.create(s),service=E.create(s,care,fluids);
+ const wx={w:0,wm:0,cyc:0,a:0,from:0},tyres=Y.create(),mech=V.vehicle(s,{...V.presets});
+ const fx={records:[],damage,repair(){damage.repair();this.records=[];},restorePanels(a){this.records=a;}};
+ const data=new Map(),storage=()=>({setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)});
+ let shop;
+ const repair=()=>{shop?.repaired();fx.repair();mech.repair();H.resetBrakes(s);P.reset(s);fluids.reset(true);care.repaired();service.repair();};
+ repair();fluids.update(.1);care.engine(s,0,.1);care.climate(.1,s,wx,0,tyres.wheels,true);
+ const slot=Slot.create({s,wx,fluids,care,fx,repair,finish,storage,pack:{body:{}},powertrain:P,service:E,weather:w=>wx.w=w,shop:()=>shop});
+ shop=Workshop.create({s,wx,care,fluids,fx,repair,service,slot,storage,tow:()=>true,
+  world:()=>({x:s.x,z:s.z,h:s.h,tod:1}),move:pose=>Object.assign(s,pose)});
+ return {s,shop,care,wx,fluids,fx,slot,data,wheels,damage};
+}
+test('interleaved long frames reduce load, isolated stutter and tab suspension do not',()=>{
+ const g=G.governor();
+ for(let i=0;i<5;i++)g.tick(i===0?2300:16.67,true,true,true);
+ assert.equal(g.level,0);
+ for(let i=0;i<10;i++)g.tick(i%2?480:16.67,true,true,true);
+ assert.equal(g.level,5);assert.equal(g.f,.6);
+ g.tick(20,false,true,true);assert.equal(g.f,1);
+});
+test('telemetry ring computes percentiles and retires a GPU query without blocking',()=>{
+ let deleted=0,ended=0;
+ const gl={getExtension:()=>({TIME_ELAPSED_EXT:100}),isContextLost:()=>false,createQuery:()=>({}),
+  beginQuery(){},endQuery(){ended++;},getQueryParameter:(q,k)=>k===1?true:5000000,QUERY_RESULT_AVAILABLE:1,QUERY_RESULT:2,
+  getParameter:()=>false,deleteQuery:()=>deleted++};
+ const r={getContext:()=>gl,info:{autoReset:true,reset(){},render:{calls:7,triangles:99}}};
+ const m=M.create(r,false);
+ for(let i=0;i<195;i++){m.begin(true);m.end(i>=15?i-14:999,3,true);}
+ assert.equal(m.stats.median,90);assert.equal(m.stats.p95,171);assert.equal(m.stats.samples,180);
+ assert.equal(m.stats.gpuMs,5);assert.ok(r.info.autoReset&&ended===deleted);m.reset();assert.equal(m.stats.samples,0);
+});
+test('wheel axes can swap accelerator and brake without mapping an invalid device',()=>{
+ const pad={axes:[.4,-1,1],buttons:[]};
+ const a=H.controller(pad,.05,1),b=H.controller(pad,.05,2);
+ assert.ok(a.steer<0&&a.gas===1&&!a.brake&&b.brake===1&&!b.gas);
+ assert.equal(H.controller({axes:[NaN,-1,1]},.05,1),null);
+});
+test('brake hose loss reduces line pressure independently, with slow filling on the damaged circuit',()=>{
+ const {s}=garage();
+ Object.assign(s,{fluidBrakeA:.5,fluidBrakeB:1,brk:1,v:19,absOn:true,mode:1,sel:'D',grip:1,mass:2420});
+ H.integrate(s,1/60,19,0,0,false,[1,.72,0,0,0],2420);
+ assert.ok(s.brakes[0].line>0&&s.brakes[0].line<s.brakes[1].line*.5);
+ s.fluidBrakeA=0;
+ H.integrate(s,1/60,19,0,0,false,[1,.72,0,0,0],2420);
+ assert.equal(s.brakes[0].torque,0);assert.ok(s.brakes[2].torque>0);
+});
+test('a narrow impact recesses only the relevant height and lateral cells',()=>{
+ const s={x:0,z:0,h:0};
+ for(let k=0;k<200;k++)I.deform(s,.72,2.4,0,-1,19,.63);
+ assert.equal(s.crushMap.length,144);
+ assert.ok(I.section(s,0,.72,.63)>.34&&I.section(s,0,-.8,.63)===0);
+ assert.equal(I.section(s,0,.72,1.76),0);assert.ok(Math.max(...s.crushMap)<.5);
+ const z=s.envelope.dz+s.envelope.l-.08;
+ assert.ok(!I.segment(s,[.63,z],[.78,z]));assert.ok(I.segment(s,[-.78,z],[-.63,z]));
+ assert.ok(I.segment(s,[-3,z],[3,z]));
+});
+test('one corner can be dismantled, paid for and rebuilt without repairing other corners',()=>{
+ const {s,shop}=garage();s.brakes[0].wear=.9;s.brakes[0].discWear=.88;s.brakes[1].wear=.9;
+ assert.ok(!shop.install('pad',0));assert.equal(shop.cash,300000);
+ assert.ok(shop.raise(1)&&shop.wheel(0));assert.ok(!shop.raise(0)&&!shop.wheel(1));
+ assert.ok(shop.install('pad',0,2));assert.equal(s.brakes[0].wear,0);assert.equal(s.brakes[1].wear,.9);
+ assert.equal(s.brakes[0].discWear,.88);assert.equal(s.upgrades[0][3],2);
+ assert.equal(shop.cash,300000-shop.price('pad',2));assert.ok(!shop.install('pad',1));
+ assert.ok(shop.wheel(0)&&shop.raise(0));assert.ok(!shop.install('gearbox'));
+});
+test('panels and suspension can be serviced separately and the hub survives a save',()=>{
+ const {s,shop,slot,damage}=garage();
+ s.hubs[1]={arm:.6,tie:.3,damper:.55,rim:.44,inset:.03,setback:.03,dx:.03,dz:.01,camber:.1,toe:.11,sag:.02};
+ s.jammed=2;damage.bends[1]=.6;
+ assert.ok(shop.install('body'));assert.equal(s.hubs[1].arm,.6);assert.equal(s.jammed,2);
+ assert.ok(shop.raise(1)&&shop.wheel(1)&&shop.install('arm',1));
+ assert.equal(s.hubs[1].damper,.55);assert.equal(s.hubs[1].rim,.44);assert.equal(s.jammed,0);
+ assert.ok(shop.wheel(1)&&shop.raise(0)&&slot.save());s.hubs[1]=null;
+ assert.ok(slot.load());assert.equal(s.hubs[1].damper,.55);assert.equal(s.hubs[1].arm,0);
+});
+test('lifted engine disables ignition and switching, complete replacement consumes one quoted price',()=>{
+ const {s,shop,fluids}=garage();
+ assert.ok(!shop.motor());assert.ok(shop.raise(2)&&shop.motor());assert.ok(!fluids.canStart());
+ assert.ok(!shop.select(1)&&!shop.raise(0));s.modules.motor.wear=.94;
+ assert.ok(shop.install('engine',0,2));assert.equal(s.modules.motor.wear,0);assert.equal(s.engineGrade,2);
+ assert.ok(shop.motor()&&fluids.canStart());assert.equal(shop.cash,300000-shop.price('engine',2));
+});
+test('per-car damage, purchase and battery survive a round trip, time trial uses factory hardware',()=>{
+ const {s,shop}=garage();s.brakes[1].damage=.4;
+ assert.ok(shop.select(4));assert.equal(s.mass,1810);assert.equal(s.brakes[1].damage,0);
+ s.charge=.54;assert.ok(!shop.select(3));
+ shop.step(.1,true);assert.equal(s.vehicle,null);shop.step(.1,false);assert.ok(s.vehicle.ev);
+ assert.ok(shop.select(0));assert.equal(s.brakes[1].damage,.4);assert.ok(shop.select(4));
+ assert.equal(s.charge,.54);assert.equal(shop.cash,103000);assert.ok(shop.save());s.charge=1;
+ assert.ok(shop.resume());assert.equal(s.charge,.54);assert.equal(shop.cash,103000);
+});
+test('manual slot rejects invalid world and component metadata before touching live state',()=>{
+ const {s,shop,slot,data}=garage();
+ assert.ok(slot.save());const key='lytkarino.x5.condition.v1',v=JSON.parse(data.get(key));
+ s.x=75;s.brakes[1].damage=.3;v.garage.world.z=1e9;data.set(key,JSON.stringify(v));
+ assert.ok(!slot.load());assert.equal(s.x,75);assert.equal(s.brakes[1].damage,.3);
+ v.garage.world.z=24;v.garage.car.parts.fixed[2]=-1;data.set(key,JSON.stringify(v));
+ assert.ok(!slot.load());assert.equal(s.brakes[1].damage,.3);v.garage.car.parts.fixed[2]=0;
+ data.set(key,JSON.stringify(v));assert.ok(slot.load());assert.equal(s.x,14);
+ assert.equal(s.brakes[1].damage,0);assert.equal(shop.cash,300000);
+});
+test('hydraulic steering leak responds to which side is low and can be sealed independently',()=>{
+ const {s,shop,fluids}=garage();assert.ok(shop.select(2));
+ const ids=fluids.hit({cx:.87,cz:1.55,nx:-1,nz:0,speed:30},0);assert.ok(ids.includes('steering'));
+ const r=fluids.reservoirs.steering;r.level=.58;s.roll=.5;fluids.update(0);const flow=r.rate;
+ s.roll=-.5;fluids.update(0);assert.ok(r.rate<flow);r.level=.1;fluids.update(.05);
+ assert.ok(s.steeringAssist<.6);assert.ok(shop.install('steering'));assert.equal(r.hole,0);
+ assert.ok(fluids.reservoirs.brakeA.hole>0);assert.equal(s.steeringAssist,1);
+});
+test('heater frees frozen handles temporarily, wipes and exhaust are separate services',()=>{
+ const {s,wx,care,shop}=garage();care.c.zones[4].ice=.9;shop.step(.2,false);assert.ok(s.frozenHandles&1);
+ assert.ok(shop.install('heater'));shop.step(2,false);assert.equal(s.frozenHandles,0);
+ shop.step(240,false);assert.ok(s.frozenHandles&1);
+ shop.hit({speed:23,cx:0,cz:-2.3});wx.linkDamage=1;assert.ok(s.exhaustDamage>0);
+ assert.ok(shop.install('blades'));assert.equal(wx.linkDamage,0);
+ assert.ok(shop.faults().some(f=>f.part==='Выпуск'));assert.ok(shop.raise(2)&&shop.install('exhaust'));
+ assert.equal(s.exhaustDamage,0);
+});
+test('snow contributes mass and fore-aft moment, cleaning actually removes the load',()=>{
+ const pack=Snowpack.create(T,new T.Scene(),true,{covers:()=>true},
+ {bodySnow:{value:new T.Vector3()},parkSnow:{value:0},powderDepth:{value:0},powderTile:{value:new T.Vector3()},powderMap:{value:null}},{heightAt:()=>0});
+ const p={x:0,z:0,v:0,vl:0,h:0};for(let k=0;k<100;k++)pack.bodyStep(3,.1,p);
+ assert.ok(p.snowMass>0&&p.snowMoment<0);pack.cleanBody();pack.bodyStep(0,.1,p);assert.equal(p.snowMass,0);
+});
+test('electric motor is single speed, recovers energy only on overrun, idle uses accessories',()=>{
+ const {s,shop}=garage();shop.select(4);Object.assign(s,{v:20,sel:'D',on:true,thr:.7,charge:.64});
+ const power=v=>P.drive(s,.1,v,{extra:0},H.modes[1]);
+ assert.ok(power(20)>0&&s.charge<.64&&!s.g);const level=s.charge;
+ s.thr=0;assert.ok(power(20)<0&&s.charge>level&&s.regenKW>0);const after=s.charge;
+ assert.equal(power(0),0);assert.ok(s.charge<after);s.sel='N';assert.equal(power(18),0);
+});
+
+test('road stain snapshot is bounded on mobile, preserves slippery oil and rejects invalid geometry',()=>{
+ const make=mobile=>F.stains(T,new T.Scene(),mobile,()=>true),marks=make(false),small=make(true);
+ for(let i=0;i<60;i++)marks.drop({id:'steering',x:0,z:0,color:0x964933},.1,{x:i,z:0,h:0});
+ assert.ok(small.restore(marks.snapshot()));assert.equal(small.active,48);
+ const rows=small.snapshot();assert.equal(rows[0][0],12);assert.ok(rows[0][6]);
+ rows[0][3]=999;assert.ok(!small.restore(rows));assert.equal(small.active,48);
+ small.render(100,2);assert.equal(small.active,0);
+});
+test('service cannot create money, run against a moving car or charge an unaffordable purchase',()=>{
+ const {s,shop}=garage();s.on=true;s.v=25;s.vx=25;shop.step(4,false);
+ assert.equal(shop.cash,300200);assert.ok(!shop.raise(2)&&!shop.install('heater'));
+ shop.step(4,true);assert.equal(shop.cash,300200);
+ s.on=false;s.v=s.vx=0;assert.ok(shop.select(4));assert.equal(shop.cash,103200);
+ assert.ok(!shop.select(2)&&!shop.install('invalid'));assert.equal(shop.cash,103200);
+});
+test('unlit fleet geometry remains immutable across local damage and body repair',()=>{
+ const g=new T.BufferGeometry(),pos=[.85,.61,2.1, .9,.62,2.2, .5,.62,2.2];
+ for(const x of [.8,-.8])for(const z of [1.4,-1.4])pos.push(x,.36,z,x,.38,z,x,.36,z+.1);
+ const count=pos.length/3,roles=[];
+ for(let i=0;i<count;i++)roles.push(i<3?5:3,Math.floor(i/3));
+ g.setIndex(Array.from({length:count},(_,i)=>i));
+ g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+ g.setAttribute('normal',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(pos,3));
+ g.setAttribute('fleetPart',new T.Uint8BufferAttribute(roles,2));
+ const m=ServiceView.buildCar(T,g,Workshop.cars[1]),s={};
+ const before=g.attributes.position.getZ(0),shell=m.root.children[0].geometry;
+ I.deform(s,.8,2.35,0,-1,22);m.refresh(s,{revision:1},true,false);
+ assert.ok(shell.attributes.position.getZ(0)<before&&g.attributes.position.getZ(0)===before);
+ assert.equal(m.wheels.length,4);assert.ok(m.wheels[0].position.x>0&&m.wheels[3].position.z<0);
+ s.crushMap=null;m.refresh(s,{revision:0},false,false);assert.equal(shell.attributes.position.getZ(0),before);
+});
+test('restart and exit from a timed event cannot heal or refuel a personal car',()=>{
+ const {shop,s,fluids}=garage();
+ assert.ok(shop.select(2));s.on=true;s.casings[1].flat=.76;fluids.reservoirs.fuel.level=12;
+ shop.hit({speed:18,cx:0,cz:-2.3});const before=s.exhaustDamage;
+ shop.startTrial();s.casings[1].flat=0;shop.repaired();fluids.refuel();shop.step(.1,true);shop.startTrial();
+ assert.ok(!s.vehicle&&fluids.ratio('fuel')===1&&!s.exhaustDamage);
+ shop.endTrial();assert.ok(s.vehicle.diesel&&s.on);assert.equal(s.casings[1].flat,.76);
+ assert.equal(fluids.reservoirs.fuel.level,12);assert.equal(s.exhaustDamage,before);
+});
+test('lateral rain and warmth drive three independent glass films, dry glass stops flowing',()=>{
+ const {s,wx,care}=garage(),tyres=Y.create();
+ wx.w=2;Object.assign(s,{windX:13,windZ:0,h:0,rainfall:2});
+ for(let k=0;k<200;k++)care.climate(1/60,s,wx,13,tyres.wheels,true);
+ assert.ok(care.c.zones[4].water>care.c.zones[5].water);
+ const runoff=care.c.runoff;
+ assert.ok(runoff.every(Number.isFinite)&&new Set(runoff).size===3);
+ wx.w=0;s.rainfall=0;
+ for(const z of care.c.zones)z.water=z.ice=0;
+ const before=runoff.slice();care.climate(1/60,s,wx,0,tyres.wheels,true);
+ assert.deepEqual(runoff,before);
+});

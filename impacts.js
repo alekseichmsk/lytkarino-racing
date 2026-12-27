@@ -65,7 +65,11 @@ const Impacts=(()=>{
   // Conservative rectangular envelope. Front, rear and each side
   // shorten independently. Glancing dents only remove a small fraction
   // of the span, since the opposite corner can still strike a barrier.
-  function deform(st,x,z,nx,nz,speed){
+  function section(st,face,u,y){
+    const row=clamp(Math.floor(y/.45),0,3),col=clamp(Math.round(4+4*u/(face<2?X:Z)),0,8);
+    return st.crushMap?.[face*36+row*9+col]||0;
+  }
+  function deform(st,x,z,nx,nz,speed,height=.62){
     const crush=clamp((speed-5)/23,0,1);
     if(!crush)return;
     const d=st.crush??={front:0,rear:0,left:0,right:0};
@@ -73,6 +77,18 @@ const Impacts=(()=>{
     const maxEnd=nz<0?.29:.23;
     d[end]+=(maxEnd-d[end])*crush*nz*nz*(1-.82*clamp(Math.abs(x)/X,0,1));
     d[side]+=(.102-d[side])*crush*nx*nx*(1-.83*clamp(Math.abs(z)/Z,0,1));
+    // 4 faces x 4 height bands x 9 columns. Spread energy through
+    // adjacent cells without summing the same intrusion at every impact.
+    const map=st.crushMap??=new Float32Array(144);
+    for(const f of [nz<0?0:1,nx<0?2:3]){
+      const normal=Math.abs(f<2?nz:nx),limit=f<2?.49:.31;
+      if(normal<.05)continue;
+      for(let row=0;row<4;row++)for(let col=0;col<9;col++){
+        const du=(col-4)*(f<2?X:Z)/4-(f<2?x:z),dy=(row+.5)*.45-height;
+        const amount=crush*normal*clamp(1-(du*du+dy*dy*1.65)/(.32+crush),0,1);
+        const j=f*36+row*9+col;map[j]+=(limit-map[j])*amount;
+      }
+    }
     const dx=(d.right-d.left)*.5,dz=(d.rear-d.front)*.5;
     st.envelope={dx,dz,w:X-(d.left+d.right)*.5,l:Z-(d.front+d.rear)*.5};
   }
@@ -112,7 +128,17 @@ const Impacts=(()=>{
     const tx=(dx*c-dz*s)*.5,tz=(dx*s+dz*c)*.5;
     if(!axis(c,-s,w)||!axis(s,c,l)||
        !axis(-dz/len,dx/len,2*(w*Math.abs(tz)+l*Math.abs(tx))/len))return;
-    return {nx,nz,depth,...offset(st,nx,nz,(ax+bx)/2,(az+bz)/2,Math.abs(tx),Math.abs(tz))};
+    const at=offset(st,nx,nz,(ax+bx)/2,(az+bz)/2,Math.abs(tx),Math.abs(tz));
+    if(st.crushMap){
+      const u=nx*c-nz*s,v=nx*s+nz*c,end=Math.abs(v)>.7071;
+      const f=end?(v<0?0:1):(u<0?2:3),p=end?at.cx*c-at.cz*s:at.cx*s+at.cz*c;
+      // A wide wall still contacts the shoulders of a narrow dent.
+      const span=Math.min(end?X:Z,end?Math.abs(tx):Math.abs(tz));
+      const recess=Math.min(section(st,f,p-span,.62),section(st,f,p,.62),section(st,f,p+span,.62));
+      depth-=Math.max(0,recess-st.crush[['front','rear','left','right'][f]]);
+      if(depth<=0)return;
+    }
+    return {nx,nz,depth,...at};
   }
   // Each frame only visit the cells swept by the car plus its bounding
   // circle. Removed parked vehicles immediately leave this shared grid.
@@ -179,7 +205,7 @@ const Impacts=(()=>{
       // Parked cars stay on the static street grid. Use the free-car
       // impulse for panel work and leave the support reaction out of it.
       const workImpulse=hit.bay?mass*(1+bounce)*speed/(1+mass/p.mass+arm*arm*.36):j*mass;
-      const damage=crush({...bmw,mass},p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
+      const damage=crush({...fleet[st.vehicle?.shape]||bmw,mass},p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
       if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
       const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
       if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,...damage,
@@ -203,5 +229,5 @@ const Impacts=(()=>{
     b.v-=db*impulse/pb.mass;
     return {speed,x,z,...damage};
   }
-  return {deform,strike,segment,nearby,offset,sync,reset,profile,pair};
+  return {deform,section,strike,segment,nearby,offset,sync,reset,profile,pair};
 })();

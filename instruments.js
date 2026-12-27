@@ -13,7 +13,7 @@ const VehicleInstruments=(()=>{
   const pct=v=>v==null?'—':Math.round(v*100)+'%';
   const rows={};
   for(const [heading,labels] of [
-   ['Двигатель',['Момент','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
+   ['Двигатель',['Момент','Рекуперация','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
    ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
    ['Повреждения',['Ступицы','Контакт с аркой','Крепления','Тормозной контур A','Тормозной контур B','Масло редуктора','Хладагент']],
@@ -35,14 +35,25 @@ const VehicleInstruments=(()=>{
    if(now<next)return;
    next=now+90;
    const c=care.c,d=s.mechanics,litres=fluids.reservoirs.fuel.level;
-   put(rpm,String(s.on?Math.round(s.rpm):0),s.rpm>=6100&&!!s.on);
+   put(rpm,String(s.on?Math.round(s.rpm):0),!s.vehicle?.ev&&s.rpm>=(s.vehicle?.diesel?4230:6100)&&!!s.on);
    put(cool,deg(c.temperature),c.temperature>=107);
-   put(oil,deg(c.oilTemp),c.oilTemp>=130||!!s.on&&s.fluidOilPressure<.35);
-   put(fuel,litres.toFixed(1)+' л',fluids.ratio('fuel')<.12);
+   if(fuel.previousSibling?.nodeType===3){
+    const text=s.vehicle?.ev?'Заряд ':'Бак ';
+    if(fuel.previousSibling.nodeValue!==text)fuel.previousSibling.nodeValue=text;
+   }
+   put(oil,s.vehicle?.ev?'—':deg(c.oilTemp),!s.vehicle?.ev&&(c.oilTemp>=130||!!s.on&&s.fluidOilPressure<.35));
+   if(s.vehicle?.ev)put(fuel,Math.round(s.charge*100)+' %',s.charge<.12);
+   else put(fuel,litres.toFixed(1)+' л',fluids.ratio('fuel')<.12);
    if(keys.hidden!==!s.manual)keys.hidden=!s.manual;
    if(pedal.hidden!==(s.transmission!==2))pedal.hidden=s.transmission!==2;
    if(panel.hidden||!d)return;
    put(rows['Момент'],Math.round(s.engineNm||0)+' Н·м');
+   const ev=!!s.vehicle?.ev;
+   for(const name of ['Наддув','Давление масла','Износ мотора','Масло ДВС','Вода во впуске','Рекуперация']){
+    const row=rows[name]?.parentElement;
+    if(row)row.hidden=name==='Рекуперация'?!ev:ev;
+   }
+   put(rows['Рекуперация'],(s.regenKW||0).toFixed(1)+' кВт');
    put(rows['Наддув'],pct(s.boost));
    put(rows['Давление масла'],pct(s.fluidOilPressure),!!s.on&&s.fluidOilPressure<.35);
    put(rows['Износ мотора'],pct(fluids.wear),fluids.wear>.5);

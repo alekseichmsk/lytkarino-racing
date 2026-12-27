@@ -23,16 +23,23 @@ const RacingGraphics = (() => {
         reset();
         return changed;
       }
-      if (!ready || !Number.isFinite(dt) || dt <= 0 || dt > 1200) {
+      if (!ready || !Number.isFinite(dt) || dt <= 0) {
         reset();
         return false;
       }
       // Ignore isolated OS stalls but still recover from genuinely overloaded
       // GPUs. Repeated 300 ms frames previously reset the controller forever.
       if (dt > 250) {
-        if (++stalls < 3) return false;
+        stalls=Math.min(12,stalls+3);
+        if (stalls < 7) return false;
+        // A run of long frames after loading is overload, not a pause.
+        if (state.level < 5) {
+          state.level = 5;state.f = mobile ? .6 : .62;
+          good = bad = n = elapsed = missed = 0;
+          return true;
+        }
         cool = 0;
-      } else stalls = 0;
+      } else stalls = Math.max(0,stalls-1);
       if (cool > 0) { cool--; return false; }
       elapsed += Math.min(dt, 50);
       missed += dt > 22 ? 1 : 0;

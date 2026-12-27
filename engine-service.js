@@ -68,13 +68,14 @@ const EngineService=(()=>{
    s.motorFactor=(1-.68*p.ignition.wear)*(1-.73*p.motor.wear)*(1-.48*p.intake.wear)*
     (plus('motor')?1.06:1)*(plus('intake')?1.02:1);
    s.motorFailed=p.motor.wear>=.995;
-   if((s.motorFailed||s.spark<.01)&&s.on){s.on=false;s.thr=s.cruise=s.crank=0;}
+   if(!s.vehicle?.ev&&(s.motorFailed||s.spark<.01)&&s.on){s.on=false;s.thr=s.cruise=s.crank=0;}
   }
   function tick(dt){
    if(s.on&&!s.competition){
     const load=1+3*(s.thr||0)**2,heat=clip((care.c.temperature-108)/24);
     for(const id of ids){
      const r=s.modules[id];
+     if(s.vehicle?.ev&&['ignition','oil','intake','turbo','cooler','starter','belt','generator'].includes(id))continue;
      if(id==='ac'&&!care.c.ac||id==='fan'&&!s.fanDuty)continue;
      let rate=catalog[id][3]*load/3600;
      if(id==='starter'&&s.crank)rate=.0012;

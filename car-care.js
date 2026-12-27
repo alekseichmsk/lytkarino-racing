@@ -80,7 +80,14 @@ const CarCare=(()=>{
    // A thin film remains after thaw or rain. It can freeze again.
    const melted=Math.min(z.ice,dt*melt*.115);
    const frozen=Math.min(z.water,dt*freeze*.18);
-   z.water=clamp(z.water+melted-frozen+dt*((liquid?.22:0)-(.009+.001*speed)*z.water));
+   const windward=(i===4?1:i===5?-1:0)*((s.windX||0)*Math.cos(s.h||0)-(s.windZ||0)*Math.sin(s.h||0));
+   if(i>=3){
+    c.runoff??=[0,0,0];
+    c.runoff[i-3]=(c.runoff[i-3]+dt*(.052+.001*speed+.0014*windward)*
+     (1-.9*z.ice)*clamp(z.water*8))%256;
+   }
+   const spray=liquid?.22*(side?clamp(.65+.028*windward):rear?.53:1):0;
+   z.water=clamp(z.water+melted-frozen+dt*(spray-(.009+.001*speed+Math.max(0,windward)*.004)*z.water));
    const frost=winter?freeze*(wx.w===4?.019:.010)*[.47,1.3,1.07,.81,.93,.93][i]:0;
    z.ice=clamp(z.ice+frozen-melted+dt*frost*(1-z.ice));
    // Interior frost can only form from cabin humidity. Outside blades
@@ -112,10 +119,11 @@ const CarCare=(()=>{
    temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
   function start(s,w){
+   if(s.vehicle?.ev){s.crank=0;return s.charge>0&&c.battery>.04;}
    const cold=clamp(-(c.temperature??outside[w])/22);
    if(c.battery*(s.startPower??1)<.08+.14*cold)return false;
    c.battery=clamp(c.battery-.007-.011*cold);
-   s.crank=s.startDuration=(.9+.55*cold+.24*(1-c.battery))*(s.startTime??1);
+   s.crank=s.startDuration=(.9+.55*cold+.24*(1-c.battery))*(s.startTime??1)*(s.vehicle?.diesel?1+.85*cold:1);
    return true;
   }
   function engine(s,w,dt,trial=false){
@@ -136,7 +144,7 @@ const CarCare=(()=>{
    s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
    const loss=1-clamp(s.fluidCoolant??1)*clamp(s.heatTransfer??1);
    const warmup=86/(1+1.45*s.thr);
-   const target=s.on?91+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
+   const target=s.on?(s.vehicle?.ev?38+17*s.thr:91)+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
    c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
    s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
    s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
@@ -246,6 +254,7 @@ const CarCare=(()=>{
  // leave a second, floating window. Both meshes share model coordinates.
  function surfaces(T,patch,XM,U,c,M,axis,u0,v0,width,height,blades,mobile){
   const sheet=pane(T,width,height,blades,mobile);
+  const runoff={value:new T.Vector3()};
   const opening={value:0},glassFilm={value:new T.Vector4()},rearBlade={value:new T.Vector2()};
   const inner={value:new T.Vector4()},lateral={value:new T.Vector4()};
   const ice={value:new T.Vector4()},weather={value:new T.Vector4()},service={value:new T.Vector4()};
@@ -254,7 +263,7 @@ const CarCare=(()=>{
    if(!mat||patched.has(mat))return;
    patched.add(mat);
    patch(mat,'care-'+kind,sh=>{
-    Object.assign(sh.uniforms,{careOpening:opening,glassFilm,rearBlade,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
+    Object.assign(sh.uniforms,{careRunoff:runoff,careOpening:opening,glassFilm,rearBlade,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
@@ -264,7 +273,7 @@ const CarCare=(()=>{
     let code='';
     if(glass){
      sh.vertexShader='attribute float driverPane;varying float slideMask;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nslideMask=driverPane;');
-     sh.fragmentShader='uniform vec4 glassFilm; uniform vec2 rearBlade; uniform float careOpening; varying float slideMask;\n'+sh.fragmentShader;
+     sh.fragmentShader='uniform vec3 careRunoff; uniform vec4 glassFilm; uniform vec2 rearBlade; uniform float careOpening; varying float slideMask;\n'+sh.fragmentShader;
     }
     if(glass)code=`
      if(slideMask>.5&&careOpening>0.&&careP.y>1.64-.54*careOpening)discard;
@@ -292,8 +301,14 @@ const CarCare=(()=>{
      bool rearPane=careP.z>1.3&&abs(careP.x)<.81;
      if(!frontPane){
       float film=rearPane?glassFilm.x:(careP.x<0.?glassFilm.y:glassFilm.z);
-      vec2 stream=vec2(q.x*2.8+careP.x*.71,q.y*.78);
-      float drop=smoothstep(.63,.91,texture2D(careNoise,stream+vec2(0.,careWash.z*.056)).b);
+      float pane=rearPane?3.7:(careP.x<0.?1.1:2.4);
+      vec2 stream=vec2(q.x*2.8+careP.x*.71+pane,q.y*.78);
+      float drift=rearPane?careRunoff.x:(careP.x<0.?careRunoff.y:careRunoff.z);
+      float drop=smoothstep(.63,.91,texture2D(careNoise,stream+vec2(0.,drift)).b);
+      vec2 beads=q*vec2(54.,27.)+vec2(pane*73.,drift*4.);
+      float offset=fract(sin(dot(floor(beads),vec2(32.17,71.73)))*8192.);
+      float bead=length(fract(beads)-vec2(.27+.5*offset,.5));
+      drop=max(drop,step(.49,offset)*(1.-smoothstep(.035,.18,bead)));
       float cleared=0.;
       if(rearPane){
        vec2 arm=vec2(careP.x,careP.y-1.09);
@@ -380,6 +395,7 @@ const CarCare=(()=>{
    if(['TIRE','DISK','material'].includes(o.material?.name))install(o.material,'wheel');
   });
   const render=wx=>{
+   if(c.runoff)runoff.value.fromArray(c.runoff);
    opening.value=wx.windowGap||0;
    sheet.tick(c,wx);
    weather.value.set(c.film,c.side,c.mist,c.jet);

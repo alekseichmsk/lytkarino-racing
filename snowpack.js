@@ -339,6 +339,10 @@ const Snowpack=(()=>{
         z.snowCover=clamp(z.loose+.92*z.packed);
       }
       p.roofSnow=body.snowCover;
+      // Nominal full cover per square metre in kg, loose / compact / ice.
+      const load=q=>q.loose*5.2+q.packed*13.8+q.ice*8.6;
+      p.snowMass=3.7*load(body)+1.85*load(hood)+1.26*load(tail)+.82*(load(left)+load(right));
+      p.snowMoment=1.26*1.95*load(tail)-1.85*1.62*load(hood);
     }
 
     function contact(st,s,c,dt){

@@ -30,7 +30,12 @@ const Potholes=(()=>{
         const c=48+Math.floor(rnd()**1.5*199),d=1+Math.floor(rnd()*254);
         const rx=c/255,rz=.29+.58*d/255;
         if(road.covers(x,z,-Math.max(rx,rz)*1.5-.08)){
-          q={x,z,a,b,c,d,rx,rz,skew:(d/255-.5)*.8,depth:.014+.043*rx};
+          // Shallow and sloped basins shed water first. One retention
+          // factor per basin, shared between wheel samples and rendering.
+          const slope=typeof Handling!=='undefined'&&typeof window!=='undefined'?
+            Math.hypot(Handling.roadGrade(window.HGT,x,z,1,0),Handling.roadGrade(window.HGT,x,z,0,1)):0;
+          const drain=clamp(.06+.31*(1-rx)+slope*3.1);
+          q={x,z,a,b,c,d,rx,rz,drain,skew:(d/255-.5)*.8,depth:.014+.043*rx};
         }
       }
       if(grid.size>=768)grid.delete(grid.keys().next().value);
@@ -49,7 +54,12 @@ const Potholes=(()=>{
     const holes=layout(road);
     const data=new Uint8Array(size*size*4),map=new T.DataTexture(data,size,size);
     const origin=new T.Vector2(),fill=new T.Vector3(); // liquid, packed snow (m), solid fraction
-    const uniforms={pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
+    const wakes=Array.from({length:4},()=>new T.Vector4(0,0,2,0));
+    let waveIndex=0;
+    function ripple(x,z,depth){
+      wakes[waveIndex++%4].set(x,z,0,clamp(depth/.023));
+    }
+    const uniforms={pitWakes:{value:wakes},pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
     Object.assign(U,uniforms);
     RacingGraphics.patch(asphalt,'potholes',sh=>{
       Object.assign(sh.uniforms,uniforms);
@@ -71,11 +81,13 @@ const Potholes=(()=>{
     const slices=20,rings=[0,.21,.38,.54,.67,.78,.87,.94,1.035],cap=size*size;
     const g=new T.BufferGeometry();
     const pos=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
+    const drain=new T.BufferAttribute(new Float32Array(cap*rings.length*slices),1);
     const shape=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
     const index=new T.BufferAttribute(new Uint16Array(cap*(rings.length-1)*slices*6),1);
     // Only eligible road cells have geometry. Bound the 16-bit index buffer
     // using the maximum number of vertices, including every cell.
     g.setAttribute('position',pos.setUsage(T.DynamicDrawUsage));
+    g.setAttribute('drainage',drain.setUsage(T.DynamicDrawUsage));
     g.setAttribute('basin',shape.setUsage(T.DynamicDrawUsage));g.setIndex(index);
     let count=0;
     for(let i=0;i<cap;i++)for(let j=1;j<rings.length;j++)for(let k=0;k<slices;k++){
@@ -88,13 +100,14 @@ const Potholes=(()=>{
       uniforms:{...U,...uniforms,...T.UniformsUtils.clone(T.UniformsLib.fog),gravel:{value:asphalt.map}},
       fog:true,side:T.DoubleSide,
       vertexShader:`
-        attribute vec3 basin;
+        attribute vec3 basin; attribute float drainage;
         uniform vec3 pitFill;
         varying vec3 world;
         varying vec3 info; varying float glaze;
         #include <fog_pars_vertex>
         void main(){
-          float water=max(0.,basin.y-basin.z*(1.-pitFill.x-pitFill.z));
+          float level=pitFill.x*(1.-drainage*(1.-pitFill.x));
+          float water=max(0.,basin.y-basin.z*(1.-level-pitFill.z));
           float frozen=max(0.,basin.y-basin.z*(1.-pitFill.z));
           float snowHeight=min(basin.y,pitFill.y);
           world=position;
@@ -109,7 +122,7 @@ const Potholes=(()=>{
         varying vec3 world;
         varying vec3 info; varying float glaze;
         uniform float cityFill,streetLamps,beamStrength,streetSun,rainClock,winter,waterMix;
-        uniform vec3 citySky;
+        uniform vec3 citySky; uniform vec4 pitWakes[4];
         uniform vec4 beamPose;
         uniform sampler2D streetMap,gravel,waterImage;
         uniform mat4 waterVP;
@@ -126,6 +139,15 @@ const Potholes=(()=>{
           rock+=vec3(.076,.085,.097)*rim*cityFill;
           rock*=.91+.22*fract(dot(floor(world.xz*82.),vec2(.385,.611)));
           vec2 ripple=.0035*sin(world.zx*31.+rainClock*4.);
+          if(wet>.01)for(int j=0;j<4;j++){
+            vec4 wake=pitWakes[j];
+            if(wake.z<.84){
+              vec2 dx=world.xz-wake.xy;
+              float radius=length(dx),dist=radius-wake.z*1.35;
+              float wave=sin(dist*36.)*(1.-smoothstep(.0,.21,abs(dist)))*(1.-wake.z/.84);
+              ripple+=.023*wave*wake.w*dx/max(.04,radius);
+            }
+          }
           vec3 water=citySky*(.17+.48*cityFill)+vec3(.023,.045,.086);
           if(waterMix>.1&&wet>.0){
             vec4 uv=waterVP*vec4(world,1.);
@@ -167,16 +189,17 @@ const Potholes=(()=>{
           const dx=s*u,dz=s*v0+dx*p.skew;
           const depth=p.depth*profile(r);
           pos.setXYZ(v,p.x+dx*p.rx,.071-depth,p.z+dz*p.rz);
-          shape.setXYZ(v++,r,depth,p.depth);
+          drain.setX(v,p.drain);shape.setXYZ(v++,r,depth,p.depth);
         }
       }
-      for(const a of [pos,shape]){a.updateRange.count=v*3;a.needsUpdate=true;}
+      for(const a of [pos,shape,drain]){a.updateRange.count=v*3;a.needsUpdate=true;}
       g.setDrawRange(0,v/(rings.length*slices)*(rings.length-1)*slices*6);
       map.needsUpdate=true;
     }
     // Water and ice share the same depression. Snow can mask both.
     // Advance on physics time, even when rendering skips a frame.
     function advance(st,w,dt,rain){
+      for(const wake of wakes)if(wake.z<.84)wake.z+=dt;
       const target=w>=3?0:clamp((rain??0)*.72);
       if(st.competition){fill.z=0;fill.x=target;return;}
       const temp=st.roadTemp??(w>=3?-8:15);
@@ -200,7 +223,11 @@ const Potholes=(()=>{
       return fill.z>0?holes.sample(x,z,fill.z):0;
     }
     function liquid(x,z){
-      return fill.x>0?Math.max(0,holes.sample(x,z,fill.x+fill.z)-Math.max(fill.y,solid(x,z))):0;
+      if(fill.x<=0)return 0;
+      const p=holes.cell(Math.floor(x/step),Math.floor(z/step));
+      if(!p)return 0;
+      const level=fill.x*(1-p.drain*(1-fill.x));
+      return Math.max(0,holes.sample(x,z,level+fill.z)-Math.max(fill.y,solid(x,z)));
     }
     function rut(x,z){return road.rut?.(x,z)||0;}
     function glaze(x,z){
@@ -225,14 +252,17 @@ const Potholes=(()=>{
           const dip=holes.sample(x,z);
           t.roadY=Math.min(t.roadY,Math.max(fill.y,solid(x,z))-dip);
           if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
-          if(fill.x>0&&!(t.pool>.004))t.splash=Math.max(t.splash||0,liquid(x,z));
+          if(fill.x>0&&!(t.pool>.004)){
+            const depth=liquid(x,z);if(depth>.004&&!(t.splash>.004))ripple(x,z,depth);
+            t.splash=Math.max(t.splash||0,depth);
+          }
         }
       }
       t.lastPitX=t.x;t.lastPitZ=t.z;t.previousDip=h;
       if(now)t.depth=Math.max(t.depth,Math.min(1,now/.036));
       // Preserve a short burst until the next rendered frame, even when
       // several physics steps fit into that frame.
-      if(now>.004&&!(t.pool>.004))t.splash=Math.max(t.splash||0,now);
+      if(now>.004&&!(t.pool>.004)){ripple(t.x,t.z,now);t.splash=Math.max(t.splash||0,now);}
       t.pool=now;
     }
     function pool(x,z){

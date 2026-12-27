@@ -120,16 +120,19 @@ const MotorAudio=(()=>{
     const pump=tone(wipers,385,'triangle'),jets=layer(wipers,'highpass',2900,.6);
     const washWater=layer(weather,'bandpass',1350,.7),rollers=layer(weather,'lowpass',290,.8);
     const blade=layer(wipers,'bandpass',750,1.8),bladeMotor=tone(wipers,135,'triangle');
-    const metal=layer(rubber,'bandpass',1300,3.1),brakeTone=tone(rubber,2210,'sine');
+    const hubBus=ac.createStereoPanner?.(),engineBus=ac.createStereoPanner?.();
+    hubBus?.connect(rubber);engineBus?.connect(exterior);
+    const metal=layer(hubBus||rubber,'bandpass',1300,3.1),brakeTone=tone(hubBus||rubber,2210,'sine');
     const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
     const passing=layer(exterior,'bandpass',375,.7);
     const trafficBus=ac.createStereoPanner?.();
     if(trafficBus)trafficBus.connect(exterior);
     const other=tone(trafficBus||exterior,90,'triangle'),overtone=tone(trafficBus||exterior,180);
+    const inverter=tone(motor,360),injectors=layer(motor,'bandpass',1180,1.85);
     const gearbox=tone(motor,150,'triangle'),finalDrive=tone(motor,72);
     const chassis=layer(rubber,'bandpass',121,.89),trim=layer(dashboard,'bandpass',880,2.8);
-    const rubbing=layer(rubber,'bandpass',1250,3.8),leak=layer(exterior,'highpass',2700,.82);
+    const rubbing=layer(hubBus||rubber,'bandpass',1250,3.8),leak=layer(engineBus||exterior,'highpass',2700,.82);
     const windshield=layer(weather,'bandpass',1320,.88),bonnet=layer(weather,'bandpass',340,1.3);
     const gale=layer(weather,'lowpass',570,.64);
     // Two distinct early wall reflections. No feedback or growing delay tail.
@@ -209,11 +212,12 @@ const MotorAudio=(()=>{
         if(values.get(param)===v)return;
         param.setTargetAtTime(v,t,s);values.set(param,v);
       };
-      const on=!!st.on,throttle=on?st.thr:0,drive=st.sel==='D'||st.sel==='R';
+      const electric=st.vehicle?.ev,diesel=st.vehicle?.diesel;
+      const on=!!st.on&&!electric,throttle=on?st.thr:0,drive=st.sel==='D'||st.sel==='R';
       const rpm=on?Math.max(260,st.rpm):0;
       const rev=smooth(730,6450,rpm),sport=st.mode*.5;
       clock+=dt;
-      set(motor.gain,mix.engine*(inside?.73:1),.08);
+      set(motor.gain,mix.engine*(inside?.73:Math.min(1,8/Math.max(1,st.listenerDistance||1))),.08);
       set(motorRoom.gain,inside?.44:1,.09);
       const gap=clamp(Math.max(st.windowGap||0,st.doorGap||0,st.brokenWindow||0));
       const outside=inside?gap:1;
@@ -273,11 +277,16 @@ const MotorAudio=(()=>{
       cut=Math.max(0,cut-dt);blip*=Math.exp(-dt*13);
       // One oscillator carries all firing orders. Higher pressure opens
       // the exhaust low-pass and raises the intake roar independently.
-      set(fire.frequency,Math.max(2,pitch/120),.019);
+      const bank=st.vehicle?.drive===1?.75:st.vehicle?.nm?.5:1;
+      set(fire.frequency,Math.max(2,pitch*bank/120),.019);
+      set(inverter.g,electric&&st.on?(.009+.027*st.thr+.0005*st.regenKW)*smooth(0,8,wheels.speed):0,.045);
+      set(inverter.f,230+Math.min(3900,(st.rpm||0)*.26),.023);
+      set(injectors.g,diesel&&on?(.083+.14*load)*(1+.28*Math.sin(clock*49)):0,.024);
+      set(injectors.f,710+980*rev,.049);
       const valve=.29+.27*sport+.46*load;
       const crank=starter&&st.crank>0?smooth(.66,0,st.crank)*.65:st.crank>.68?.46:1;
       set(pulses.gain,on?crank*(.063+.096*load+.035*rev+.019*sport)*(cut>0?.58:1):0,.026);
-      set(exhaust.frequency,235+(st.pipe||0)*390+2450*rev+valve*(270+620*load),.049);
+      set(exhaust.frequency,235+1400*(st.exhaustDamage||0)+(st.pipe||0)*390+2450*rev+valve*(270+620*load),.049);
       set(texture.frequency,(inside?680:1280)+2130*rev+2240*load,.061);
       set(bus.gain,on?crank*(.49+.52*load+.11*rev+.058*(st.pipe||0))*(cut>0?.38:1):0,.029);
       let k=0;
@@ -285,7 +294,7 @@ const MotorAudio=(()=>{
       const a=LP[k],b=LP[Math.min(3,k+1)],fade=a===b?0:smooth(a.b,b.b,pitch)*Math.PI*.5;
       for(const l of LP){
         const v=l===a?Math.cos(fade):l===b?Math.sin(fade):0;
-        set(l.g.gain,l.weight*v,.041);
+        set(l.g.gain,l.weight*v*(st.vehicle?.nm?.22:1),.041);
         if(l.src)set(l.src.playbackRate,Math.max(.4,Math.min(1.96,pitch/l.b)),.022);
       }
       set(intake.g,on?load*(.16+.188*rev):0);set(intake.f,225+rev*855);
@@ -295,11 +304,15 @@ const MotorAudio=(()=>{
       set(whistling.f,670+1750*spool+rev*1060+9*Math.sin(22*clock),.069);
       set(bypass.g,vent*.135,.024);set(bypass.f,950+2000*vent,.04);
       const sp=wheels.speed,motion=clamp(sp/19),a1=wheels.contacts,h=wheels.scrub;
-      let rub=st.scrape||0,squeal=0;
+      let rub=st.scrape||0,squeal=0,pan=0,weight=0;
+      const yaw=st.listenerYaw||0,left=inside?-1:Math.cos(yaw),front=inside?0:-Math.sin(yaw);
+      const proximity=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
       for(let i=0;i<4;i++){
         const b=st.brakes?.[i],wheel=wheels.wheels[i];
         const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
         const bind=wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
+        const level=bind+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
+        pan+=level*(left*(i%2?-1:1)+front*(i<2?1:-1));weight+=level;
         rub=Math.max(rub,bind*(.75+.25*Math.sin(clock*sp*2.65+i)));
         if(b)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+.4*clamp((b.temperature-400)/150)));
       }
@@ -318,7 +331,9 @@ const MotorAudio=(()=>{
       set(rubbing.g,st.free?0:.26*clamp(st.archRub||0),.025);
       set(rubbing.f,930+580*(st.wheelVibration||0)+sp*11);
       set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+clamp((st.acLeak||0)*14)*.16);
-      set(metal.g,rollingContact*rub*.32);set(metal.f,670+sp*18+rub*750);
+      if(hubBus)set(hubBus.pan,Math.max(-1,Math.min(1,.63*pan/Math.max(.05,weight))),.073);
+      if(engineBus)set(engineBus.pan,front*.62,.073);
+      set(metal.g,rollingContact*rub*.32*proximity);set(metal.f,670+sp*18+rub*750);
       set(brakeTone.g,squeal*rollingContact*.045);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));

@@ -1,0 +1,227 @@
+// Service, player vehicle specifications and condition history. Prices are
+// game currency. A parked vehicle stores mechanical state, never scene nodes.
+const Workshop=(()=>{
+ 'use strict';
+ const cars=[
+  {name:'BMW X5',power:'4.4 V8',price:0,shape:-1,mass:2420,base:2.975,rear:1.525,cg:.56,yaw:4300,brakes:1,spring:1,damping:1},
+  {name:'Седан',power:'2.0 · передний',price:74000,shape:0,mass:1460,base:2.68,rear:1.58,cg:.49,yaw:2410,brakes:.69,spring:.76,damping:.73,drive:2,drums:true,caster:4.7,nm:234,kw:132,paint:0x326999},
+  {name:'Кроссовер',power:'2.2 дизель · полный',price:112000,shape:2,mass:1970,base:2.81,rear:1.55,cg:.62,yaw:3470,brakes:.87,spring:.96,damping:.95,drive:0,caster:5.5,nm:440,kw:146,diesel:true,hydraulic:true,paint:0x896448},
+  {name:'Спортседан',power:'3.0 · задний',price:159000,shape:3,mass:1580,base:2.65,rear:1.3,cg:.43,yaw:2430,brakes:.89,spring:1.15,damping:1.07,drive:1,caster:7.8,nm:500,kw:265,paint:0xb73d24},
+  {name:'Электрокар',power:'62 кВт·ч · задний',price:197000,shape:4,mass:1810,base:2.74,rear:1.31,cg:.42,yaw:2820,brakes:.87,spring:.95,damping:.91,drive:1,caster:6.7,nm:390,kw:205,ev:true,paint:0x44877c}
+ ];
+ const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
+ const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
+ const prices={tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
+  body:22000,clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
+ const tiers=['Эконом','Штатные','Спорт'];
+ const fresh=()=>({exhaust:0,charge:1,heater:0,fixed:[0,0,0,0],grades:Array.from({length:4},()=>[1,1,1,1,1]),engine:1});
+ const num=(v,max=1)=>Number.isFinite(v)&&v>=0&&v<=max;
+ const int=(v,max)=>Number.isInteger(v)&&num(v,max);
+ const arr=(a,n,test)=>Array.isArray(a)&&a.length===n&&a.every(test);
+ const validParts=p=>p&&num(p.charge)&&num(p.exhaust)&&num(p.heater,240)&&int(p.engine,2)&&
+  arr(p.fixed,4,k=>int(k,7))&&arr(p.grades,4,row=>arr(row,5,k=>int(k,2)));
+ const key='lytkarino.workshop.v1';
+ function create({s,wx,care,fluids,fx,service,repair,slot,storage,tow,ready=()=>true,world,move,stains}){
+  let wallet=300000,current=0,parts=fresh(),bank=cars.map(()=>null),owned=1,metres=0;
+  let lift=0,off=-1,cap=false,trialBackup=null;
+  const removed=i=>off===i||!!(s.missing&(1<<i));
+  function bind(){
+   s.vehicle=current?cars[current]:null;s.mass=cars[current].mass;s.upgrades=parts.grades;s.exhaustDamage=parts.exhaust;
+   s.charge=parts.charge;s.engineGrade=parts.engine;
+   for(let i=0;i<4;i++)if(parts.fixed[i])fx.damage.restoreWheel(i,parts.fixed[i]);
+  }
+  function stow(){s.engineOut=false;lift=0;off=-1;cap=false;}
+  function repaired(){
+   parts.exhaust=0;parts.fixed.fill(0);s.exhaustDamage=0;stow();
+  }
+  function hit(e){
+   const sn=Math.sin(s.h),cs=Math.cos(s.h),x=e.cx*cs-e.cz*sn,z=e.cx*sn+e.cz*cs;
+   if(z<-1.3&&Math.abs(x)<.92&&e.speed>9&&(e.height??.62)<1.15&&!s.vehicle?.ev){
+    parts.exhaust=Math.min(1,parts.exhaust+(e.speed-9)/24);s.exhaustDamage=parts.exhaust;
+   }
+   for(let i=0;i<4;i++){
+    const h=s.hubs?.[i];
+    if(h?.rim||(s.missing&(1<<i)))parts.fixed[i]&=~1;
+    if(h?.arm||(s.jammed&(1<<i)))parts.fixed[i]&=~2;
+    if(h?.damper)parts.fixed[i]&=~4;
+   }
+  }
+  function step(dt,competition){
+   s.vehicle=competition||!current?null:cars[current];
+   s.exhaustDamage=competition?0:parts.exhaust;
+   s.engineGrade=competition?1:parts.engine;
+   if(competition)return;
+   parts.heater=Math.max(0,parts.heater-dt);
+   const ice=care.c.zones;
+   s.frozenHandles=parts.heater>0?0:(ice[4].ice>.54?1:0)|(ice[5].ice>.54?2:0)|(ice[3].ice>.64?4:0);
+   if(s.engineOut||s.vehicle?.ev&&s.charge<=0)s.on=false;
+   if(!s.free&&s.on&&Math.abs(s.v)>.2){
+    metres+=Math.abs(s.v)*dt;
+    const earned=Math.floor(metres/100);
+    if(earned){metres-=100*earned;wallet=Math.min(1e9,wallet+200*earned);}
+   }
+  }
+  function price(id,tier=1){
+   if(Object.hasOwn(fluidsText,id))return id==='fuel'?3100:1450;
+   if(!Object.hasOwn(prices,id)||!int(tier,2))return Infinity;
+   return Math.round(prices[id]*(['tyre','pad','disc','damp','arm','engine'].includes(id)?[.65,1,1.65][tier]:1));
+  }
+  function available(){return !s.competition&&!s.free&&!s.on&&!s.crank&&Math.hypot(s.vx,s.vz)<.15;}
+  function raise(to){
+   if(!int(to,2)||!available()||off>=0||s.engineOut)return false;
+   lift=to;return true;
+  }
+  function wheel(i){
+   if(!available()||!lift||!int(i,3)||s.engineOut||(off>=0&&off!==i)||s.missing&(1<<i))return false;
+   off=off===i?-1:i;return true;
+  }
+  function motor(){
+   if(!available()||current||lift!==2||off>=0)return false;
+   s.engineOut=!s.engineOut;return true;
+  }
+  function install(id,i=0,tier=1){
+   const cost=price(id,tier),d=s.mechanics;
+   if(!available()||!int(i,3)||!int(tier,2)||wallet<cost)return false;
+   const b=s.brakes[i],w=s.casings[i],g=parts.grades[i],axle=fx.damage;
+   const needWheel=['tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
+   if(needWheel&&(!lift||!removed(i)))return false;
+   if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
+   if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
+   const restore=flag=>{axle.restoreWheel(i,flag);parts.fixed[i]|=flag;};
+   switch(id){
+    case 'tyre':Object.assign(w,{puncture:false,sidewall:0,wear:0,flat:0,pressure:2.4,tread:1,studs:1});g[0]=tier;break;
+    case 'rim':restore(1);off=i;break;
+    case 'arm':restore(2);g[1]=tier;break;
+    case 'damp':restore(4);g[2]=tier;break;
+    case 'pad':b.wear=0;g[3]=tier;break;
+    case 'disc':b.discWear=0;b.temperature=s.brakeAmbient??19;g[4]=tier;break;
+    case 'caliper':Object.assign(b,{sensor:true,seized:0,damage:0,locked:false,abs:false});break;
+    case 'axle':d.axles[i]=0;break;
+    case 'clutch':d.clutchWear=0;d.clutchC=20;break;
+    case 'gearbox':d.wear=0;fluids.service('atf');fluids.fill('atf');break;
+    case 'shaft':d.shaft=0;break;
+    case 'engine':
+     if(current){
+      if(lift!==2)return false;
+      for(const id of EngineService.ids)service.replace(id,false);
+     }else if(!s.engineOut||!service.replace('motor',false))return false;
+     parts.engine=s.engineGrade=tier;break;
+    case 'exhaust':parts.exhaust=s.exhaustDamage=0;break;
+    case 'blades':wx.bladeWear=wx.motorHeat=wx.linkDamage=0;wx.cutout=wx.blocked=false;break;
+    case 'heater':parts.heater=240;s.frozenHandles=0;break;
+    case 'fill':if(!cap)return false;
+     if(s.vehicle?.ev)s.charge=1;else fluids.refuel();break;
+    case 'tow':if(lift||s.engineOut||off>=0||!tow())return false;break;
+    case 'body':{
+     if(lift||off>=0||s.engineOut)return false;
+     // Keep running gear, even if a panel replacement erases hit history.
+     const hubs=s.hubs.slice(),bends=axle.bends.slice();
+     const save={};for(const k of ['missing','jammed','pull','bendDrag'])save[k]=s[k];
+     fx.repair();Object.assign(s,save);
+     for(let j=0;j<4;j++){s.hubs[j]=hubs[j];axle.bends[j]=bends[j];}
+     axle.syncWheels();break;
+    }
+    default:
+     if(!Object.hasOwn(fluidsText,id)||!fluids.service(id)||!fluids.fill(id))return false;
+   }
+   wallet-=cost;return true;
+  }
+  function snapshot(sim=true){
+   parts.charge=s.charge??1;
+   return {id:current,parts:JSON.parse(JSON.stringify(parts)),...(sim?{sim:slot.snapshot()}:{}),
+    hubs:s.hubs.map(h=>h?{...h}:null),missing:s.missing||0,jammed:s.jammed||0};
+  }
+  const hubKeys='inset setback tie damper rim arm dx dz camber toe sag'.split(' ');
+  function good(v){
+   return !!v&&int(v.id,cars.length-1)&&validParts(v.parts)&&slot.valid(v.sim)&&
+    int(v.missing,15)&&int(v.jammed,15)&&arr(v.hubs,4,h=>h===null||hubKeys.every(k=>Number.isFinite(h[k])&&Math.abs(h[k])<=1));
+  }
+  function restore(v,sim=true){
+   if(sim&&!slot.restore(v.sim))return false;
+   parts=v.parts;current=v.id;owned|=1<<current;
+   s.missing=v.missing;s.jammed=v.jammed;
+   for(let i=0;i<4;i++){s.hubs[i]=v.hubs[i];fx.damage.bends[i]=v.hubs[i]?.arm||0;}
+   fx.damage.syncWheels();bind();return true;
+  }
+  function save(){
+   if(s.competition||s.engineOut||off!==-1||!s.brakes||!s.mechanics)return false;
+   try{
+    const car=snapshot();if(!good(car))return false;
+    bank[current]=car;storage().setItem(key,JSON.stringify({bank,owned,current,wallet,metres}));return true;
+   }catch{return false;}
+  }
+  function resume(){
+   try{
+    const v=JSON.parse(storage().getItem(key)||'null');
+    if(!v||!int(v.current,cars.length-1)||!ready(v.current)||!int(v.owned,31)||!(v.owned&1)||!(v.owned&(1<<v.current))||
+     !int(v.wallet,1e9)||!num(v.metres,100)||!v.bank?.[v.current]||
+     !arr(v.bank,cars.length,(b,i)=>b===null?!(v.owned&(1<<i)):b.id===i&&good(b)))return false;
+    bank=v.bank;wallet=v.wallet;owned=v.owned;metres=v.metres;
+    return restore(bank[v.current]);
+   }catch{return false;}
+  }
+  function select(id){
+   if(!int(id,cars.length-1)||id===current||!ready(id)||!available()||lift||off!==-1||s.engineOut)return false;
+   const cost=owned&(1<<id)?0:cars[id].price;
+   if(cost>wallet)return false;
+   const previous=snapshot();if(!good(previous))return false;
+   bank[current]=previous;
+   if(bank[id]){if(!good(bank[id])||!restore(bank[id]))return false;}
+   else{
+    repair();fluids.refuel();s.modules=EngineService.fresh();parts=fresh();current=id;owned|=1<<id;bind();
+    Object.assign(care.c,{temperature:s.brakeAmbient??19,battery:1,oilTemp:19,gearTemp:19});
+   }
+   wallet-=cost;save();return true;
+  }
+  function faults(){
+   const out=[],d=s.mechanics;
+   const add=(part,cause,result)=>out.push({part,cause,result});
+   if(s.engineOut)add('Двигатель','Снят','Пуск заблокирован');
+   if(s.vehicle?.ev&&s.charge<.1)add('Батарея','Мало энергии','Нужна зарядка');
+   for(const [id,r] of Object.entries(fluids.reservoirs)){
+    if(r.hole||r.level/r.cap<.18)add(fluidsText[id],r.hole?'Течь · '+(r.rate*1000).toFixed(1)+' мл/с':'Низкий уровень',
+     ({coolant:'Риск перегрева',oil:'Износ двигателя',brakeA:'Ослабление тормозов',brakeB:'Ослабление тормозов',steering:'Тяжёлый руль',ac:'Слабое охлаждение',washer:'Нет омывания',fuel:'Остановка двигателя'})[id]||'Износ трансмиссии');
+   }
+   for(let i=0;i<4;i++){
+    const b=s.brakes[i],w=s.casings[i],h=s.hubs[i];
+    if(s.missing&(1<<i))add(names[i],'Колесо оторвано','Установите диск и шину');
+    if(w.puncture||w.wear>.9)add(names[i],w.puncture?'Прокол':'Износ резины','Потеря сцепления');
+    if(b.seized||!b.sensor||b.damage)add(names[i],'Суппорт или датчик',b.seized?'Тормоз подклинивает':'Потеря эффективности');
+    if(Math.max(b.discWear,b.wear)>.85)add(names[i],b.wear>b.discWear?'Колодки':'Диск','Торможение слабее');
+    if(h?.arm||h?.damper||h?.rim)add(names[i],[h.arm&&'рычаг',h.damper&&'амортизатор',h.rim&&'диск'].filter(Boolean).join(', '),'Увод и вибрация');
+    if(d?.axles[i])add(names[i],'Привод','Потеря тяги');
+   }
+   if(d?.shaft||d?.wear>.6||d?.clutchWear>.6)add('Трансмиссия',d.shaft?'Кардан':d.wear>.6?'КПП':'Сцепление','Потеря тяги');
+   if(parts.exhaust)add('Выпуск','Пробой','Шум и потеря мощности');
+   if(s.frozenHandles)add('Уплотнители','Лёд','Нужна разморозка');
+   if(wx.linkDamage>=1||wx.bladeWear>.8)add('Дворники','Повреждение','Замените комплект');
+   if(fx.damaged)add('Кузов','После удара','Проверьте панели и свет');
+   if(current&&EngineService.ids.some(id=>service.wear(id)>.25))add('Силовая установка','Износ узлов','Ремонт на подъёмнике');
+   if(!current)for(const id of EngineService.ids)if(service.wear(id)>.2)add(EngineService.catalog[id][0],'Износ '+Math.round(service.wear(id)*100)+'%','Проверьте под капотом');
+   return out;
+  }
+  bind();
+  function startTrial(){
+   if(trialBackup||!s.brakes||!s.mechanics)return;
+   const car=snapshot();
+   if(good(car))trialBackup={car,marks:stains?.snapshot(),on:!!s.on};
+  }
+  function endTrial(){
+   if(!trialBackup)return;
+   const v=trialBackup;trialBackup=null;
+   restore(v.car);if(stains)stains.restore(v.marks);
+   s.on=v.on&&fluids.canStart();s.epb=!s.on;
+  }
+  return {hit,step,save,resume,select,install,raise,wheel,motor,price,faults,repaired,removed,stow,startTrial,endTrial,
+   record:()=>({car:snapshot(false),world:world(),marks:stains?.snapshot()??[]}),
+   valid:(v,data)=>{
+    const sim={...data};delete sim.garage;
+    return good({...v?.car,sim})&&(!stains||stains.valid(v.marks))&&ready(v.car.id)&&!!(owned&(1<<v.car.id))&&
+    [v.world?.x,v.world?.z,v.world?.h].every(n=>Number.isFinite(n)&&Math.abs(n)<100000)&&int(v.world.tod,2);
+   },
+   load(v){restore(v.car,false);stains?.restore(v.marks);s.parkSkipped=move(v.world)===false;},
+   get owned(){return owned;},get cash(){return wallet;},get current(){return current;},
+   get lift(){return lift;},get off(){return off;},get cap(){return cap;},set cap(v){cap=!!v;}};
+ }
+ return {create,cars,names,tiers,fluidsText};
+})();

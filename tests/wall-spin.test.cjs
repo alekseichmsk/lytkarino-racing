@@ -245,3 +245,24 @@ test('a service pass shortens the stop on snow and ice without yielding dry grip
   assert.ok(Math.abs(cleared.st.h-Math.PI)<.05);
  }
 });
+
+test('all personal vehicles accelerate, release and brake consistently across presentation rates',()=>{
+  const models=runInNewContext(read('workshop')+'\nWorkshop.cars');
+  for(const spec of models){
+    const results=[];
+    for(const hz of [20,30,60,90,120]){
+      const {st,inputs,step}=rig({wall:false});
+      st.vehicle=spec.shape<0?null:spec;st.charge=.72;
+      const timer=clock.create(),run=sec=>{for(let k=0;k<hz*sec;k++)timer.advance(1/hz,step);};
+      run(4);const peak=st.v;assert.ok(peak>8&&Number.isFinite(peak),spec.name+' '+peak);
+      if(spec.ev)assert.ok(st.charge<.72&&st.g===0&&st.rwd);
+      if(spec.diesel)assert.ok(st.rpm<=4650);
+      if(spec.drums)assert.ok(st.brakes[2].drum&&!st.brakes[0].drum);
+      inputs.gas=0;run(1);const start=st.z;inputs.brk=1;run(6);
+      assert.ok(Math.abs(st.v)<.05&&st.z>start,spec.name+' stop '+st.v);
+      results.push([peak,st.z-start]);
+    }
+    for(const r of results)assert.deepEqual(r,results[0]);
+    console.log('profile',spec.name,...results[0].map(n=>n.toFixed(2)));
+  }
+});

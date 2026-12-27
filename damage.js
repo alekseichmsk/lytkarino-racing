@@ -270,28 +270,38 @@ const CarDamage=(()=>{
         }
         const mat=new T.MeshStandardMaterial({color:m.material.color||0x1c242a,side:T.DoubleSide,
           roughness:.37,metalness:.46});
-        group.add(new T.Mesh(g,mat));
+        const part=new T.Mesh(g,mat);
+        if(name==='Body_8')part.name='ServiceGlass';
+        group.add(part);
       }
       return group;
     }
     // Open the actual painted panel and emblem. Temporary geometries
     // never enter the dent, detached-part or replay histories. Keep other
     // missing triangles hidden and restore the exact pre-inspection meshes.
-    function liftHood(){
-      if(lifted||removed.has('hood')||!model.root)return null;
+    function liftHood(id='hood'){
+      if(lifted||removed.has(id)||!model.root||!['doorL','doorR','hood','hatch'].includes(id))return null;
       restPanels();body.updateWorldMatrix(true,true);
-      const panel=extract('hood'),copies=[];
+      divide();
+      const pane=({doorL:'leftGlass',doorR:'rightGlass',hatch:'back'})[id];
+      if(pane&&!removed.has(pane))panels[id].Body_8=pieces[pane].Body_8;
+      else if(pane)delete panels[id].Body_8;
+      const panel=extract(id),copies=[];
+      if(pane)for(const mesh of panel.children)if(mesh.name==='ServiceGlass'){
+        mesh.material.transparent=true;mesh.material.opacity=.27;mesh.material.depthWrite=false;
+      }
       if(!panel.children.length){bindings();return null;}
-      panel.name='HoodPanel';
-      for(const name of Object.keys(panels.hood)){
+      panel.name=id==='hood'?'HoodPanel':id;
+      for(const name of Object.keys(panels[id])){
         const m=model.root.getObjectByName(name);
         if(!m)continue;
         const src=shell.original(m),previous=m.geometry;
-        if(src.index?.count!==3*panels.hood[name][0])continue;
+        if(src.index?.count!==3*panels[id][name][0])continue;
         const copy=previous.clone();
-        mask(copy,src,name,[...removed,'hood']);
+        mask(copy,src,name,[...removed,id]);
         copies.push({m,src,previous,copy});m.geometry=copy;
       }
+      if(pane)delete panels[id].Body_8;
       lifted={panel,copies};
       return panel;
     }
@@ -351,7 +361,7 @@ const CarDamage=(()=>{
       const yaw=Math.atan2(v.x,v.z);
       const heading=yaw+(Math.cos(yaw-st.h)<0?Math.PI:0);
       const spin=(vx*sn+vz*cs)/.377;
-      flying.push({group,wheel:true,side,v,t:0,rest:false,yaw:st.h,heading,
+      flying.push({group,wheel:true,index:i,side,v,t:0,rest:false,yaw:st.h,heading,
         spin,angle:0,lean:.04});
       sound('metal',.92);
     }
@@ -502,6 +512,35 @@ const CarDamage=(()=>{
         glass.count=n;glass.instanceMatrix.needsUpdate=true;glass.visible=n>0&&glass.userData.age<1.45;
       }
     }
+    function syncWheels(){
+      for(let j=0;j<4;j++){
+        const lost=!!(st.missing&(1<<j));
+        if(model.wheels?.[j])model.wheels[j].sp.visible=!lost;
+        if(lost)removed.add('wheel'+j);else removed.delete('wheel'+j);
+      }
+      st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
+      st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
+    }
+    function restoreWheel(i,flags=7){
+      if(!Number.isInteger(i)||i<0||i>3)return;
+      const h=hubs[i];
+      if(flags&1){
+        st.missing&=~(1<<i);removed.delete('wheel'+i);
+        if(model.wheels?.[i])model.wheels[i].sp.visible=true;
+        if(h)h.rim=0;
+        for(let k=flying.length-1;k>=0;k--)if(flying[k].wheel&&flying[k].index===i){
+          flying[k].group.removeFromParent();flying.splice(k,1);
+        }
+      }
+      if(flags&2){
+        st.jammed&=~(1<<i);bends[i]=0;
+        if(h)for(const k of ['inset','setback','tie','arm','dx','dz','camber','toe','sag'])h[k]=0;
+      }
+      if(h&&flags&4)h.damper=0;
+      if(h&&!h.arm&&!h.damper&&!h.rim)hubs[i]=null;
+      st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
+      st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
+    }
     function repair(){
       lowerHood();restPanels();
       for(const id in mounts)mounts[id]=0;
@@ -518,7 +557,7 @@ const CarDamage=(()=>{
       }
       removed.clear();bends.fill(0);st.pull=st.bendDrag=0;
     }
-    return {hit,roof,tick,repair,liftHood,lowerHood,restPanels,bends,removed,cracked,flying,original:m=>lifted?.copies.find(c=>c.m===m)?.src||shell.original(m)};
+    return {hit,roof,tick,repair,restoreWheel,syncWheels,liftHood,lowerHood,restPanels,bends,removed,cracked,flying,original:m=>lifted?.copies.find(c=>c.m===m)?.src||shell.original(m)};
   }
   return {create,pieces,outcome};
 })();

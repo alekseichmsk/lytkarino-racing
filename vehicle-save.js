@@ -1,4 +1,4 @@
-// Manual garage slot. No poses, velocity, detached debris or live Three objects.
+// Manual slot includes optional workshop and safe parked pose. No velocity or scene nodes.
 // Validate a complete versioned snapshot before touching the running vehicle.
 const VehicleSave=(()=>{
  'use strict';
@@ -8,7 +8,7 @@ const VehicleSave=(()=>{
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
  const spills='level hole x z';
- function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage}){
+ function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage,shop}){
   const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
     lensIce:0,mirrorIce:0,salt:0,insideWater:0});
   const snowRow=z=>[z?.loose??0,z?.packed??0,z?.ice??0];
@@ -41,7 +41,7 @@ const VehicleSave=(()=>{
    if(v?.version!==2||!Array.isArray(v.hits)||v.hits.length>64)return false;
    if(!v.hits.every(h=>Array.isArray(h)&&
      (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
-      h.length===6&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
+      (h.length===6||h.length===7&&between(h[6],0,2))&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
    if(!Array.isArray(v.service)||v.service.length&&(!pack.service||!WinterService.valid(v.service)))return false;
    if(service&&!service.valid(v.modules))return false;
    const baseline=capture();
@@ -63,11 +63,26 @@ const VehicleSave=(()=>{
    const data=capture();
    if(pack.service&&wx.w>=3)data.service=pack.service.snapshot(s);
    if(!valid(data))return false;
+   const garage=shop?.();
+   if(garage){
+    data.garage=garage.record();
+    if(!garage.valid(data.garage,data))return false;
+   }
    storage().setItem(key,JSON.stringify(data));return true;
   }
   function load(){
    let data;
    try{data=JSON.parse(storage().getItem(key)||'null');}catch{return false;}
+   const garage=data?.garage;
+   if(garage!==undefined){
+    delete data.garage;
+    if(!shop?.()?.valid(garage,data))return false;
+   }
+   if(!restore(data))return false;
+   if(garage)shop().load(garage);
+   return true;
+  }
+  function restore(data,parked=false){
    if(data?.version===1){
     if(!Array.isArray(data.zones)||data.zones.length!==4||!data.care)return false;
     data.zones=data.zones.map(z=>({...z,inside:0}));
@@ -93,6 +108,11 @@ const VehicleSave=(()=>{
     const {cap,x,z}=fluids.reservoirs.ac;
     data.fluids.ac={level:cap,hole:0,x,z};
    }
+   if(data?.version===2&&data.fluids&&typeof data.fluids==='object'&&
+     !Object.hasOwn(data.fluids,'steering')&&fluids.reservoirs.steering){
+    const {cap,x,z}=fluids.reservoirs.steering;
+    data.fluids.steering={level:cap,hole:0,x,z};
+   }
    if(data?.version===2&&!Object.hasOwn(data,'kit'))data.kit=equipment();
    if(data?.version===2&&data.environment&&typeof data.environment==='object'&&!Object.hasOwn(data.environment,'frozenSlush'))data.environment.frozenSlush=0;
    if(data?.version===2&&data.blades&&typeof data.blades==='object'&&!Object.hasOwn(data.blades,'damage'))data.blades.damage=0;
@@ -101,15 +121,16 @@ const VehicleSave=(()=>{
     data.snowPanels=Array.from({length:4},()=>data.snow.slice());
    if(!valid(data))return false;
    repair();
-   pack.service?.restore(data.service);
+   if(!parked)pack.service?.restore(data.service);
    if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
-   Object.assign(s,data.environment,{lastWeather:data.weather});
+   if(!parked)Object.assign(s,data.environment,{lastWeather:data.weather});
    wx.windowGap=s.windowGap;
    if(powertrain)s.mechanics=data.mechanics;
    if(service)s.modules=data.modules;
    s.booster=data.booster;s.on=false;s.crank=s.cruise=s.thr=0;s.epb=true;
-   weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
-   if(pits)pits.fill.set(data.roadWater,0,data.roadIce);
+   if(!parked){weather(data.weather);s.moisture=data.moisture;s.roadTemp=data.roadTemp;}
+   wx.wm=data.wiper;wx.a=wx.cyc=wx.from=wx.drops=wx.intT=0;wx.single=wx.blocked=false;
+   if(!parked&&pits)pits.fill.set(data.roadWater,0,data.roadIce);
    wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;wx.linkDamage=data.blades.damage;
    wx.glass?.clear();wx.surface?.reset?.();
    Object.assign(care.c,data.care,{cycles:0,jet:0,delay:0,wet:0,overflow:0});
@@ -130,7 +151,7 @@ const VehicleSave=(()=>{
    fx.restorePanels(data.hits);s.dark=data.dark;
    return true;
   }
-  return {save,load};
+  return {save,load,valid,snapshot:()=>JSON.parse(JSON.stringify(capture())),restore:v=>restore(JSON.parse(JSON.stringify(v)),true)};
  }
  return {create};
 })();

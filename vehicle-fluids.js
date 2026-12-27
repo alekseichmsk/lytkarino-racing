@@ -12,6 +12,7 @@ const VehicleFluids=(()=>{
     ['washer',4,.42,-.78,1.77,0x53a4e5],
     ['atf',9,.23,0,-.22,0xb75154],
     ['differential',1.1,.054,0,-1.38,0x745432],
+    ['steering',1.25,.079,.76,1.18,0x964933],
     ['ac',.68,.072,.51,2.03,0xb9dae2]
   ].map(([id,cap,flow,x,z,color])=>({id,cap,flow,x,z,color}));
   function create(st){
@@ -37,11 +38,12 @@ const VehicleFluids=(()=>{
       const reach=Math.abs(x),wide=!narrow&&reach<.2;
       const ids=[];
       const mark=(...args)=>{if(puncture(...args))ids.push(args[0]);};
+      if(st.vehicle?.hydraulic&&x>.43&&z>.78&&(side||front))mark('steering',e.speed,17);
       if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2);
       if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
-      if(front&&(reach<.66||wide))mark('oil',e.speed,23.8);
+      if(!st.vehicle?.ev&&front&&(reach<.66||wide))mark('oil',e.speed,23.8);
       if(front&&(Math.abs(x-.51)<.28||wide&&e.speed>31))mark('ac',e.speed,16.4);
-      if(rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
+      if(!st.vehicle?.ev&&rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
       if(rear&&reach<.43)mark('differential',e.speed,28.5);
       if(side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
       // Diagonal circuits: front left + rear right, or the opposite pair.
@@ -62,15 +64,17 @@ const VehicleFluids=(()=>{
           const r=reservoirs[p.id];
           if(!r.hole||r.level===0){r.rate=0;continue;}
           const fraction=r.level/r.cap;
-          const roll=Math.abs(Math.sin(st.roll||0)),pitch=Math.abs(Math.sin(st.pitch||0));
-          const underPressure=st.on&&(p.id==='oil'||p.id==='coolant'||p.id==='atf')?1.45:
+          const roll=Math.sin(st.roll||0),pitch=Math.sin(st.pitch||0);
+          const underPressure=st.on&&(p.id==='oil'||p.id==='coolant'||p.id==='atf'||p.id==='steering')?1.45:
             p.id.startsWith('brake')?1+(st.brk||0)*1.5:1;
           const temp=p.id==='oil'?st.oilC:p.id==='atf'?st.gearC:st.brakeAmbient;
           const viscosity=['oil','atf','differential'].includes(p.id)?.52+.62*clip(((temp??20)+20)/100):1;
           // The two transmissions use a shared legacy save key. The manual
           // gearbox loses oil by splash/gravity rather than pump pressure.
           const factor=p.id==='atf'&&st.manual?.61/underPressure:1;
-          const flow=factor*viscosity*p.flow*r.hole*(.23+.77*Math.sqrt(fraction))*underPressure*(1+.24*roll+.15*pitch);
+          const head=clip(fraction+.34*r.x*roll-.19*r.z*pitch,0,1.5);
+          r.jet=underPressure*Math.sqrt(head);
+          const flow=factor*viscosity*p.flow*r.hole*r.jet;
           const lost=Math.min(r.level,flow*dt);
           r.level-=lost;r.rate=r.level>0?flow:0;
           r.trace+=lost;
@@ -78,7 +82,8 @@ const VehicleFluids=(()=>{
           if(deposit&&r.trace>=.006){deposit(r,r.trace);r.trace=0;}
         }
       }
-      if(st.on)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
+      st.steeringAssist=st.vehicle?.hydraulic?.32+.68*clip(ratio('steering')*2):1;
+      if(st.on&&!st.vehicle?.ev)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
       st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
       st.acCharge=clip(ratio('ac')*(st.acFlow??1));st.acLeak=reservoirs.ac.rate;
       st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;
@@ -90,28 +95,28 @@ const VehicleFluids=(()=>{
       const speed=Math.abs(st.v||0);
       st.diffTemp+=((st.brakeAmbient??19)+Math.min(1,speed/18)*(60+190*(1-lube))-st.diffTemp)*(1-Math.exp(-dt/70));
       st.fluidDrive=Math.min(1-.73*wear,.20+.80*clip(atf/.53),1-.58*clip((st.diffTemp-125)/80));
-      st.fluidStop=reservoirs.fuel.level<=.001?'fuel':wear>=.995?'oil':'';
+      st.fluidStop=st.vehicle?.ev?'':reservoirs.fuel.level<=.001?'fuel':wear>=.995?'oil':'';
       if(st.on&&st.fluidStop){st.on=false;st.crank=0;st.cruise=0;}
     }
     function pressure(id){
       const r=reservoirs[id];
       return clip(ratio(id)/.75)*(1-.76*r.hole);
     }
-    function canStart(){return !st.motorFailed&&(st.spark??1)>=.01&&reservoirs.fuel.level>.001&&wear<.995&&!st.fluidOverheat;}
+    function canStart(){if(st.engineOut)return false;if(st.vehicle?.ev)return st.charge>0&&!st.fluidOverheat;return !st.motorFailed&&(st.spark??1)>=.01&&reservoirs.fuel.level>.001&&wear<.995&&!st.fluidOverheat;}
     function refuel(){reservoirs.fuel.level=reservoirs.fuel.cap;}
     function wash(){return reservoirs.washer.level>=.015;}
     function washerDose(){reservoirs.washer.level=Math.max(0,reservoirs.washer.level-(st.washDose??.060));}
     // Fitting a part seals only its own circuit. Filling is a separate action.
     function service(id){
       if(id==='motor')wear=0;
-      else if(['oil','coolant','washer','ac'].includes(id)){
+      else if(Object.hasOwn(reservoirs,id)){
         const r=reservoirs[id];
         r.hole=r.rate=r.trace=0;damaged=parts.some(p=>reservoirs[p.id].hole>0);
       }else return false;
       update(0);return true;
     }
     function fill(id){
-      if(!['oil','coolant','washer','ac'].includes(id)||reservoirs[id].hole)return false;
+      if(!Object.hasOwn(reservoirs,id)||reservoirs[id].hole)return false;
       reservoirs[id].level=reservoirs[id].cap;update(0);return true;
     }
     function reset(keepFuel=false){
@@ -131,6 +136,7 @@ const VehicleFluids=(()=>{
       if(reservoirs.fuel.hole)return 'Повреждён топливный бак';
       if(reservoirs.differential.hole)return 'Течь редуктора';
       if(reservoirs.atf.hole)return 'Потеря масла КПП';
+      if(reservoirs.steering.hole)return 'Потеря жидкости ГУР';
       if(reservoirs.ac.hole)return 'Утечка хладагента';
       if(reservoirs.washer.hole)return 'Повреждён бачок омывателя';
       return '';
@@ -168,7 +174,7 @@ const VehicleFluids=(()=>{
       }
       const spot=spots[cursor];
       if(spot.life<=0)active++;
-      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='oil'||r.id==='atf'||r.id==='differential'});
+      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='steering'||r.id==='oil'||r.id==='atf'||r.id==='differential'});
       cursor=(cursor+1)%limit;
     }
     function render(dt,weather){
@@ -208,7 +214,30 @@ const VehicleFluids=(()=>{
       st.grip=(a+b+l+r)*.25;
     }
     function clear(){for(const p of spots)p.life=0;active=cursor=mesh.count=0;}
-    return {drop,render,contact,clear,get active(){return active;}};
+    // Keep only active drops. Restore the newest marks that fit the
+    // current renderer's budget, even if the save came from desktop.
+    function snapshot(){
+      const out=[];
+      for(let j=0;j<limit;j++){
+        const p=spots[(cursor+j)%limit];if(!p.life)continue;
+        out.push([p.x,p.z,p.h,p.radius,p.life,p.color,p.oil]);
+      }
+      return out;
+    }
+    const valid=rows=>Array.isArray(rows)&&rows.length<=96&&rows.every(a=>
+      Array.isArray(a)&&a.length===7&&a.slice(0,3).every(n=>Number.isFinite(n)&&Math.abs(n)<100000)&&
+      Number.isFinite(a[3])&&a[3]>0&&a[3]<=1&&Number.isFinite(a[4])&&a[4]>0&&a[4]<=1&&
+      Number.isInteger(a[5])&&a[5]>=0&&a[5]<=0xffffff&&typeof a[6]==='boolean');
+    function restore(rows){
+      if(!valid(rows))return false;
+      clear();
+      for(const [x,z,h,radius,life,color,oil] of rows.slice(-limit)){
+        Object.assign(spots[cursor],{x,z,h,radius,life,color,oil,y:onRoad(x,z)?.088:.025});
+        cursor=(cursor+1)%limit;active++;
+      }
+      return true;
+    }
+    return {drop,render,contact,clear,snapshot,restore,valid,get active(){return active;}};
   }
   return {create,stains};
 })();

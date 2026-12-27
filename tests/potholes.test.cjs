@@ -81,3 +81,14 @@ test('water freezes inside the same basin, supports the tyre and thaws after war
  pits.advance({roadTemp:12},0,200,0);
  assert.ok(pits.fill.x+pits.fill.z<.001);
 });
+
+test('local drainage modifies water depth, a wet crossing starts a bounded travelling wave',()=>{
+ const {pits,candidates}=fixture(),p=candidates[0];
+ pits.tick(p,1,2,1,0);const wheel={x:p.x,z:p.z,sf:0,depth:0};
+ pits.wheel(wheel);
+ const expected=p.depth*pits.fill.x*(1-p.drain*(1-pits.fill.x));
+ assert.ok(Math.abs(wheel.pool-expected)<1e-6);
+ const wakes=pits.mesh.material.uniforms.pitWakes.value;
+ assert.equal(wakes.length,4);assert.ok(wakes.some(q=>!q.z&&q.w>0));
+ pits.advance(p,0,1,0);assert.ok(wakes.every(q=>q.z>.84));
+});

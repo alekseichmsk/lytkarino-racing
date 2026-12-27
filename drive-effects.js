@@ -27,7 +27,7 @@ const DriveEffects=(()=>{
       copy.setAttribute('position',pos);changes.set(mesh,stock);mesh.geometry=copy;
       return copy;
     }
-    function dent(root,body,x,z,nx,nz,force){
+    function dent(root,body,x,z,nx,nz,force,height=.62){
       if(!root||force<.04)return;
       root.updateWorldMatrix(true,true);
       const base=new T.Matrix4().copy(body.matrixWorld).invert();
@@ -63,7 +63,7 @@ const DriveEffects=(()=>{
             p.applyMatrix4(inverse);dst.setXYZ(i,p.x,p.y,p.z);dirty=true;
             continue;
           }
-          const dx=original.x-x,dz=original.z-z,dy=original.y-.62;
+          const dx=original.x-x,dz=original.z-z,dy=original.y-height;
           const along=dx*nx+dz*nz,across=dx*nz-dz*nx;
           let d2=(across/width)**2+(along/.85)**2+(dy/.83)**2;
           let panel=1;
@@ -245,11 +245,14 @@ const DriveEffects=(()=>{
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
-        remember([x,z,nx,nz,e.speed,e.tearAllowed!==false]);
-        Impacts.deform(st,x,z,nx,nz,e.speed);
+        const height=e.height??(e.kind==='kerb'?.22:e.kind==='tree'?.96:.62);
+        const row=[x,z,nx,nz,e.speed,e.tearAllowed!==false];
+        if(height!==.62)row.push(height);
+        remember(row);
+        Impacts.deform(st,x,z,nx,nz,e.speed,height);
         change();
         for(const root of [model.root,model.cab])
-          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23));
+          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23),height);
         damage.hit(e,x,z,nx,nz);
         dirty=true;button.hidden=false;
         if(e.kind!=='tree')flash.burst(st.x+e.cx,st.z+e.cz,e.nx,e.nz,strength);
@@ -285,7 +288,7 @@ const DriveEffects=(()=>{
     function repair(){
       if(dirty)window.__PLY?.clearDoor?.();
       for(const h of history)h.geometries.forEach(g=>g.dispose());
-      st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
+      st.crushMap=st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
       damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
       time=cooldown=duration=peak=fade=0;message('','');
     }
@@ -300,9 +303,9 @@ const DriveEffects=(()=>{
             for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
             damage.roof(row[0],row[1]);continue;
           }
-          const [x,z,nx,nz,speed,tearAllowed]=row;
-          Impacts.deform(st,x,z,nx,nz,speed);
-          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23));
+          const [x,z,nx,nz,speed,tearAllowed,height=.62]=row;
+          Impacts.deform(st,x,z,nx,nz,speed,height);
+          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height);
           damage.hit({speed,tearAllowed,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
         }
         for(const item of damage.flying)item.group.visible=false;

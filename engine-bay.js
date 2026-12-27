@@ -35,6 +35,7 @@ const EngineBay=(()=>{
       change=0,yaw=0,pitch=.99,down=null,fallback=null,message='',messageTime=0,timer;
   const active=()=>panel.open;
   function blocked(){
+   if(s.vehicle||window.__shop?.active)return 'Подкапотный осмотр доступен на BMW X5 в свободной езде';
    if(!XM.ready)return 'Дождитесь загрузки BMW';
    if(trial.active||trial.paused||tour.mode!==0||tour.playing||window.__PLY?.foot||window.__PLY?.seq)
     return 'Сядьте в BMW в режиме свободной езды';
@@ -209,7 +210,7 @@ const EngineBay=(()=>{
    if(torn)ensureModel();
    if(!active()){
     if(model){
-     model.root.visible=torn;
+     model.root.visible=torn&&!s.vehicle;
      if(torn)model.animate(dt,0,s,'',0);
     }
     return null;
@@ -224,7 +225,7 @@ const EngineBay=(()=>{
    model.animate(Math.min(.05,dt),torn?0:angle,s,selected,Math.sin(change*Math.PI/.66));
    aim(angle);return camera;
   }
-  return {open,close,finish,frame,service,camera,get active(){return active();},get angle(){return progress;},
+  return {open,close,finish,frame,service,camera,modelForShop(){ensureModel();return model;},get active(){return active();},get angle(){return progress;},
    get selected(){return selected;}};
  }
  return {create};

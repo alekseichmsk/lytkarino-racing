@@ -5,6 +5,9 @@ const VehicleTelemetry=(()=>{
  function frame(s,tyres,care,fluids,wx,t){
   const c=care.c;
   return {
+   vehicle:s.vehicle?.name||'BMW X5',charge:s.vehicle?.ev?s.charge:null,regenKW:s.regenKW||0,
+   snowKg:s.snowMass||0,couplingNm:[s.couplingF||0,s.couplingR||0],faults:s.diagnose?.()||[],
+   frameStats:s.frameStats?{...s.frameStats}:null,
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
    grade:s.roadGrade,hillHoldSec:s.hillTime,tcCut:s.tractionCut,understeer:s.understeer,oversteer:s.oversteer,
    tyreProfile:s.rubber,frontBrakeShare:s.brakeBias,booster:s.booster,bas:s.bas,ebd:s.ebd,rutSteerRad:s.rutSteer,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
@@ -52,6 +55,7 @@ const VehicleTelemetry=(()=>{
     String(n(w.brakeC)).padStart(3),String(n(w.torqueNm)).padStart(4),
     String(pct(w.hydro)).padStart(3),w.missing?'×':w.jam?'КЛИН':w.lock?'БЛОК':w.abs?'ABS':''].join(' '));
    box.textContent=[
+    f.frameStats?.samples?'Кадр '+n(f.frameStats.median)+' мс · p95 '+n(f.frameStats.p95)+' · CPU '+n(f.frameStats.cpuMs)+(f.frameStats.gpuMs==null?'':' · GPU '+n(f.frameStats.gpuMs)):'',
     n(f.speedKmh)+' км/ч   '+n(f.massKg)+' кг   '+(f.accel||0).toFixed(1)+' м/с²',
     n(f.rpm)+' об/мин   '+n(f.engineNm)+' Н·м   КПП '+n(f.gearbox)+'°   Масло '+n(f.oil)+'°',
     '   Нагр.Н бар  °C  Н·м  Аква%',

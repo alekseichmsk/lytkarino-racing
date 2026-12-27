@@ -70,7 +70,7 @@ const Windshield=(()=>{
     s.a=travel*(.5-.5*Math.cos(Math.PI*2*s.cyc));
     const dry=1-(s.wiperMoisture??(wet?1:0));
     s.bladeWear=Math.min(1,(s.bladeWear||0)+Math.abs(s.a-s.from)/travel*
-      (.000045+.00017*dry+.00016*(s.bladeLoad||0)));
+      (.000045+.00017*dry+.00016*(s.bladeLoad||0)+.006*(s.linkDamage||0)*(s.bladeLoad||0)));
     s.drops=0;
   }
   function angle(b,a){
@@ -435,7 +435,7 @@ const Windshield=(()=>{
           // An intact blade always clears its swept arc. Worn rubber
           // leaves narrow streaks in fixed bands along the blade.
           const wear=Math.max(0,(climate.bladeWear||0)-.55);
-          const stripe=wear>0&&blades.some(b=>Math.abs(Math.sin(91*Math.hypot((d.u-b.pu)*width,(d.v-(b.pv||0))*height)))<wear*.44);
+          const stripe=wear>=.449||wear>0&&blades.some(b=>Math.abs(Math.sin(91*Math.hypot((d.u-b.pu)*width,(d.v-(b.pv||0))*height)))<wear*.44);
           if(!wear||!stripe||snow){d.life=0;continue;}
           d.radius=Math.min(.0025,d.radius);d.life=Math.min(.65,d.life);d.alpha=.43;
         }

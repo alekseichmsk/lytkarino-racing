@@ -277,7 +277,7 @@ const EngineModel=(()=>{
     o.position.y+=o.userData.lift;
    }
   }
-  return {root,hinge,parts,animate,attach(panel){panel.position.sub(pivot);hinge.add(panel);}};
+  return {root,hinge,motor,parts,animate,attach(panel){panel.position.sub(pivot);hinge.add(panel);}};
  }
  return {build};
 })();

@@ -29,10 +29,13 @@ const Handling=(()=>{
     const t=clamp(angle/travel,-1,1);
     return t*(.82+.36*Math.abs(t)-.18*t*t);
   }
-  function rack(current,input,speed,mode,dt){
+  function rack(current,input,speed,mode,dt,st){
     const x=clamp(input,-1,1), fast=ramp(Math.abs(speed),10,37);
     const returning=Math.abs(x)<Math.abs(current);
-    const rate=x*current<0?23:returning?18:mode.rack*(1-.085*fast);
+    const caster=st?.vehicle?.caster??6.3;
+    const assist=st?.steeringAssist??1;
+    const rate=(x*current<0?23:returning?18+(caster-6.3)*ramp(Math.abs(speed),2,18):mode.rack*(1-.085*fast))*
+      (1-.42*(1-assist)*(1-fast));
     return blend(current,x,1-Math.exp(-dt*rate));
   }
 
@@ -102,14 +105,16 @@ const Handling=(()=>{
       b.fluidFactor=1-.7*ramp(b.fluidC,190,246);
       if(b.fluidFactor<.99)st.vaporLock=true;
       b.wet=clamp(b.wet+dt*(water*1.5-(.13+st.brk*2.6+ramp(b.temperature,70,200))*b.wet),0,1);
-      b.fade=brakeEfficiency(b.temperature)*(1-.12*b.wet)*(1-.68*ramp(b.wear,.92,1))*
+      const pad=st.competition?1:st.upgrades?.[i]?.[3]??1;
+      b.drum=!!st.vehicle?.drums&&i>=2;
+      b.fade=brakeEfficiency(b.temperature*(b.drum?1.13:1)*(1-.12*(pad-1)))*(1-.12*b.wet)*(1-.68*ramp(b.wear,.92,1))*
         (1-.55*ramp(b.discWear,.9,1))*(1-.86*b.damage);
     }
   }
   function brakeHeat(st){
     for(let i=0;i<4;i++){
       const b=st.brakes[i];
-      b.temperature=Math.min(850,b.temperature+b.work/rotors.capacity[i>>1]);
+      b.temperature=Math.min(850,b.temperature+b.work/((b.drum?4100:rotors.capacity[i>>1])*(st.competition?1:1+.17*((st.upgrades?.[i]?.[4]??1)-1))));
       b.wear=Math.min(1,b.wear+b.work*(1+3*ramp(b.temperature,330,660))/rotors.padLifeJ);
       b.discWear=Math.min(1,b.discWear+b.work*(1+8*ramp(b.wear,.94,1))/rotors.discLifeJ);
     }
@@ -131,7 +136,7 @@ const Handling=(()=>{
     const a=left*(1+skew)*(st.competition?1:st.casings?.[i]?.adhesion??1);
     const b=right*(1-skew)*(st.competition?1:st.casings?.[i+1]?.adhesion??1);
     const share=a/Math.max(.0001,a+b);
-    const requested=st.masterPressure*rotors.pedal*(front?st.brakeBias:1-st.brakeBias)*.5;
+    const requested=st.masterPressure*rotors.pedal*(st.vehicle?.brakes??1)*(front?st.brakeBias:1-st.brakeBias)*.5;
     const reserve=front?.997-.25*turn:.977-.41*turn;
     for(let j=i;j<i+2;j++){
       const r=st.brakes[j],cap=limit*(j===i?share:1-share);
@@ -140,8 +145,14 @@ const Handling=(()=>{
       r.radius=rotors.radius-.073*(st.casings?.[j]?.flat||0);
       r.capacity=r.load?cap:0;
       r.stabilityForce=0;r.locked=false;
-      if(!r.load||((st.missing|st.jammed)&(1<<j))){r.force=r.torque=r.pressure=0;continue;}
-      const demand=requested*pressure*r.fade;
+      if(!r.load||((st.missing|st.jammed)&(1<<j))){r.line=r.force=r.torque=r.pressure=0;continue;}
+      // Line filling is slower with gas in the fluid. Pressure release
+      // cannot leave residual torque on a severed circuit.
+      const target=st.masterPressure*pressure;
+      const tau=(target>(r.line||0)?.00072:.00055)+.042*(1-r.fluidFactor)+.019*(1-pressure);
+      r.line=target>0?blend(r.line||0,target,1-Math.exp(-h/tau)):0;
+      r.line=Math.min(r.line,target);
+      const demand=requested*(st.masterPressure?r.line/st.masterPressure:0)*r.fade*(r.drum?.89:1);
       const bind=r.seized*3100;
       let service=demand;
       // Unload, hold and rebuild each circuit at its own wheel limit.
@@ -156,7 +167,7 @@ const Handling=(()=>{
         service=cap*reserve*(1-r.relief);
         if(r.valveTime){r.abs=true;st.abs=1;st.absPulse=Math.max(st.absPulse,release);}
       }else r.valveTime=r.relief=0;
-      r.pressure=st.masterPressure*pressure*(demand?service/demand:1);
+      r.pressure=r.line*(demand?service/demand:1);
       r.locked=service+bind>cap&&travel>0;
       if(r.locked)st.lock=1;
       r.force=r.locked?.84*cap:Math.min(cap,service+bind);
@@ -168,17 +179,21 @@ const Handling=(()=>{
   // Wheel torque balance in SI units. The contact impulse needed to roll
   // is bounded by the local friction circle. Remaining torque accelerates
   // the rotor instead of being credited to chassis acceleration.
-  function diffForce(st,a,b,i){
+  function diffForce(st,a,b,i,h){
     if(!st.lockedDiff||st.brk>.02||st.hb||a.locked||b.locked||
       (i?st.fwd:st.rwd)||((st.missing|st.jammed)&(3<<i)))return 0;
     const d=st.mechanics;
     const link=d?(1-Math.max(d.axles[i],d.axles[i+1]))*(i?1-d.shaft:1):1;
-    return link*clamp(((b.omega||0)-(a.omega||0))*80,-2400,2400);
+    // Equal and opposite torques. Limit the impulse to that needed
+    // to synchronise rotor speeds, including unequal rolling radii.
+    const delta=(b.omega||0)-(a.omega||0);
+    const bound=Math.min(905,Math.abs(delta)/(h*(1/a.inertia+1/b.inertia)));
+    return link*clamp(delta*30.16,-bound,bound);
   }
   function patch(st,i,h,u,v,yaw,axle,thrust,latScale,dir,handbrake,tc,slack,coupling){
     const b=st.brakes[i],front=i<2,side=i%2?-1:1;
     const offset=rotors.track[i>>1]*side;
-    const angle=st.roadAngles[i]+(st.hubs?.[i]?.toe||0);
+    const angle=st.roadAngles[i]+(st.hubs?.[i]?.toe||0)+(st.casings?.[i]?.toe||0);
     const cs=Math.cos(angle),sn=Math.sin(angle),x=u-yaw*offset,y=v+axle*yaw;
     const roll=x*cs+y*sn,den=Math.max(3,Math.abs(x));
     const alpha=clamp(x/3,-1,1)*angle-Math.atan2(y,den);
@@ -199,7 +214,9 @@ const Handling=(()=>{
     const loss=damage?(st.lockMode===1?Math.max(damage[i],damage[i^1]):damage[i]):0;
     const link=(1-loss)*(front?1:1-(st.mechanics?.shaft||0));
     let drive=parked?0:thrust*share*link;
-    const stiffness=1-.38*flex;
+    const deformation=clamp((b.load-5950)/9000,0,1)*flex;
+    const stiffness=1-.38*flex-.12*deformation;
+    b.deflectionM=.016*(b.load/5950)*(1+.53*flex);
     const local=front?tyre(b.alpha,(15.4-3.1*st.slick)*stiffness):tyre(b.alpha,(20.5-6.5*st.slick)*stiffness,1.28);
     const cap=b.capacity;
     const brake=parked?cap*.84*Math.abs(u)/Math.max(.35,Math.hypot(u,y)):b.force;
@@ -220,7 +237,7 @@ const Handling=(()=>{
       // A coasting or speed-matched wheel receives no such torque cut.
       const excess=Math.max(4,14-Math.abs(roll)*.23);
       drive*=1-.46*ramp((prior-roll)*Math.sign(drive),.1,excess);
-      drive+=side*coupling;
+      drive+=side*coupling/R;
       const demand=drive-brake*dir;
       const stick=demand+(prior-roll)*mass/h;
       const bound=Math.min(cap,Math.max(brake,longitudinal));
@@ -239,13 +256,19 @@ const Handling=(()=>{
   }
   function roadAngles(st,delta,rearDelta){
     const angles=st.roadAngles??=new Array(4);
-    const curvature=(Math.tan(delta)-Math.tan(rearDelta))/wheelbase;
+    const curvature=(Math.tan(delta)-Math.tan(rearDelta))/(st.vehicle?.base??wheelbase);
     for(let i=0;i<4;i++){
       const offset=rotors.track[i>>1]*(i%2?-1:1);
       angles[i]=Math.atan(Math.tan(i<2?delta:rearDelta)/(1-curvature*offset));
     }
   }
-  function controller(pad,dead=.08){
+  function controller(pad,dead=.08,wheel=0){
+    if(wheel&&pad?.connected!==false&&pad?.axes?.length>=3){
+      const x=pad.axes[0],gas=pad.axes[wheel===2?2:1],brake=pad.axes[wheel===2?1:2];
+      if(![x,gas,brake].every(Number.isFinite))return null;
+      return {steer:-Math.sign(x)*ramp(Math.abs(x),dead,1),gas:ramp(-gas,-.96,1),
+        brake:ramp(-brake,-.96,1),hand:!!pad.buttons?.[0]?.pressed};
+    }
     if(!pad||pad.connected===false||pad.mapping!=='standard')return null;
     const x=pad.axes[0]||0,turn=ramp(Math.abs(x),clamp(dead,0,.4),1);
     return {steer:turn?-Math.sign(x)*turn*(.68+.32*turn):0,gas:clamp(pad.buttons[7]?.value||0,0,1),
@@ -290,9 +313,10 @@ const Handling=(()=>{
     return st.hillTime>0||speed<.13&&(st.masterPressure*available>=Math.abs(pull)&&canHold||handbrake)?0:pull;
   }
   function integrate(st,dt,u,v,drive,handbrake,surface,mass){
-    const payload=Math.max(0,mass-2420);
-    const rear=1.525-(st.payloadMoment||0)/mass,front=wheelbase-rear;
-    const inertia=4300+payload*1.62;
+    const base=st.vehicle?.mass??2420,payload=Math.max(0,mass-base);
+    const wheelbase=st.vehicle?.base??2.975,height=st.vehicle?.cg??.56;
+    const rear=(st.vehicle?.rear??1.525)-(st.payloadMoment||0)/mass,front=wheelbase-rear;
+    const inertia=(st.vehicle?.yaw??4300)+payload*1.62;
     const speed=Math.hypot(u,v), fast=ramp(speed,12,27);
     prepBrakes(st,dt,speed);
     if(st.free){
@@ -499,7 +523,8 @@ const Handling=(()=>{
       const scrub=fxR>0&&!tc&&u>4?ramp(Math.abs(ar),.025,.21)*(.82+.13*slick):0;
       const rearReserve=tc?.97:scrub;
       // Snapshot both sides before the first contact advances its rotor.
-      const lockF=diffForce(st,fl,fr,0),lockR=diffForce(st,rl,rr,2);
+      const lockF=diffForce(st,fl,fr,0,h),lockR=diffForce(st,rl,rr,2,h);
+      st.couplingF=lockF;st.couplingR=lockR;
       if(st.lockMode===1){
         const f=2*Math.min(fl.capacity,fr.capacity),a=2*Math.min(rl.capacity,rr.capacity);
         fxF=clamp(fxF,-f,f);fxR=clamp(fxR,-a,a);
