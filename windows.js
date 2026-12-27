@@ -116,7 +116,7 @@ const CityWindows = (() => {
   }
 
   function install(photo,generated) {
-    const lit=[];
+    const lit=[],clock={value:0},supply={value:1};
     function attach(m,texture) {
       m.emissiveMap=texture;
       m.emissive.setRGB(1,1,1);
@@ -126,7 +126,8 @@ const CityWindows = (() => {
       m.onBeforeCompile=shader=>{
         // One sample replaces the old emissive map. The same tile on a
         // different floor/side has independent, camera-stable room lights.
-        shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        shader.uniforms.roomClock=clock;shader.uniforms.roomPower=supply;
+        shader.fragmentShader='uniform float roomClock,roomPower;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
           vec3 rooms=texture2D(emissiveMap,vUv).rgb;
           // Daylight on the actual panes, with variation along the facade.
           float pane=dot(rooms,vec3(1.));
@@ -145,16 +146,23 @@ const CityWindows = (() => {
           vec3 phase=fract(vec3(.12,.45,.79)+roomSeed*(roomSeed+7.1));
           // Stable thresholds let flats switch on independently at dusk.
           vec3 start=vec3(.045)+.62*fract(phase*3.13);
-          vec3 light=rooms*smoothstep(vec3(.38),vec3(.63),phase)
-            *smoothstep(start,start+vec3(.17),vec3(emissive.r));
+          // Stagger short changes by floor and pane group, never by camera.
+          vec3 cycle=fract(phase*4.87+roomClock*vec3(.006,.009,.007));
+          vec3 away=smoothstep(vec3(.18),vec3(.194),cycle)
+            *(1.-smoothstep(vec3(.35),vec3(.369),cycle));
+          vec3 light=rooms*smoothstep(vec3(.24),vec3(.51),phase)
+            *smoothstep(start,start+vec3(.17),vec3(emissive.r))
+            *(1.-away*.96)*roomPower;
           vec3 cool=step(vec3(.78),fract(vec3(.07,.39,.71)+tile*.414214));
           float blue=dot(light,cool);
           float amber=dot(light,vec3(1.)-cool);
-          totalEmissiveRadiance*=amber*vec3(1.,.635,.316)+blue*vec3(.51,.66,.80);
+          float warm=fract(roomSeed*11.71);
+          vec3 tungsten=mix(vec3(1.,.42,.16),vec3(1.,.78,.48),warm);
+          totalEmissiveRadiance*=amber*tungsten+blue*vec3(.46,.65,.88);
           totalEmissiveRadiance+=glass*pane*daylight;
         `);
       };
-      m.customProgramCacheKey=()=>'rooms-v4';
+      m.customProgramCacheKey=()=>'rooms-v5';
       lit.push(m);
     }
     for (const [name,m] of Object.entries(photo)) {
@@ -164,7 +172,12 @@ const CityWindows = (() => {
     const regularMap=make(regular), tallMap=make(tall);
     for (const [key,m] of Object.entries(generated))
       attach(m,/^stalin|^white$/.test(key)?tallMap:regularMap);
-    return strength=>{for(const m of lit)m.emissiveIntensity=strength;};
+    const illuminate=strength=>{for(const m of lit)m.emissiveIntensity=strength;};
+    illuminate.tick=(time,outage)=>{
+      clock.value=time%1000;
+      supply.value=outage?.045:1;
+    };
+    return illuminate;
   }
 
   // Integer UV offsets preserve the wall photograph and vary the lights.

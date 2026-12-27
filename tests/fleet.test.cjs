@@ -93,3 +93,11 @@ test('the eight replacement models have Kenney sources, dynamic paint, working l
  }
  assert.ok(file.length<200*1024);
 });
+test('glow anchors come from the headlamp and tail meshes on each imported model',async()=>{
+ for(const [i,g] of (await models()).entries()){
+  const [head,tail]=g.userData.lenses;
+  assert.ok(tail&&tail.z<0&&tail.x>0&&tail.y>0);
+  if(i!==8)assert.ok(head&&head.z>0&&head.x>0&&head.y>0);
+  for(const lens of [head,tail])if(lens)assert.ok(g.boundingBox.containsPoint(lens));
+ }
+});

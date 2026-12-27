@@ -296,10 +296,18 @@ const Windshield=(()=>{
     g.setDrawRange(0,0);
     const mat=new T.ShaderMaterial({
       transparent:true,depthWrite:false,toneMapped:false,
-      uniforms:{pixels:{value:1},light:{value:1}},
+      uniforms:{pixels:{value:1},light:{value:1},streetSource:{value:new T.Vector4(0,0,0,0)},
+        trafficSource:{value:new T.Vector4(0,0,0,0)}},
       vertexShader:`
         uniform float pixels;
         attribute vec4 bead;
+        uniform vec4 streetSource,trafficSource;
+        varying vec2 highlights;
+        float specularDrop(vec4 source,vec3 ray){
+          if(source.w<=0.)return 0.;
+          float q=dot(ray,normalize(source.xyz-cameraPosition));
+          return source.w*(.24*smoothstep(.18,.98,q)+.76*smoothstep(.9,.999,q));
+        }
         attribute vec3 origin;
         varying vec3 props;
         varying vec2 direction;
@@ -320,9 +328,12 @@ const Windshield=(()=>{
           gl_Position=head;
           gl_PointSize=extent;
           props=bead.yzw;
+          vec3 ray=normalize((modelMatrix*vec4(position,1.)).xyz-cameraPosition);
+          highlights=vec2(specularDrop(streetSource,ray),specularDrop(trafficSource,ray));
         }`,
       fragmentShader:`
         uniform float light;
+        varying vec2 highlights;
         varying vec3 props;
         varying vec2 direction;
         void main(){
@@ -350,7 +361,10 @@ const Windshield=(()=>{
                         (1.-smoothstep(.73,1.,d))*(1.-.61*along)*props.y;
             vec3 sky=mix(vec3(.35,.48,.65),vec3(.86,.95,1.),light);
             vec3 shade=mix(vec3(.015,.028,.052),sky,arc);
-            gl_FragColor=vec4(mix(shade,vec3(1.),glint+.22*band),alpha);
+            vec3 shine=vec3(1.,.51,.14)*highlights.x+vec3(.68,.83,1.)*highlights.y;
+            vec3 refracted=mix(shade,vec3(1.),glint+.22*band);
+            refracted+=shine*(.84*band+.34*rim+.58*glint);
+            gl_FragColor=vec4(refracted,alpha);
           }
         }`
     });
