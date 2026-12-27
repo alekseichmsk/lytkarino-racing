@@ -38,10 +38,10 @@ function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,r
     }
     if(withSnow){
       const field=Snowpack.field(strip,480,pack.service);field.advance(15);
-      pack.field=field;pack.contact=field.contact;
+      pack.field=field;pack.contact=(s,sin,cos)=>field.contact(s,sin,cos,true);
     }
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
-    ({step,tyres,DriveEffects,Impacts})`,ctx);
+    ({step,tyres,DriveEffects,Impacts,field:pack.field})`,ctx);
   function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
   return {...run,st,inputs,grid,impacts,tick};
 }
@@ -184,11 +184,17 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.match(ford.st.driveWarning,/Гидроудар/);
 });
 
-function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false}={}){
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false,rut=0}={}){
   const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber,treated});
   const {st,inputs}=car;
   Object.assign(st,{absOn:abs,x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
   inputs.brk=brake;inputs.steer=turn;
+  if(rut){
+    // Identical road temperature, snow age and automatic tyre choice.
+    const pose=z=>({x:st.x,z,h:st.h});
+    for(let z=36;z>-35;z-=3)car.field.trace(pose(z),pose(z-3),.844,1.45,1.525,
+      Array(4).fill({slip:rut===2?1:0}));
+  }
   let distance=0,loss=0,ticks=0;
   for(;ticks<1800;ticks++){
     const v=Math.hypot(st.v,st.vl);
@@ -209,6 +215,13 @@ test('60 km/h on the game pedal: seasonal tyres, standing water and ice remain d
   assert.ok(roadStop(3,{rubber:0}).distance>d[3]*1.3);
   assert.ok(roadStop(4,{rubber:0}).distance>d[4]*1.7);
   console.log('60 km/h game stops (m)',d.map(v=>v.toFixed(2)).join(' '));
+});
+test('ABS on winter tyres needs more room in pressed and then polished snow',()=>{
+  const results=[0,1,2].map(rut=>roadStop(3,{rut}));
+  const [fresh,pressed,glaze]=results.map(r=>r.distance);
+  console.log('60 km/h ABS, fresh / pressed / polished (m)',fresh,pressed,glaze);
+  assert.ok(results.every(r=>r.st.rubber===1&&r.ticks<1800));
+  assert.ok(fresh<pressed&&pressed<glaze&&glaze<roadStop(4).distance);
 });
 test('crossing from full throttle to braking cuts drive immediately, small corrections retain grip',()=>{
   for(const w of [0,2,3,4]){

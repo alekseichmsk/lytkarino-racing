@@ -137,3 +137,14 @@ test('reverse whine, shock, scrape, coolant hiss and loose trim respond to separ
  Object.assign(st,{v:0,sel:'N',archRub:0,steam:0,rattle:0,suspensionNoise:0});tick();
  for(const k of ['gearbox','rubbing','leak','trim','chassis'])assert.equal(ch[k].g.value,0);
 });
+
+test('packed wheel paths attenuate the powder bed without creating new impacts',async()=>{
+ const {st,wx,tick,sources}=await fixture(true);
+ const bed=sources.find(a=>a.loop&&a.buffer.getChannelData(0).length===24000*4);
+ wx.w=3;st.v=14;st.snowDepth=.05;tick();
+ const initial=bed.to.gain.value,n=sources.length;
+ st.snowPacked=.8;st.snowPolish=.45;tick();
+ assert.ok(bed.to.gain.value>0&&bed.to.gain.value<.7*initial);
+ assert.equal(sources.length,n);
+ wx.w=0;tick();assert.equal(bed.to.gain.value,0);
+});

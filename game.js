@@ -1716,8 +1716,8 @@ function bodyTick(dt){lightTick();gfxTick(dt);const delta=st.frontAngle||0;
   chP.lerp(_v1.set(-s3,0,-c3),1-Math.exp(-dt*10)).normalize();
   chaseCam.position.set(st.x+chP.x*length,up,st.z+chP.z*length);
   if(COLX.shk>0){const k=Math.min(1,COLX.shk)**2*.35,tt=performance.now()*.05;chaseCam.position.x+=Math.sin(tt*1.3)*k;chaseCam.position.y+=Math.sin(tt*1.7)*k*.6;chaseCam.position.z+=Math.cos(tt*1.1)*k;};chaseCam.position.y+=Math.max(-.3,Math.min(.3,GFX.y*3));const zoom=inspectX5.frame(chaseCam,st,dt,60+speedLens*7);
-  const lead=3*(1-zoom);
-  chaseCam.lookAt(st.x+s*lead,1.1-GFX.p*6-.17*zoom,st.z+c*lead);
+  const lead=3*(1-zoom),look=lead*(st.bendLook||0)*1.6;
+  chaseCam.lookAt(st.x+s*lead+c*look,1.1-GFX.p*6-.17*zoom,st.z+c*lead-s*look);
  }
 }
 const indOnM=new THREE.MeshBasicMaterial({color:0xffa010});
@@ -1786,7 +1786,8 @@ function drawDisp(v,steer){const g=dg,kmh=Math.abs(v)*3.6,gear=Powertrain.label(
 PT('spawn');// ---------- spawn ----------
 let best=null,bl=1e9;major.forEach(r=>{for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),D=Math.hypot(a[0],a[1]);if(L>60&&D<bl){bl=D;best=[a,b];}}});
 const h0=Math.atan2(best[1][0]-best[0][0],best[1][1]-best[0][1]),off=1.6;
-const DEMO0=demo||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
+const winterStart=new URLSearchParams(Q).has('winterdrive')&&!demo&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
+const DEMO0=demo||winterStart||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
 const start=JSON.parse(JSON.stringify(st));
 // road lookup grid (for grip)
 // per-surface physics: [grip dry, grip wet, rolling-resistance factor, soft-ground drag factor, bump amplitude m] for asphalt, plitka, gravel, dirt, grass
@@ -2164,6 +2165,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.roadGrade=!DYNO&&!trial.active&&st.road&&st.drove?Handling.roadGrade(window.HGT,st.x,st.z,s,c):0;
  CityWeather.atmosphere(st,WX,dt,tour.c.storm,trial.active||DYNO);
  pack.service?.advance(dt,DYNO?0:WX.w,st,traffic.cars);
+ if(!DYNO)pack.roadStep?.(WX.w,dt,st,traffic.cars);
  const moisture=CityWeather.moisture(st,WX.w,st.rainfall,dt,trial.active||DYNO);
  if(!DYNO)pits.advance?.(st,WX.w,dt,st.rainfall);
  CityWeather.contact(st,WX.w,SF,s,c,moisture,DYNO?null:pits.pool,
@@ -2446,7 +2448,7 @@ function lightsUpd(){const kmh=Handling.groundSpeed(st)*3.6;lights=HB.flash||HB.
 
 window.__PHY={step,K,T,tyres,setMode:m=>setMode(m)};function setMode(m){st.mode=m;st.dscOn=st.tcOn=m<2;const b=document.getElementById('bMode');b.style.color=['#8cf','#fb6','#f66'][m];}document.getElementById('bMode').onclick=()=>setMode((st.mode+1)%3);addEventListener('keydown',e=>{if(e.code=='KeyM'&&e.shiftKey&&!e.repeat)setMode((st.mode+1)%3);});setMode(st.mode);{const m=/mode=(\d)/.exec(Q);if(m)setMode(+m[1]);}
 document.getElementById('bLt').onclick=()=>setLM((HB.lm+1)%4);
-document.getElementById('bTod').onclick=()=>{tod=(tod+1)%3;applyTod();};if(/night/.test(Q)){tod=2;applyTod();}
+document.getElementById('bTod').onclick=nextTime;if(/night/.test(Q)){tod=2;applyTod();}
 {const b=document.getElementById('bBack');const on=e=>{e.preventDefault();lookBack=true;b.classList.add('a');},off=()=>{lookBack=false;b.classList.remove('a');};
  b.addEventListener('touchstart',on,{passive:false});b.addEventListener('touchend',off);b.addEventListener('touchcancel',off);b.addEventListener('mousedown',on);addEventListener('mouseup',off);onInputReset(off);}
 let beamKeyHeld=false;
@@ -2461,7 +2463,7 @@ addEventListener('keydown',e=>{
  if(e.repeat)return;
  if(e.code=='KeyL')setLM((HB.lm+1)%4);
  if(e.code=='KeyG'&&e.shiftKey){beamKeyHeld=true;HB.flash=true;HB.gT=performance.now();lightsUpd();}
- if(e.code=='KeyT'){tod=(tod+1)%3;applyTod();}
+ if(e.code=='KeyT')nextTime();
  if(e.code=='KeyB')lookBack=true;
  if(e.code=='KeyF'&&!window.__PLY)document.getElementById('fs').onclick&&document.getElementById('fs').onclick();
 });
@@ -2875,11 +2877,11 @@ const cityTint=palette([0x9dceff,0xffaa74,0x425586]),solarTint=palette(TOD.map(t
 const airTint=palette([0xe4f2ff,0xb4ccff,0x91b8ff]),soilTint=palette([0x817d60,0x937466,0x555d74]);
 const mistTint=[TOD.map(t=>t.fog),[0x8297af,0x917870,0x243249],[0x596e87,0x66545b,0x161f33],
   [0xc6d6e6,0xe2af98,0x394f6a],[0xb1cde5,0xf7ab82,0x223c60]].map(palette);
-const tintTemp=new THREE.Color();
+const tintTemp=new THREE.Color(),winterMist=new THREE.Color(0x899fbe);
 let skySample=null,windowPower=-1;
 function advanceSky(dt){
  const {dayCycle,showers}=tour.c;
- if(trial.active||(!dayCycle&&(!showers||WX.w>=3))){
+ if(st.winterDrive||trial.active||(!dayCycle&&(!showers||WX.w>=3))){
   if(skySample){
    if(!trial.active)autoSky(0,tod,WX.w,0,false);
    skySample=null;WX.rainLevel=undefined;windowPower=-1;
@@ -2951,7 +2953,7 @@ function weatherApply(){
  WX.L.material.uniforms.uL.value=rain===2?1.15:.85;
  WX.L.material.uniforms.uA.value=(rain===2?.51:.31)*(t===2?.86:1);
  if(w){
-  const fog=mistTint[w][t];
+  const fog=st.winterDrive?winterMist:mistTint[w][t];
   S.background=fog;S.fog.color.copy(fog);
   sun.intensity=TOD[t].sun*[1,.4,.25,.36,.83][w];
   if(hemi)hemi.intensity=TOD[t].hemi*[1,.85,.79,1.13,1][w];
@@ -2965,7 +2967,27 @@ function weatherApply(){
  if(WX.glass)WX.ws.material.uniforms.light.value=[1,.74,.29][t];
  WX.previous=w;
 }
-function setWeather(w){WX.w=w;applyTod();}
+let winterBefore=null;
+function leaveWinter(){
+ if(!winterBefore)return;
+ const before=winterBefore;winterBefore=null;
+ st.winterDrive=false;st.winterTime=st.bendLook=0;
+ WX.w=before.weather;tod=before.tod;
+ if(WX.wm===4)wiperMode(before.wipers);
+ applyTod();
+}
+function toggleWinter(){
+ if(trial.active)return;
+ if(winterBefore)return leaveWinter();
+ winterBefore={weather:WX.w,tod,wipers:WX.wm};
+ st.winterDrive=true;st.winterTime=0;
+ WX.w=3;tod=1;wiperMode(4);applyTod();
+}
+function nextTime(){
+ const next=(tod+1)%3;
+ leaveWinter();tod=next;applyTod();
+}
+function setWeather(w){leaveWinter();WX.w=w;applyTod();}
 function wiperMode(m){WX.wm=m;}
 // windshield (fitted to the model's WINDOWS mesh in the cabin clone) + precipitation + blades
 function buildWS(){const cx=XM.cab;let W8=null;cx.traverse(q=>{if(q.isMesh&&q.name=='Body_8')W8=q;});if(!W8)return false;cab.updateMatrixWorld(true);
@@ -3197,6 +3219,7 @@ setTimeout(gsetApply,0);
   ['Поездки',()=>tour.open(),()=>true,()=>'Гараж · Город',true],
   ['Мастерская',()=>window.__shop.open(),()=>true,()=>'Осмотр и ремонт · 9',true],
   ['Под капот',()=>window.__bay.open(),()=>true,()=>'BMW X5 · 8',true],
+  ['Зимний выезд',toggleWinter,()=>!!st.winterDrive,()=>trial.active?'После заезда':st.winterDrive?'Выключить':'Снег · Сумерки',true],
   ['Заезды',()=>trial.open(),()=>trial.active,()=>'На время',true],
   ['ABS',()=>st.absOn=!st.absOn,()=>st.absOn],
   ['EBD',()=>st.ebdOn=!st.ebdOn,()=>st.ebdOn,()=>!st.ebdOn?'Выкл':!st.absOn||st.absFault?'Нужен ABS':'Вкл'],
@@ -3217,7 +3240,7 @@ setTimeout(gsetApply,0);
   ['Auto Hold',()=>{st.autohold=!st.autohold;if(!st.autohold)st.held=false;},()=>st.autohold],
   ['Старт в гору',()=>st.hillOn=!st.hillOn,()=>st.hillOn],
   ['Подсветка',ambient,()=>true,()=>'Цвет'],
-  ['Время',()=>{tod=(tod+1)%3;applyTod();},()=>true,()=>['День','Вечер','Ночь'][tod]],
+  ['Время',nextTime,()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
   ['Гроза и метель',()=>tour.c.storm=!tour.c.storm,()=>tour.c.storm,()=>WX.w===3?'Метель':WX.w===2?'Гроза':'Ливень или снег'],
   ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>WX.linkDamage>=1?'Нужен ремонт':['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
@@ -3293,6 +3316,7 @@ setTimeout(gsetApply,0);
 let previousDestination;
 function trialStop(){
  physicsClock.reset();
+ pack.roadStep(0,0,st,traffic.cars);
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();fluids.refuel();fluidStains.clear();st.moisture=undefined;
  Object.assign(st,{v:0,vl:0,vx:0,vz:0,r:0,afR:0,arR:0,beta:0,gs:0,along:0,alat:0,
    thr:0,brk:0,steer:0,frontAngle:0,rearAngle:0,cruise:0,g:0,shift:0,rpm:800,
@@ -3317,6 +3341,7 @@ const trial=TrialView.create({
    const nav=document.getElementById('navP');if(nav)nav.style.display='none';
  },
  place:q=>{
+   if(st.winterDrive){leaveWinter();setWeather(3);}
    audioInit();
    if(NAV.on&&NAV.dest)previousDestination=[...NAV.dest,NAV.name];
    NAV.stop();NAV.arrived=0;
@@ -3665,11 +3690,12 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
   return false;
  },clearDrivingInput,setChase,chasing:()=>chase,setGear,shapes:()=>window.__fleetShapes,
  ready:id=>id===0||!canvasMode&&!!window.__fleetShapes?.[Workshop.cars[id].shape],
- preview:new URLSearchParams(Q).has('shop'),autoResume:!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
+ preview:new URLSearchParams(Q).has('shop'),autoResume:!winterStart&&!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'));
 if(canvasMode)R.bind({C,lights:LIGHTS,traffic,pack,trial,parked:PCAR.L,lamps,st,WX,car,cam,dispC,tour,PED,
  get phase(){return tod;},get back(){return lookBack;},get headlamps(){return lights;}});
 window.__G={S,R,car,cab,body,st,K,XM,cam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
+if(winterStart){toggleWinter();setChase(true);}
 requestAnimationFrame(frame);
 })();

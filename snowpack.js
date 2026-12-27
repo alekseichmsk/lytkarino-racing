@@ -18,13 +18,13 @@ const Snowpack=(()=>{
       if(tiles.size>=capacity){
         const id=tiles.keys().next().value;
         t=tiles.get(id);tiles.delete(id);
-        t.rut.fill(0);t.cut.fill(0);t.rim.fill(0);
-      }else t={rut:new Float32Array(area),cut:new Float32Array(area),rim:new Float32Array(area),road:new Uint8Array(area)};
+        t.polish.fill(0);t.rut.fill(0);t.cut.fill(0);t.rim.fill(0);
+      }else t={polish:new Float32Array(area),rut:new Float32Array(area),cut:new Float32Array(area),rim:new Float32Array(area),road:new Uint8Array(area)};
       t.used=serial;t.ready=false;
       tiles.set(k,t);return t;
     }
-    function advance(dt){
-      time+=dt;serial++;
+    function advance(dt,fall=1){
+      time+=dt*(.24+.76*clamp(fall));serial++;
       depth=.033+.105*(1-Math.exp(-time/54));
     }
     function clear(){time=depth=0;tiles.clear();}
@@ -39,7 +39,13 @@ const Snowpack=(()=>{
       const h=depth*(1-.82*rut)+(t ? .024*clamp((t.rim[i]-time)/21) : 0);
       return service?.size?service.depth(x,z,h):h;
     }
-    function stamp(x,z,radius,bank=false){
+    // Polishing is a separate, shorter-lived surface on top of a rut.
+    function polish(x,z){
+      const ix=Math.floor(x/unit),iz=Math.floor(z/unit);
+      const t=tiles.get(key(Math.floor(ix/side),Math.floor(iz/side)));
+      return t?clamp((t.polish[(ix&15)+(iz&15)*side]-time)/24):0;
+    }
+    function stamp(x,z,radius,bank=false,sliding=0){
       const cx=x/unit-.5,cz=z/unit-.5,r=radius/unit;
       for(let j=Math.ceil(cz-r);j<=cz+r;j++)for(let i=Math.ceil(cx-r);i<=cx+r;i++){
         const d2=((i-cx)**2+(j-cz)**2)/(r*r);
@@ -49,13 +55,17 @@ const Snowpack=(()=>{
         else{
           const weight=clamp((.36-d2)*3.95);
           if(weight>0){
+            if(sliding>0){
+              const old=clamp((t.polish[k]-time)/24);
+              t.polish[k]=time+24*(old+(1-old)*clamp(sliding)*weight);
+            }
             t.rut[k]=Math.max(t.rut[k],time+38*weight);t.rim[k]=0;
           }else if(t.rut[k]<=time)t.rim[k]=Math.max(t.rim[k],time+21*(1-d2)*1.5);
         }
       }
     }
     // Sweep each wheel between poses. Never bridge a reset or traffic respawn.
-    function trace(a,b,width,front,rear){
+    function trace(a,b,width,front,rear,wheels){
       const dx=b.x-a.x,dz=b.z-a.z,dist=Math.hypot(dx,dz);
       if(dist>5)return;
       const turn=Math.atan2(Math.sin(b.h-a.h),Math.cos(b.h-a.h));
@@ -65,32 +75,49 @@ const Snowpack=(()=>{
         const f=i/n,h=a.h+turn*f,s=Math.sin(h),c=Math.cos(h);
         const x=a.x+dx*f,z=a.z+dz*f;
         for(let j=0;j<4;j++){
-          const l=j<2?front:-rear,w=(j&1)?width:-width;
-          stamp(x+s*l+c*w,z+c*l-s*w,.31);
+          const wheel=wheels?.[j];
+          if(wheel?.missing)continue;
+          const l=j<2?front:-rear,w=(j&1)?-width:width;
+          const shear=clamp(((wheel?.slip||0)-.12)/.65);
+          stamp(x+s*l+c*w,z+c*l-s*w,.31,false,shear*dist/(n*.42));
         }
       }
     }
-    function contact(st,s,c){
+    function contact(st,s,c,leading=false){
       // Deeper, unbroken powder resists motion. Packed snow can be polished
       // and slick even though it takes less torque to push through it.
       let sum=0,bias=0;
+      const packed=st.wheelPacked??=new Float32Array(4);
+      const slick=st.wheelPolish??=new Float32Array(4);
+      const cold=clamp(-(st.roadTemp??-6)/3);
+      st.snowPacked=st.snowPolish=0;
+      // The moving vehicle reads the leading edge, outside its last footprint.
+      // A point probe (e.g. inspection of a rut) reads the centre instead.
+      const speed=Math.hypot(st.v||0,st.vl||0);
+      const scale=leading?.34*clamp((speed-.5)/2)/Math.max(.5,speed):0;
+      const dx=scale*(s*(st.v||0)+c*(st.vl||0)),dz=scale*(c*(st.v||0)-s*(st.vl||0));
       for(let j=0;j<2;j++){
         const d=j?-1.525:1.45,w=j?.851:.838;
         for(let k=0;k<2;k++){
           const side=k?-w:w;
-          const x=st.x+d*s+side*c,z=st.z+d*c-side*s;
-          const h=sample(x,z);
+          const px=st.x+d*s+side*c+dx,pz=st.z+d*c-side*s+dz;
+          const h=sample(px,pz);
           sum+=h;bias+=k?-h:h;
           const cut=st.clearedTyres?.[j*2+k]||0;
-          const compact=road.roof?.(x,z)?0:clamp(1-h/Math.max(.001,depth*(1-.94*cut)))*(1-cut);
+          const compact=road.roof?.(px,pz)?0:clamp(1-h/Math.max(.001,depth*(1-.94*cut)))*(1-cut);
+          const i=j*2+k;
+          packed[i]=compact;
+          const salt=st.saltedTyres?.[i]??st.brine??0;
+          slick[i]=compact>0?polish(px,pz)*compact*cold*(1-salt):0;
+          st.snowPacked+=.25*compact;st.snowPolish+=.25*slick[i];
           tmp[k]=(j?st.gripRear:st.gripFront)+(k?-.5:.5)*(j?st.splitR:st.splitF)
-            -.048*compact-.035*clamp((h-.06)/.09);
+            -.039*compact-.035*clamp((h-.06)/.09)-.064*slick[i];
         }
         if(j){st.gripRear=(tmp[0]+tmp[1])*.5;st.splitR=tmp[0]-tmp[1];}
         else {st.gripFront=(tmp[0]+tmp[1])*.5;st.splitF=tmp[0]-tmp[1];}
       }
       st.grip=.5*(st.gripFront+st.gripRear);
-      const speed=Math.hypot(st.v,st.vl||0),h=sum*.25;
+      const h=sum*.25;
       st.snowDepth=h;
       st.snowDrag=(h>0?(st.road?90:650):0)+h*(3800+Math.min(30,speed)*190);
       st.snowPull=bias*3000*Math.min(1,speed/5);
@@ -217,6 +244,9 @@ const Snowpack=(()=>{
           float lamp=smoothstep(1.7,4.,d)*(1.-smoothstep(8.,31.,d))*
             (1.-smoothstep(.32,1.,side/(2.+.35*max(0.,d))));
           snow+=vec3(.4,.46,.54)*beamStrength*lamp*(1.-.48*rut);
+          // Shallow grazing glints along compressed wheel paths.
+          float grazing=1.-abs(normalize(cameraPosition-world).y);
+          snow+=vec3(.11,.16,.23)*rut*grazing*grazing*(.26+lamp*beamStrength+.6*masks.g*streetLamps);
           gl_FragColor=vec4(snow,(1.-clearance)*smoothstep(.075,.96,relief.w)*smoothstep(.48,.97,relief.x));
           #include <tonemapping_fragment>
           #include <encodings_fragment>
@@ -347,7 +377,7 @@ const Snowpack=(()=>{
 
     function contact(st,s,c,dt){
       if(season!==3||st.free)return;
-      f.contact(st,s,c);
+      f.contact(st,s,c,true);
       const v=Math.hypot(st.v,st.vl||0);
       // Rut depth stays under the contacts in the world, so reversing out
       // of a hole unloads the chassis. Wheelspin can dig even at zero speed.
@@ -359,7 +389,7 @@ const Snowpack=(()=>{
         const bank=banks.heightAt(x,z)*(1-f.sample(x,z,true));
         const wheel=st.tyreContacts?.[i];
         if(wheel&&wheel.spin>.2&&!wheel.missing&&v<2){
-          f.stamp(x,z,.31+.12*wheel.spin);
+          f.stamp(x,z,.31+.12*wheel.spin,false,1-Math.exp(-dt*1.6*wheel.spin));
           urgent=true;
         }
         const floor=f.sample(x,z);
@@ -386,7 +416,7 @@ const Snowpack=(()=>{
       }
       if(dist<.055&&Math.abs(a.h-prev.h)<.035)return;
       const front=player?1.45:a.plow?1.55:a.bus?1.85:1.27;
-      f.trace(prev,a,player?.844:a.bus||a.plow?.89:.73,front,player?1.525:front);
+      f.trace(prev,a,player?.844:a.bus||a.plow?.89:.73,front,player?1.525:front,player?a.tyreContacts:null);
       if(player&&dist>.01){
         const speed=Math.hypot(a.v,a.vl||0),ux=dx/dist,uz=dz/dist;
         const c=Math.cos(a.h),s=Math.sin(a.h),dir=ux*s+uz*c,side=ux*c-uz*s;
@@ -404,11 +434,11 @@ const Snowpack=(()=>{
             const strength=Math.min(1.3,h*(.58+speed*.04));
             push=Math.max(push,Math.min(12500,strength*(2850+speed*410)));
             f.stamp(px,pz,.67+.25*strength,true);urgent=true;
-            if(speed>1.2)chunks.burst(px,h*.81,pz,ux*speed,uz*speed,strength,true);
+            if(speed>1.2)chunks?.burst(px,h*.81,pz,ux*speed,uz*speed,strength,true);
           }
         }
         // Break up deep undisturbed snow at the front tyres.
-        if(speed>5&&scatter<=0&&f.depth>.08){
+        if(chunks&&speed>5&&scatter<=0&&f.depth>.08){
           const l=dir<0?-1.57:1.57;
           for(let sign=-1;sign<=1;sign+=2){
             const px=a.x+s*l+c*sign*.85,pz=a.z+c*l-s*sign*.85;
@@ -422,12 +452,12 @@ const Snowpack=(()=>{
       }
       prev.x=a.x;prev.z=a.z;prev.h=a.h;
     }
-    function tick(w,dt,player,cars,fixed=false){
-      crew?.render(dt,player);
+    function transition(w,player,cars){
       if(w!==season){
         if(w!==3){
           f.clear();push=scatter=0;
-          player.snowDepth=player.snowPull=player.belly=0;
+          player.snowDepth=player.snowPull=player.belly=player.snowPacked=player.snowPolish=0;
+          player.wheelPacked?.fill(0);player.wheelPolish?.fill(0);
           if(ground){ground.mesh.visible=false;chunks.tick(0,true);}
           U.powderDepth.value=0;
         }
@@ -436,6 +466,17 @@ const Snowpack=(()=>{
         for(const a of cars)poses.delete(a);
         season=w;
       }
+    }
+    function roadStep(w,dt,player,cars=[]){
+      transition(w,player,cars);
+      if(w!==3||dt<=0)return;
+      scatter-=dt;
+      f.advance(dt,player.winterDrive&&!player.competition?player.flurry:1);
+      track(player,true);
+    }
+    function tick(w,dt,player,cars,fixed=false){
+      crew?.render(dt,player);
+      transition(w,player,cars);
       const before=playerUniform.x;
       if(!fixed)bodyStep(w,dt,player);
       updatePanels();
@@ -447,9 +488,7 @@ const Snowpack=(()=>{
       if(w!==3)return;
       if(!ground){ground=surface(T,scene,mobile,U);chunks=debris(T,scene,mobile);}
       ground.mesh.visible=true;
-      scatter-=dt;
-      f.advance(dt);
-      track(player,true);
+      if(!fixed)roadStep(w,dt,player,cars);
       for(const a of cars){
         if((a.x-player.x)**2+(a.z-player.z)**2<=32*32)track(a,false);
         else poses.delete(a);
@@ -467,7 +506,7 @@ const Snowpack=(()=>{
       for(const z of panels)z.loose=z.packed=z.snowCover=z.ice=0;
       updatePanels();
     }
-    return {tick,contact,cleanBody,body,panels,bodyStep,field:f,service,get resistance(){return push}};
+    return {tick,roadStep,contact,cleanBody,body,panels,bodyStep,field:f,service,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.

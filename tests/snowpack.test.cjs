@@ -176,3 +176,55 @@ test('only available powder slides onto glass and adjacent panels, without dupli
  assert.ok(side[3]>.04&&!side[4]);
  for(const [i,v] of run({along:-9},120).entries())assert.ok(Math.abs(front[i]-v)<.005);
 });
+
+test('sliding polishes only loaded wheel paths, which recover under new snowfall',()=>{
+ const f=Snow.field(road),s={x:0,z:0,v:0,road:true,roadTemp:-8};
+ f.advance(10);
+ const probe=()=>{
+  Weather.contact(s,3,[1,.75],0,1);f.contact(s,0,1);
+  return s.gripFront;
+ };
+ const fresh=probe();
+ const trace=slip=>f.trace({x:0,z:-2,h:0},{x:0,z:2,h:0},.84,1.45,1.525,
+   [{slip},{slip:1,missing:true},{slip:0},{slip:0}]);
+ trace(0);const pressed=probe();
+ assert.ok(pressed<fresh&&s.wheelPacked[0]>.6&&!s.wheelPacked[1]&&!s.snowPolish);
+ trace(1);const glazed=probe();
+ assert.ok(glazed<pressed&&s.wheelPolish[0]>.2&&!s.wheelPolish[1]&&s.splitF<0);
+ trace(1);assert.ok(probe()<glazed);
+ const left=s.gripFront+s.splitF/2,prior=s.wheelPolish[0];
+ s.saltedTyres=[0,1,1,1];probe();
+ assert.equal(s.wheelPolish[0],prior);
+ assert.ok(Math.abs((s.gripFront+s.splitF/2)-left)<1e-6);
+ s.saltedTyres=[1,0,0,0];assert.ok(probe()>pressed);
+ assert.equal(s.wheelPolish[0],0);
+ delete s.saltedTyres;s.brine=1;assert.equal(probe(),pressed);
+ s.brine=0;s.roadTemp=1;assert.equal(probe(),pressed);
+ s.roadTemp=-8;f.advance(25);probe();
+ assert.ok(!s.snowPolish&&s.snowPacked>0);
+ f.advance(15);
+ const clean=Snow.field(road);clean.advance(50);
+ const recovered=probe();
+ Weather.contact(s,3,[1,.75],0,1);clean.contact(s,0,1);
+ assert.equal(recovered,s.gripFront);
+ assert.ok(!s.snowPacked&&!s.snowPolish);
+});
+
+test('vehicle sweeps and the snowfall clock do not depend on rendering speed',()=>{
+ function run(every,sign){
+  const {pack,player:s}=setup();
+  s.v=sign*9;s.tyreContacts=[{slip:1},{},{},{}];
+  for(let i=0;i<240;i++){
+   s.z=s.v*i/120;
+   pack.roadStep(3,1/120,s);
+   Weather.contact(s,3,[1,.75],0,1);pack.contact(s,0,1,1/120);
+   if(i%every===0)pack.tick(3,every/120,s,[],true);
+  }
+  assert.ok(s.wheelPacked[sign>0?2:0]>.6&&s.wheelPacked[sign>0?0:2]<.05);
+  const a=[pack.field.depth,s.snowDrag,s.splitF,s.splitR,s.snowPolish];
+  pack.roadStep(0,0,s);assert.equal(pack.field.size,0);
+  assert.ok(!s.snowPolish&&!s.snowPacked&&s.wheelPacked.every(v=>!v));
+  return a;
+ }
+ for(const sign of [1,-1])assert.deepEqual(run(1,sign),run(6,sign));
+});

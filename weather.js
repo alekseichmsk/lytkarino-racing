@@ -225,7 +225,14 @@ const CityWeather=(()=>{
     st.roofCover=roof?1:0;st.tunnel=roof===1?1:0;
     const blend=(value,goal,seconds)=>fixed||value==null?goal:goal+(value-goal)*Math.exp(-dt/seconds);
     st.rainfall=blend(st.rainfall,r,1.35);
-    st.flurry=blend(st.flurry,w===3?1:0,1.85);
+    // Two passing bands of snow, driven by simulated time even in the cabin.
+    const winter=st.winterDrive&&w===3&&!fixed;
+    const tSnow=st.winterTime=winter?((st.winterTime||0)+dt)%120:0;
+    const phase=tSnow*Math.PI/60;
+    const squall=winter?smooth(.38+.45*Math.sin(3*phase)+.28*Math.sin(5*phase)):0;
+    st.flurry=blend(st.flurry,winter?.46+.54*squall:w===3?1:0,1.85);
+    const look=winter&&st.v>2?smooth((st.v-2)/12)*Math.max(-.19,Math.min(.19,(st.r||0)*.39)):0;
+    st.bendLook=winter?blend(st.bendLook||0,look,.22):0;
     // Keep the remnant when the weather selector goes through ice. The
     // powder field gets cleared on leaving snow, before a future thaw.
     let residue=Math.max(st.slush||0,st.frozenSlush||0);
@@ -237,7 +244,7 @@ const CityWeather=(()=>{
     st.lastWeather=w;
     st.windTime=((st.windTime||0)+dt)%(Math.PI*200);
     const t=st.windTime,burst=.75+.17*Math.sin(t*1.09)+.08*Math.sin(t*3.23);
-    st.blizzard=blend(st.blizzard,w===3&&storm?1:0,2);
+    st.blizzard=blend(st.blizzard,w===3&&storm?1:squall,2);
     const wind=blend(st.wind,[1,3.4,7.1,4,1.7][w]+st.blizzard*10,2);
     st.wind=wind;
     const angle=.45+.55*Math.sin(t*.22);

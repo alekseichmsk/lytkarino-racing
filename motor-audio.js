@@ -369,12 +369,14 @@ const MotorAudio=(()=>{
       // with a separate soft swish when the tread slides sideways.
       const powder=clamp((st.snowDepth||0)/.115);
       const roll=clamp(sp/4)*a1[8],slip=h[8],pace=clamp(sp/28);
-      set(powderBed.g,roll*(.21+.23*powder)+.16*slip,.095);
+      const rut=clamp(st.snowPacked||0),polish=clamp(st.snowPolish||0);
+      const sideSlip=clamp(Math.abs(st.vl||0)/5)*roll;
+      set(powderBed.g,(roll*(.21+.23*powder)+.16*slip)*(1-.45*rut),.095);
       set(powderBed.rate,.63+.53*pace+.12*slip-.08*powder,.12);
       set(snow.g,roll*(.29+.13*pace+.18*powder)+.17*slip,.09);
-      set(snow.f,155+185*pace+66*(1-powder),.11);
-      set(sweep.g,(roll*(.025+.069*pace)+.17*slip)*(1-.36*powder),.075);
-      set(sweep.f,710+620*pace+325*slip-201*powder,.1);
+      set(snow.f,155+185*pace+66*(1-powder)+70*rut,.11);
+      set(sweep.g,(roll*(.025+.069*pace+.045*polish)+.12*slip+.09*sideSlip)*(1-.36*powder),.095);
+      set(sweep.f,640+540*pace+275*slip-201*powder+220*polish,.12);
       if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
       lastPit=pit;
       let loudest=null;
