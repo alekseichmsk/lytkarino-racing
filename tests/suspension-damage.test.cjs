@@ -140,3 +140,21 @@ test('only a local hit loosens a door, repeats accumulate, stopped trim settles'
  st.v=0;tick(180);assert.equal(st.rattle,0);
  damage.repair();assert.equal(st.looseness,0);
 });
+
+test('two moderate hub blows bind a previously bent arm, high blows spare the running gear',()=>{
+ const {damage,st,mech}=rig();
+ const hit=(z,height)=>{
+  const e={nx:-1,nz:0,cx:.96,cz:z,height,speed:18,tearAllowed:false};
+  damage.hit(e,.96,z,-1,0);mech.crash(e);P.damage(st,e);
+ };
+ st.vehicle={drive:2,axles:[{arm:1.10},{arm:-1.58}]};
+ hit(1.1,1.5);
+ assert.ok(!st.hubs[0]&&!mech.wheels[0].puncture);
+ hit(1.1,.62);const toe=st.hubs[0].toe;
+ assert.ok(toe>0&&!st.jammed&&mech.wheels[0].puncture);
+ hit(1.1,.62);
+ assert.ok(st.hubs[0].toe>toe&&st.jammed===1);
+ hit(-1.58,.62);assert.ok(st.mechanics.axles[0]>0&&!st.mechanics.axles[2]);
+ damage.restoreWheel(0,2);
+ assert.ok(!st.jammed&&!st.hubs[0].toe&&st.hubs[0].rim>0);
+});

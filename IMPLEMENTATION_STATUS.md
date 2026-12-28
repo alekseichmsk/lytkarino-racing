@@ -2,6 +2,12 @@
 
 Ветка [codex/powertrain-instruments](https://github.com/alekseichmsk/lytkarino-racing/tree/codex/powertrain-instruments) продолжает main после слияния PR №5 в 081c8ec. Полная приёмка [плана](MASTER_PLAN.md) открыта.
 
+## Этап 21 · ДТП после a754c15 · 10–14, 33.01–33.02, 35.01, 37.01–37.03, 39.03, 40–43
+
+- `impacts.js`, `workshop.js` и `game.js` учитывают индивидуальную жёсткость, инерцию, предыдущее смятие и направление скрежета. `drive-effects.js` отделяет соседние контакты от повторного срабатывания на одной панели. `damage.js`, `service-view.js` и `touring.js` связывают положение колеса, заклинивание и форму кузова с локальным ударом. Сохранение в `vehicle-save.js` понимает старые записи и признак узкого контакта.
+- `vehicle-fluids.js`, `engine-service.js`, `powertrain.js` и `workshop-ui.js` учитывают комплектацию, высоту повреждения и доступ к ремонту пробитого бака. `motor-audio.js` меняет удар и скрежет в зависимости от контакта. В `index.html` обновлены подключения, в `README.md` приведён порядок осмотра.
+- В Node.js 24.24.0 пройдено 405 тестов, исходно 396. Новые сценарии в `tests/crashes.test.cjs`, `tests/suspension-damage.test.cjs`, `tests/workshop.test.cjs`, `tests/vehicle-fluids.test.cjs`, `tests/motor-audio.test.cjs`. Пройдены `git diff --check` и мобильный сценарий `tools/crash_smoke.py` с WebGL 2. [Замеры](PHYSICS_TESTS.md#столкновения-и-ремонт) относятся к [игровой модели](VEHICLE_PROFILES.md). Ограничения сохраняются для геометрии машин, высоты препятствий и проверки на физических телефонах.
+
 ## Этап 20 · Пять машин после 0634637 · 02.01, 02.03, 04.02–04.03, 08.01–08.04, 09.01, 21.01–21.02, 40–43
 
 - В `workshop.js` заданы размеры колёс, отклик шин и тормозов. `workshop-ui.js` показывает штатную ширину и тип тормозов. В `index.html` обновлены подключения. Параметры и ограничения приведены в [профилях](VEHICLE_PROFILES.md).

@@ -87,11 +87,17 @@ const EngineService=(()=>{
    effects();
   }
   function hit(e){
+   if((e.height??.62)>1.26)return;
    const c=Math.cos(s.h),sn=Math.sin(s.h),x=e.cx*c-e.cz*sn,z=e.cx*sn+e.cz*c;
    if(!(z>1.3&&e.nx*sn+e.nz*c<-.35&&Number.isFinite(e.speed)))return;
    function strike(id,threshold){
     const r=s.modules[id];
     r.wear=clip(r.wear+clip((e.speed-threshold)/24)*(r.plus?.73:1));
+   }
+   if(s.vehicle?.ev){
+    if(Math.abs(x)<.64){strike('radiator',10);strike('fan',12);strike('pump',19);}
+    if(x>.28){strike('ac',14);strike('booster',23);}
+    effects();return;
    }
    if(Math.abs(x)<.64){
     strike('radiator',10);strike('belt',15);strike('pump',19);

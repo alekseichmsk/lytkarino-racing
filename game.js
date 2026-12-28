@@ -1840,17 +1840,20 @@ const driveFx=DriveEffects.create(THREE,S,XM,body,st,()=>MIR,sfx,()=>{
  else repairCar();
 });
 function reportImpact(e){
- const damage={...e,speed:e.damageSpeed??e.speed,closingSpeed:e.speed};
+ const damage={...e,speed:e.damageSpeed??e.speed,closingSpeed:e.speed,
+  narrow:!!e.narrow||e.kind==='tree'||e.kind==='post'||e.kind==='pole'};
  damage.height=e.height??(e.kind==='kerb'?.22:e.kind==='tree'?.96:.62);
  if(damage.speed>3.5){window.__bay?.finish();window.__shop?.finish(true);}
  if(!driveFx.hit(damage))return;
- st.lastHit={kind:e.kind,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz};
- fluids.hit(damage,st.h);Powertrain.damage(st,damage);engineService.hit(damage);
+ const leaks=fluids.hit(damage,st.h)||[];
+ st.lastHit={kind:e.kind,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz,
+  face:e.face,priorM:e.prior||0,heightM:damage.height,narrow:damage.narrow,damageSpeed:damage.speed,leaks};
+ Powertrain.damage(st,damage);engineService.hit(damage);
  window.__tour?.impact(damage);window.__shop?.hit(damage);patrol.crash(e);
  const k=Math.min(1,.17+damage.speed/23);
  rideMotion.impact(e,st.h);
- sfx('crash',k);
- if(e.kind==='traffic'||e.kind==='parked'||e.kind==='wall')sfx('metal',k*.77);
+ if(AU?.collision)AU.collision(damage,st,!chase&&!window.__PLY?.foot);
+ else sfx('crash',k);
  if(COLX.log.length>=48)COLX.log.shift();
  COLX.log.push([e.broken?'break':'hit',e.kind,Math.round(e.speed*3.6)]);
 }
@@ -2241,6 +2244,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  }
  st.h+=st.yawStep;const s2=Math.sin(st.h),c2=Math.cos(st.h);
  st.vx=s2*vf+c2*vl;st.vz=c2*vf-s2*vl;st.vl=vl;st.v=vf;
+ st.contactTime=(st.contactTime||0)+dt;
  st.scrape=Math.max(0,(st.scrape||0)-dt*6);
  st.blockedDelta=0;
  // Cache only edges in reach. Re-evaluate the contact after each

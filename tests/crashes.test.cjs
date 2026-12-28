@@ -162,3 +162,58 @@ test('traffic contacts use the shorter damaged nose while rear overlap is preser
  I.deform(st,0,2.45,0,-1,26);
  assert.ok(!contact(4.45)&&contact(-4.45));
 });
+
+test('five personal structures separate inertia, panel stiffness and repeat damage at 90 km/h',()=>{
+ const cars=runInNewContext(readFileSync(require.resolve('../workshop.js'),'utf8')+'\nWorkshop.cars');
+ const rows=cars.map(spec=>{
+  const s={...driver(),mass:spec.mass,vehicle:spec.shape<0?null:spec};
+  function contact(nx,nz){
+   Object.assign(s,{x:0,z:0,r:0,vx:-25*nx,vz:-25*nz});
+   const cx=-.97*nx,cz=-2.45*nz;
+   let hit;
+   I.strike(s,{cx,cz,nx,nz,depth:.001},'wall',e=>hit=e);
+   assert.ok(hit&&!hit.tearAllowed);
+   near(hit.energy,.5*spec.mass*(625-s.vx*s.vx-s.vz*s.vz));
+   I.deform(s,cx,cz,nx,nz,hit.damageSpeed);
+   return hit;
+  }
+  const nose=contact(0,-1),first=I.section(s,0,0,.62),again=contact(0,-1);
+  const side=contact(-1,0),rear=contact(0,1);
+  assert.ok(again.damageSpeed>nose.damageSpeed&&again.prior===first);
+  assert.ok(first<I.section(s,0,0,.62)&&I.section(s,0,0,.62)<=.49);
+  assert.equal(side.prior+rear.prior,0);
+  const row=[first,again.prior,side.damageSpeed,rear.damageSpeed];
+  console.log('90 km/h',spec.name,'front cm',(100*first).toFixed(1),(100*I.section(s,0,0,.62)).toFixed(1));
+  return row;
+ });
+ assert.equal(new Set(rows.map(row=>row[0])).size,5);
+ assert.ok(rows[1][0]>rows[0][0]&&rows[4][2]<rows[1][2]);
+});
+
+test('a post preserves bumper shoulders and leaves a deeper local fold than a wall',()=>{
+ const wall=driver(),post=driver();
+ I.deform(wall,0,2.45,0,-1,18,.62);
+ I.deform(post,0,2.45,0,-1,18,.62,true);
+ assert.ok(I.section(post,0,0,.62)>I.section(wall,0,0,.62));
+ assert.ok(I.section(post,0,.72,.62)<I.section(wall,0,.72,.62));
+ assert.ok(post.crush.front<wall.crush.front*.5);
+ assert.equal(I.segment(driver(),[-.12,2.42],[.12,2.42]).narrow,true);
+ assert.equal(I.segment(driver(),[-10,2.42],[10,2.42]).narrow,false);
+});
+
+test('same-step hits on different panels register once each and retain width after reload',()=>{
+ const T=require('../lib/three.r149.min.js'),s=driver();
+ const document={body:{appendChild(){}},createElement:()=>({setAttribute(){},addEventListener(){}})};
+ const fx=runInNewContext(source+'\n'+readFileSync(require.resolve('../drive-effects.js'),'utf8')+'\nDriveEffects',{window:{},document});
+ const scene=new T.Scene(),body=new T.Group(),root=new T.Group();
+ scene.add(body);body.add(root);
+ const f=fx.create(T,scene,{root,ready:true},body,s,()=>[],()=>{},()=>{});
+ const a={speed:6.8,nx:0,nz:-1,cx:0,cz:2.45,narrow:true};
+ const b={speed:6.2,nx:1,nz:0,cx:-.97,cz:.25};
+ assert.ok(f.hit(a)&&f.hit(b));assert.ok(!f.hit(a)&&!f.hit(b));
+ s.contactTime=.16;assert.ok(f.hit(a));
+ const hits=f.records.slice(),map=Array.from(s.crushMap);
+ assert.deepEqual(Array.from(hits,h=>h.length),[8,6,8]);
+ f.repair();f.restorePanels(hits);assert.deepEqual(Array.from(s.crushMap),map);
+ f.repair();assert.ok(f.hit(a));
+});

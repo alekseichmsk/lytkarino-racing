@@ -27,11 +27,13 @@ const DriveEffects=(()=>{
       copy.setAttribute('position',pos);changes.set(mesh,stock);mesh.geometry=copy;
       return copy;
     }
-    function dent(root,body,x,z,nx,nz,force,height=.62){
+    function dent(root,body,x,z,nx,nz,force,height=.62,narrow=false){
       if(!root||force<.04)return;
       root.updateWorldMatrix(true,true);
       const base=new T.Matrix4().copy(body.matrixWorld).invert();
-      const end=Math.abs(nz)>.65,width=(end?.76:.59)+force*.52,depth=end?(nz>0?.34:.43):.305;
+      const end=Math.abs(nz)>.65,span=narrow?.61:1;
+      const width=((end?.76:.59)+force*.52)*span,depth=end?(nz>0?.34:.43):.305;
+      if(narrow)force=Math.min(1,force*1.22);
       root.traverse(mesh=>{
         if(!mesh.isMesh)return;
         const trim=/^Interior/.test(mesh.name);
@@ -48,7 +50,7 @@ const DriveEffects=(()=>{
             // Shorten the lid from the front. The crease turns towards
             // an offset strike and fades to zero at the cowl and latch.
             const t=sat((original.z-1.18)/1.22);
-            const reach=sat(1-((original.x-x)/(.78+.63*force))**2);
+            const reach=sat(1-((original.x-x)/((.78+.63*force)*span))**2);
             const ridge=.53+.12*x*original.x;
             const arch=Math.max(0,Math.min(t/ridge,(1-t)/(1-ridge)));
             const compression=force*reach*sat((force-.09)*1.45)*-nz;
@@ -69,12 +71,12 @@ const DriveEffects=(()=>{
           let panel=1;
           if(door){
             // Stiff sill, waist rail and B pillar frame two softer skins.
-            const h=original.y-.735,b=original.z+.39;
+            const h=original.y-height-.115,b=original.z+.39;
             const crease=Math.abs(h-.16*dz);
             const ribs=sat(Math.abs(b)/.17)*sat((1.34-Math.abs(original.z))/.42);
             const crossPillar=sat((.14-Math.sign(z+.39)*b)/.28)*sat(Math.abs(z+.39)/.26);
             panel=(.25+.75*ribs)*(1-.87*crossPillar)*(.76+.24*sat(1-crease/.105));
-            d2=(dz/(.53+.37*force))**2+(dx/.52)**2+(h/.53)**2;
+            d2=(dz/((.53+.37*force)*span))**2+(dx/.52)**2+(h/.53)**2;
           }
           // A rolled lip resists folding more than the skin over the tyre.
           if(Math.abs(original.x)>.77&&Math.abs(original.z)>.91){
@@ -203,7 +205,8 @@ const DriveEffects=(()=>{
     document.body.appendChild(button);
     const label=document.createElement('div');
     label.id='driveEvent';document.body.appendChild(label);
-    let time=0,cooldown=0,previous=0,duration=0,peak=0,fade=0,dirty=false,action='';
+    const recent=[];
+    let time=0,duration=0,peak=0,fade=0,dirty=false,action='';
     function message(text,kind){
       if(label.textContent!==text)label.textContent=text;
       if(label.className!==kind)label.className=kind;
@@ -238,21 +241,30 @@ const DriveEffects=(()=>{
       sound('crash',k*.8);
     }
     function hit(e){
-      if(cooldown>0&&e.speed<previous*1.35)return false;
-      cooldown=.19;previous=e.speed;
       const c=Math.cos(st.h),s=Math.sin(st.h),nx=e.nx*c-e.nz*s,nz=e.nx*s+e.nz*c;
       const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
+      // Suppress solver chatter at the same contact, not a second
+      // obstacle on another panel in the same simulation step.
+      const now=st.contactTime||0;
+      for(let i=recent.length-1;i>=0;i--){
+        const p=recent[i];
+        if(now-p.time>=.14||now<p.time){recent.splice(i,1);continue;}
+        if(nx*p.nx+nz*p.nz>.8&&Math.hypot(p.x-x,p.z-z)<.62&&e.speed<p.speed*1.35)return false;
+      }
+      if(recent.length===8)recent.shift();
+      recent.push({x,z,nx,nz,time:now,speed:e.speed});
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
         const height=e.height??(e.kind==='kerb'?.22:e.kind==='tree'?.96:.62);
         const row=[x,z,nx,nz,e.speed,e.tearAllowed!==false];
-        if(height!==.62)row.push(height);
+        if(height!==.62||e.narrow)row.push(height);
+        if(e.narrow)row.push(true);
         remember(row);
-        Impacts.deform(st,x,z,nx,nz,e.speed,height);
+        Impacts.deform(st,x,z,nx,nz,e.speed,height,e.narrow);
         change();
         for(const root of [model.root,model.cab])
-          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23),height);
+          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23),height,e.narrow);
         damage.hit(e,x,z,nx,nz);
         dirty=true;button.hidden=false;
         if(e.kind!=='tree')flash.burst(st.x+e.cx,st.z+e.cz,e.nx,e.nz,strength);
@@ -272,7 +284,7 @@ const DriveEffects=(()=>{
         flash.burst(st.x+x*cs+z*sn,st.z-x*sn+z*cs,-sn,-cs,.26);
         scrape=.16;
       }
-      cooldown-=dt;
+
       if(time>0&&(time-=dt)>0)return;
       const angle=Math.round(Math.abs(st.beta||0)*180/Math.PI);
       if((st.slide>.12||angle>=8)&&angle>=6&&st.road&&Math.hypot(st.v,st.vl)>4){
@@ -290,7 +302,7 @@ const DriveEffects=(()=>{
       for(const h of history)h.geometries.forEach(g=>g.dispose());
       st.crushMap=st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
       damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
-      time=cooldown=duration=peak=fade=0;message('','');
+      recent.length=0;time=duration=peak=fade=0;message('','');
     }
     function restorePanels(hits){
       const c=Math.cos(st.h),s=Math.sin(st.h);
@@ -303,10 +315,10 @@ const DriveEffects=(()=>{
             for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
             damage.roof(row[0],row[1]);continue;
           }
-          const [x,z,nx,nz,speed,tearAllowed,height=.62]=row;
-          Impacts.deform(st,x,z,nx,nz,speed,height);
-          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height);
-          damage.hit({speed,tearAllowed,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
+          const [x,z,nx,nz,speed,tearAllowed,height=.62,narrow=false]=row;
+          Impacts.deform(st,x,z,nx,nz,speed,height,narrow);
+          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height,narrow);
+          damage.hit({speed,tearAllowed,height,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
         }
         for(const item of damage.flying)item.group.visible=false;
         if(hits.length){change();dirty=true;button.hidden=false;}

@@ -12,22 +12,25 @@ const Workshop=(()=>{
  // Stock road packages. Longitudinal positions are measured from the
  // unloaded CG, half-tracks in m, section widths in mm, heat in J/K.
  // The X5 is the reference used with no spec in trials and free drive.
- function chassis(car,{track,width,corner,relax,grip,bias,heat,pedal,recovery}){
+ function chassis(car,{track,width,corner,relax,grip,bias,heat,pedal,recovery,structure}){
   car.axles=track.map((span,i)=>({arm:i?-car.rear:car.base-car.rear,
    half:span*.5,mm:width[i],corner:corner[i],heat:heat[i]}));
+  // Player structure is independent of the traffic mesh used for display.
+  const [front,side,rear]=structure;
+  car.structure={front,side,rear};
   Object.assign(car,{relax,grip,bias,pedal,recovery});
  }
  // Relative tyre response on dry, wet, snow and ice, before compound,
  // pressure, aquaplaning and wear. Not target stopping distances.
- chassis(cars[0],{track:[1.676,1.702],width:[275,275],corner:[1,1],relax:.31,
+ chassis(cars[0],{structure:[1.16,.96,1.06],track:[1.676,1.702],width:[275,275],corner:[1,1],relax:.31,
   grip:[1,1,1,1],bias:.62,heat:[7100,5250],pedal:.63,recovery:1});
- chassis(cars[1],{track:[1.54,1.53],width:[205,205],corner:[.91,1.02],relax:.35,
+ chassis(cars[1],{structure:[.88,.71,.8],track:[1.54,1.53],width:[205,205],corner:[.91,1.02],relax:.35,
   grip:[.947,.963,1.036,1.018],bias:.68,heat:[4150,4100],pedal:.54,recovery:.91});
- chassis(cars[2],{track:[1.61,1.62],width:[235,235],corner:[.92,.94],relax:.39,
+ chassis(cars[2],{structure:[1.07,.9,.99],track:[1.61,1.62],width:[235,235],corner:[.92,.94],relax:.39,
   grip:[.956,.935,1.056,1.034],bias:.64,heat:[5530,4380],pedal:.57,recovery:1.11});
- chassis(cars[3],{track:[1.57,1.59],width:[245,265],corner:[1.16,1.035],relax:.245,
+ chassis(cars[3],{structure:[1.02,.85,.96],track:[1.57,1.59],width:[245,265],corner:[1.16,1.035],relax:.245,
   grip:[1.078,1.018,.956,.962],bias:.605,heat:[6650,4960],pedal:.73,recovery:1.16});
- chassis(cars[4],{track:[1.59,1.6],width:[225,235],corner:[.985,1.025],relax:.295,
+ chassis(cars[4],{structure:[1.1,1.08,1.01],track:[1.59,1.6],width:[225,235],corner:[.985,1.025],relax:.295,
   grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
@@ -201,12 +204,13 @@ const Workshop=(()=>{
    if(s.engineOut)add('Двигатель','Снят','Пуск заблокирован');
    if(s.vehicle?.ev&&s.charge<.1)add('Батарея','Мало энергии','Нужна зарядка');
    for(const [id,r] of Object.entries(fluids.reservoirs)){
-    if(r.hole||r.level/r.cap<.18)add(fluidsText[id],r.hole?'Течь · '+(r.rate*1000).toFixed(1)+' мл/с':'Низкий уровень',
+    if(r.hole||r.level/r.cap<.18)add(fluidsText[id],r.hole?(r.level<=0?'Течь · пусто':r.rate>0?'Течь · '+(r.rate*1000).toFixed(1).replace('.',',')+' мл/с':'Повреждена магистраль'):'Низкий уровень',
      ({coolant:'Риск перегрева',oil:'Износ двигателя',brakeA:'Ослабление тормозов',brakeB:'Ослабление тормозов',steering:'Тяжёлый руль',ac:'Слабое охлаждение',washer:'Нет омывания',fuel:'Остановка двигателя'})[id]||'Износ трансмиссии');
    }
    for(let i=0;i<4;i++){
     const b=s.brakes[i],w=s.casings[i],h=s.hubs[i];
     if(s.missing&(1<<i))add(names[i],'Колесо оторвано','Установите диск и шину');
+    if(s.jammed&(1<<i))add(names[i],'Ступица заклинила','Проверьте рычаг и тягу');
     if(w.puncture||w.wear>.9)add(names[i],w.puncture?'Прокол':'Износ резины','Потеря сцепления');
     if(b.seized||!b.sensor||b.damage)add(names[i],'Суппорт или датчик',b.seized?'Тормоз подклинивает':'Потеря эффективности');
     if(Math.max(b.discWear,b.wear)>.85)add(names[i],b.wear>b.discWear?'Колодки':'Диск','Торможение слабее');
@@ -217,7 +221,18 @@ const Workshop=(()=>{
    if(parts.exhaust)add('Выпуск','Пробой','Шум и потеря мощности');
    if(s.frozenHandles)add('Уплотнители','Лёд','Нужна разморозка');
    if(wx.linkDamage>=1||wx.bladeWear>.8)add('Дворники','Повреждение','Замените комплект');
-   if(fx.damaged)add('Кузов','После удара','Проверьте панели и свет');
+   if(fx.damaged){
+    const faces=['Спереди','Сзади','Слева','Справа'];
+    let dent=false;
+    if(s.crushMap)for(let f=0;f<4;f++){
+     let depth=0;
+     for(let j=36*f;j<36*f+36;j++)depth=Math.max(depth,s.crushMap[j]);
+     if(depth<.005)continue;
+     add('Кузов',faces[f]+' · смятие до '+Math.round(100*depth)+' см','Проверьте панели и свет');
+     dent=true;
+    }
+    if(!dent)add('Кузов','После удара','Проверьте панели и свет');
+   }
    if(current&&EngineService.ids.some(id=>service.wear(id)>.25))add('Силовая установка','Износ узлов','Ремонт на подъёмнике');
    if(!current)for(const id of EngineService.ids)if(service.wear(id)>.2)add(EngineService.catalog[id][0],'Износ '+Math.round(service.wear(id)*100)+'%','Проверьте под капотом');
    return out;

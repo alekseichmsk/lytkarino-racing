@@ -238,3 +238,34 @@ test('relative air responds to tailwind, roof, reverse and the two saved mix lev
  a.mix.wind=0;run();assert.ok(flow.gain.value>0&&!air.gain.value&&!wind.g.value);
  a.mix.traffic=0;run(false);assert.ok(!flow.gain.value&&!mount.g.value);
 });
+
+test('collision sounds follow material, prior intrusion, side and source distance',async()=>{
+ const {a,st,sources}=await fixture(false,true);
+ function hit(kind,x,prior=0,inside=true,speed=21){
+  const start=sources.length;
+  a.collision({kind,cx:x,cz:.4,prior,speed,deltaV:16},st,inside);
+  return sources.slice(start);
+ }
+ const side=s=>s.to.to.to.pan.value;
+ const hard=hit('traffic',.9),wood=hit('tree',-.9),second=hit('traffic',.9,.25);
+ assert.ok(hard.length===5&&wood.length===4);
+ assert.ok(side(hard[0])<0&&side(wood[0])>0&&side(hit('traffic',.9,0,false)[0])>0);
+ assert.ok(hard[2].to.frequency.value>wood[2].to.frequency.value);
+ assert.ok(hard[3].to.frequency.value<second[3].to.frequency.value);
+ assert.ok(hard[2].startTime<hard[3].startTime);
+ assert.equal(hit('wall',0,0,true,1).length,0);
+ st.listenerDistance=50000;
+ assert.equal(hit('wall',0,0,false,2).length,0);
+ assert.equal(hit('traffic',0,0,false,30).length,0);
+});
+
+test('dragging metal pans with wall contact, changes pitch and stops at rest or in air',async()=>{
+ const {a,st,tick}=await fixture(false,true),{metal,hubBus}=a.channels;
+ Object.assign(st,{v:13,scrape:1,scrapeX:1});
+ tick();const hz=metal.f.value;
+ assert.ok(metal.g.value>0&&hubBus.pan.value<0);
+ st.scrapeMetal=true;st.scrapeX=-1;tick();
+ assert.ok(metal.f.value>hz&&hubBus.pan.value>0);
+ st.free=true;tick();assert.equal(metal.g.value,0);
+ st.free=false;st.v=0;tick();assert.equal(metal.g.value,0);
+});

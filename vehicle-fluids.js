@@ -34,24 +34,39 @@ const VehicleFluids=(()=>{
       const c=Math.cos(heading),s=Math.sin(heading);
       const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c,nx=e.nx*c-e.nz*s,nz=e.nx*s+e.nz*c;
       const front=z>1.63&&nz<-.5,rear=z<-1.52&&nz>.53,side=Math.abs(nx)>.66&&Math.abs(x)>.67;
-      const narrow=e.kind==='pole'||e.kind==='post'||e.kind==='tree';
+      const narrow=e.narrow||e.kind==='pole'||e.kind==='post'||e.kind==='tree';
       const reach=Math.abs(x),wide=!narrow&&reach<.2;
       const ids=[];
-      const mark=(...args)=>{if(puncture(...args))ids.push(args[0]);};
+      const height=e.height??.62;
+      // An already folded panel leaves less clearance to the nearby
+      // component. A hit above its installation height loses reach.
+      const mark=(id,speed,threshold,x,z)=>{
+        const upper=id==='washer'||id==='coolant'||id==='ac'?1.01:
+          id==='brakeA'||id==='brakeB'?.82:.68;
+        const overlap=clip(1-Math.max(0,height-upper)/.37);
+        const stress=speed*overlap*(1+.24*clip((e.prior||0)/.32));
+        if(puncture(id,stress,threshold,x,z))ids.push(id);
+      };
       if(st.vehicle?.hydraulic&&x>.43&&z>.78&&(side||front))mark('steering',e.speed,17);
       if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2);
       if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
       if(!st.vehicle?.ev&&front&&(reach<.66||wide))mark('oil',e.speed,23.8);
       if(front&&(Math.abs(x-.51)<.28||wide&&e.speed>31))mark('ac',e.speed,16.4);
       if(!st.vehicle?.ev&&rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
-      if(rear&&reach<.43)mark('differential',e.speed,28.5);
-      if(side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
+      if(st.vehicle?.drive!==2&&rear&&reach<.43)mark('differential',e.speed,28.5);
+      if(!st.vehicle?.ev&&side&&Math.abs(z)<.94)mark('atf',e.speed,24.5);
       // Diagonal circuits: front left + rear right, or the opposite pair.
       // The strike damages a near wheel line, not both circuits at once.
-      if(side&&Math.abs(z-(z>0?1.56:-1.42))<.56||reach>.62&&(front||rear)){
+      const axle=st.vehicle?.axles?.[z>0?0:1];
+      const arm=axle?.arm??(z>0?1.56:-1.42);
+      if(side&&Math.abs(z-arm)<.56||reach>.62&&(front||rear)){
         const id=x*z>0?'brakeA':'brakeB';
-        mark(id,e.speed,15.6,clip(x,-.81,.81),z>0?1.56:-1.42);
+        const half=axle?.half??.81;
+        mark(id,e.speed,15.6,clip(x,-half,half),arm);
       }
+      // Publish pressure and flow before the workshop can pause physics.
+      // No inventory is lost until the next simulation step.
+      if(ids.length)update(0);
       return ids;
     }
     function update(dt,deposit){

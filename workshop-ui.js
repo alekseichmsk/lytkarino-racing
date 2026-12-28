@@ -65,7 +65,10 @@ const WorkshopUI=(()=>{
    }else if(tab===3){
     html+='<article>Замена повреждённой магистрали и заправка до нормы</article>';
     for(const [id,r] of Object.entries(fluids.reservoirs)){
-     if(id==='fuel'||spec.ev&&id==='oil'||id==='steering'&&!spec.hydraulic)continue;
+     // A filler cap replenishes fuel but cannot seal a tank.
+     if(spec.ev&&(id==='oil'||id==='fuel')||id==='steering'&&!spec.hydraulic)continue;
+     if(id==='fuel'&&!r.hole)continue;
+     if((spec.ev&&id==='atf'||id==='differential'&&spec.drive===2)&&!r.hole&&r.level>=r.cap)continue;
      html+=line(fluidsText[id],pct(r.level/r.cap)+(r.hole?' · течь':''))+buy(id,'Обслужить',!r.hole&&r.level>=r.cap);
     }
    }else if(tab===4){

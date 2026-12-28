@@ -154,7 +154,7 @@ const Touring=(()=>{
    const sn=Math.sin(s.h),cs=Math.cos(s.h),front=-(e.nx*sn+e.nz*cs),side=e.nx*cs-e.nz*sn;
    const x=e.cx*cs-e.cz*sn,z=e.cx*sn+e.cz*cs;
    if(e.speed>15)s.slow=.74;
-   if(e.speed>14&&Math.abs(x)>.52){
+   if(e.speed>14&&Math.abs(x)>.52&&(e.height??.62)<1.02){
     const i=(z<0?2:0)+(x<0?1:0);
     if(Math.abs(z-(s.vehicle?.axles?.[i>>1].arm??(i<2?1.59:-1.38)))<.46||Math.abs(front)>.65){
       wheels[i].puncture=true;
@@ -167,7 +167,7 @@ const Touring=(()=>{
       }
      }
    }
-   if(front>.56&&e.speed>13){
+   if(front>.56&&e.speed>13&&(e.height??.62)>.3&&(e.height??.62)<1.38){
     if(Math.abs(x)<.31)s.dark=true;bag=1.45;
    }
    if(e.tearAllowed!==false&&Math.abs(side)>.69&&e.speed*Math.abs(side)>17.5&&Math.abs(roll)<.1){

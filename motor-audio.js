@@ -316,9 +316,39 @@ const MotorAudio=(()=>{
       }
     }
     const mix={city:.8,traffic:.85,wind:.85,engine:1,tyres:1,turbo:1,wipers:1,weather:1};
-    const state={ac,LP,ready,burst,splash,boost:0,mix,update,output:cab,
+    // Three fixed routes keep overlapping opposite-side transients in
+    // place. They share the existing cabin filter and exterior mix.
+    const collisionRoutes=[-.76,0,.76].map(value=>{
+      const bus=ac.createStereoPanner?.();
+      if(!bus)return exterior;
+      bus.pan.value=value;bus.connect(exterior);return bus;
+    });
+    function collision(e,st,inside,t=ac.currentTime){
+      const speed=e.speed;
+      if(!(speed>1.5))return;
+      const c=Math.cos(st.h),s=Math.sin(st.h);
+      const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
+      const yaw=st.listenerYaw||0;
+      const pan=inside?-x:x*Math.cos(yaw)-z*.46*Math.sin(yaw);
+      const bus=collisionRoutes[pan<-.34?0:pan>.34?2:1];
+      const mass=st.mass||2420;
+      const transfer=clamp((e.deltaV??speed)/22);
+      const crush=clamp((speed-3)/23),prior=clamp((e.prior||0)/.32);
+      const distance=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
+      const level=(.075+.66*transfer+.3*crush)*distance;
+      const hard=e.kind==='traffic'||e.kind==='parked'||e.kind==='post';
+      const wood=e.kind==='tree',edge=e.narrow?1.17:1;
+      burst(118*Math.sqrt(2000/Math.max(800,mass)),.78,.14+.33*transfer,level,bus,t);
+      burst((wood?415:hard?1150:780)*edge,1.26,.12+.17*crush,.56*level,bus,t+.009);
+      if(crush>.08){
+        burst((wood?820:hard?2140:1360)*edge,hard?4.2:1.6,.12+.25*crush,.4*crush*distance,bus,t+.026);
+        burst(340+310*prior,1.7,.22,.25*crush*(1+prior)*distance,bus,t+.058+.037*crush);
+      }
+      if(hard&&crush>.32)burst(770,7,.37,.21*level,bus,t+.12);
+    }
+    const state={ac,LP,ready,burst,splash,collision,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     let sprayAt=-1,dropIn=0,pressure=0,vent=0,lastPit=0;
     function splash(depth,speed,frozen,t=ac.currentTime){
       if(t<sprayAt||speed<1.5)return;
@@ -439,12 +469,17 @@ const MotorAudio=(()=>{
       const sp=wheels.speed,motion=clamp(sp/19),a1=wheels.contacts,h=wheels.scrub;
       let rub=st.scrape||0,squeal=0,pan=0,weight=0;
       const yaw=st.listenerYaw||0,left=inside?-1:Math.cos(yaw),front=inside?0:-Math.sin(yaw);
+      if(rub){
+        weight=rub;
+        pan=rub*(left*(st.scrapeX||0)+front*(st.scrapeZ||0));
+      }
       const proximity=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
       for(let i=0;i<4;i++){
         const b=st.brakes?.[i],wheel=wheels.wheels[i];
         const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
-        const bind=wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
-        const level=bind+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
+        const bind=wheel.missing?1:wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
+        const scrape=st.casings?.[i]?.rub||0;
+        const level=bind+scrape+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
         pan+=level*(left*(i%2?-1:1)+front*(i<2?1:-1));weight+=level;
         rub=Math.max(rub,bind*(.75+.25*Math.sin(clock*sp*2.65+i)));
         if(b)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+.4*clamp((b.temperature-400)/150)));
@@ -461,12 +496,13 @@ const MotorAudio=(()=>{
       const shock=clamp(st.suspensionNoise||0),shake=clamp(st.rattle||0);
       set(chassis.g,st.free?0:shock*.27,.029);set(chassis.f,90+56*shock);
       set(trim.g,shake*(.18+.09*Math.cos(clock*35)),.025);set(trim.f,630+480*shake+113*Math.sin(clock*19));
-      set(rubbing.g,st.free?0:.26*clamp(st.archRub||0),.025);
+      set(rubbing.g,rollingContact*.26*clamp(st.archRub||0)*proximity,.025);
       set(rubbing.f,930+580*(st.wheelVibration||0)+sp*11);
       set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+clamp((st.acLeak||0)*14)*.16);
       if(hubBus)set(hubBus.pan,Math.max(-1,Math.min(1,.63*pan/Math.max(.05,weight))),.073);
       if(engineBus)set(engineBus.pan,front*.62,.073);
-      set(metal.g,rollingContact*rub*.32*proximity);set(metal.f,670+sp*18+rub*750);
+      set(metal.g,rollingContact*rub*.32*proximity);
+      set(metal.f,670+sp*18+rub*750+(st.scrapeMetal?410:-180)*(st.scrape||0));
       set(brakeTone.g,squeal*rollingContact*.045);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));

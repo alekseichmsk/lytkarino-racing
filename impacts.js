@@ -69,14 +69,24 @@ const Impacts=(()=>{
     const row=clamp(Math.floor(y/.45),0,3),col=clamp(Math.round(4+4*u/(face<2?X:Z)),0,8);
     return st.crushMap?.[face*36+row*9+col]||0;
   }
-  function deform(st,x,z,nx,nz,speed,height=.62){
+  // Local intrusion before this hit, independent of damage across the car.
+  // Return the same face order as the height map and workshop diagnostics.
+  function zone(st,x,z,nx,nz,height){
+    const end=Math.abs(nz)>=Math.abs(nx);
+    const face=end?(nz<0?0:1):(nx<0?2:3);
+    const prior=section(st,face,end?x:z,height);
+    return {face,prior};
+  }
+  function deform(st,x,z,nx,nz,speed,height=.62,narrow=false){
     const crush=clamp((speed-5)/23,0,1);
     if(!crush)return;
     const d=st.crush??={front:0,rear:0,left:0,right:0};
     const end=nz<0?'front':'rear',side=nx<0?'left':'right';
+    // A post folds the skin deeply but leaves both bumper shoulders.
+    const spread=narrow?.38:1;
     const maxEnd=nz<0?.29:.23;
-    d[end]+=(maxEnd-d[end])*crush*nz*nz*(1-.82*clamp(Math.abs(x)/X,0,1));
-    d[side]+=(.102-d[side])*crush*nx*nx*(1-.83*clamp(Math.abs(z)/Z,0,1));
+    d[end]+=(maxEnd-d[end])*crush*nz*nz*spread*(1-.82*clamp(Math.abs(x)/X,0,1));
+    d[side]+=(.102-d[side])*crush*nx*nx*spread*(1-.83*clamp(Math.abs(z)/Z,0,1));
     // 4 faces x 4 height bands x 9 columns. Spread energy through
     // adjacent cells without summing the same intrusion at every impact.
     const map=st.crushMap??=new Float32Array(144);
@@ -85,7 +95,8 @@ const Impacts=(()=>{
       if(normal<.05)continue;
       for(let row=0;row<4;row++)for(let col=0;col<9;col++){
         const du=(col-4)*(f<2?X:Z)/4-(f<2?x:z),dy=(row+.5)*.45-height;
-        const amount=crush*normal*clamp(1-(du*du+dy*dy*1.65)/(.32+crush),0,1);
+        const d2=(du*du/spread+dy*dy*1.65)/(.32+crush);
+        const amount=Math.min(1,crush*(narrow?1.22:1))*normal*clamp(1-d2,0,1);
         const j=f*36+row*9+col;map[j]+=(limit-map[j])*amount;
       }
     }
@@ -138,7 +149,9 @@ const Impacts=(()=>{
       depth-=Math.max(0,recess-st.crush[['front','rear','left','right'][f]]);
       if(depth<=0)return;
     }
-    return {nx,nz,depth,...at};
+    const side=Math.abs(nx*c-nz*s)>.7071;
+    const narrow=(side?Math.abs(tz):Math.abs(tx))+pad<.34;
+    return {nx,nz,depth,narrow,...at};
   }
   // Each frame only visit the cells swept by the car plus its bounding
   // circle. Removed parked vehicles immediately leave this shared grid.
@@ -179,12 +192,24 @@ const Impacts=(()=>{
     const target=other||hit.bay,p=target?profile(target):null,bounce=restitution(speed);
     // Impulse divided by player mass. Bounded spin keeps corner hits
     // steerable. Compensate for the cap so the contact really separates.
-    const mass=st.mass||bmw.mass;
+    const spec=st.vehicle;
+    const mass=st.mass||spec?.mass||bmw.mass;
+    // Effective inverse inertia at the contact. Keep the same bounded
+    // yaw response as the reference car, including any extra payload.
+    const yaw=(spec?.yaw??4300)+1.62*Math.max(0,mass-(spec?.mass??bmw.mass));
+    const lever=mass/yaw*(.36*4300/bmw.mass);
     const invMass=other?mass/p.mass:0;
     const rub=Math.abs(dx*nz-dz*nx);
-    if(rub>1.5)st.scrape=Math.max(st.scrape||0,clamp(rub/18,0,1)*clamp(speed*4,.18,1));
-    const impulse=(1+bounce)*speed/(1+invMass+arm*arm*.36);
-    st.r=clamp(r+impulse*arm*.36,-1.95,1.95);
+    if(rub>1.5){
+      const level=clamp(rub/18,0,1)*clamp(speed*4,.18,1);
+      if(level>=(st.scrape||0)){
+        st.scrape=level;st.scrapeX=clamp(cx*Math.cos(st.h)-cz*Math.sin(st.h),-1,1);
+        st.scrapeZ=clamp((cx*Math.sin(st.h)+cz*Math.cos(st.h))/Z,-1,1);
+        st.scrapeMetal=kind==='traffic'||kind==='parked'||kind==='post';
+      }
+    }
+    const impulse=(1+bounce)*speed/(1+invMass+arm*arm*lever);
+    st.r=clamp(r+impulse*arm*lever,-1.95,1.95);
     const j=((1+bounce)*speed-(st.r-r)*arm)/(1+invMass);
     const drag=clamp((dx*nz-dz*nx)*.42,-.22*j,.22*j);
     const beforeX=st.vx,beforeZ=st.vz;
@@ -204,11 +229,20 @@ const Impacts=(()=>{
       }
       // Parked cars stay on the static street grid. Use the free-car
       // impulse for panel work and leave the support reaction out of it.
-      const workImpulse=hit.bay?mass*(1+bounce)*speed/(1+mass/p.mass+arm*arm*.36):j*mass;
-      const damage=crush({...fleet[st.vehicle?.shape]||bmw,mass},p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
+      const workImpulse=hit.bay?mass*(1+bounce)*speed/(1+mass/p.mass+arm*arm*lever):j*mass;
+      const c=Math.cos(st.h),s=Math.sin(st.h);
+      const height=hit.height??(kind==='kerb'?.22:kind==='tree'?.96:.62);
+      const narrow=!!hit.narrow||kind==='pole'||kind==='tree'||kind==='post';
+      const {face,prior}=zone(st,cx*c-cz*s,cx*s+cz*c,nx*c-nz*s,nx*s+nz*c,height);
+      // Buckled metal carries less load locally. Only the work split and
+      // the deformation response change, never the collision impulse.
+      const support=1-.27*clamp(prior/(face<2?.49:.31),0,1);
+      const shell=spec?.structure||bmw;
+      const local={mass,front:shell.front*support,side:shell.side*support,rear:shell.rear*support};
+      const damage=crush(local,p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
       if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
       const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
-      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,...damage,
+      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,face,prior,narrow,height,...damage,
         deltaV:j,model:p?.model,mass:p?.mass,initiated:beforeX*nx+beforeZ*nz<-.8,
         tearAllowed:peak>31&&speed>31});
     }

@@ -77,18 +77,23 @@ const Powertrain=(()=>{
     return st.sel==='D'?(st.manual?'M':'D')+(st.g+1):st.sel;
   }
   function damage(st,e){
-    if(!(e.speed>10))return;
+    if(!(e.speed>10)||(e.height??.62)>1.08)return;
     const d=st.mechanics??=fresh(),c=Math.cos(st.h),s=Math.sin(st.h);
     const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
     const forward=e.nx*s+e.nz*c;
     if(!st.vehicle?.ev&&z>1.7&&forward<-.45&&Math.abs(x)<.76)
       d.intercooler=clip(d.intercooler+clip((e.speed-16)/18));
-    if(Math.abs(x)>.56&&Math.abs(z-(z>0?1.59:-1.38))<.73){
+    const axle=st.vehicle?.axles?.[z>0?0:1].arm??(z>0?1.59:-1.38);
+    // Switching the X5 torque mode leaves its half-shafts installed.
+    // Only a fixed single-axle chassis omits the other driven pair.
+    const drive=st.vehicle?.drive??0;
+    const driven=drive===0||(drive===2?z>0:z<0);
+    if(driven&&Math.abs(x)>.56&&Math.abs(z-axle)<.73){
       const i=(z>0?0:2)+(x<0?1:0);
       d.axles[i]=clip(d.axles[i]+clip((e.speed-13)/17));
     }
-    if((z< -1.45&&forward>.46&&Math.abs(x)<.62)||
-      (Math.abs(z)<.82&&Math.abs(x)>.66&&Math.abs(forward)<.52))
+    if(drive!==2&&!st.vehicle?.ev&&((z< -1.45&&forward>.46&&Math.abs(x)<.62)||
+      (Math.abs(z)<.82&&Math.abs(x)>.66&&Math.abs(forward)<.52)))
       d.shaft=clip(d.shaft+clip((e.speed-21)/17));
     if(Math.abs(z)<.76)d.wear=clip(d.wear+clip((e.speed-23)/35));
   }

@@ -232,3 +232,22 @@ test('stock brake bias and partial pedal response reset when changing cars',()=>
  assert.ok(sport[0]<original[0]&&sport[1]>original[1]);
  assert.ok(shop.select(0));assert.deepEqual(press(),original);
 });
+
+test('legacy dent records and narrow contacts load, malformed widths cannot change the car',()=>{
+ const {slot}=garage(),data=slot.snapshot(),row=[0,2.45,0,-1,21,false];
+ data.hits=[row,[...row,.62],[...row,.62,true]];
+ assert.ok(slot.valid(data));
+ data.hits[2][7]=1;assert.ok(!slot.valid(data));
+ data.hits[2][7]=true;data.hits[2][6]=3;assert.ok(!slot.valid(data));
+});
+
+test('the fluid service seals a rear fuel leak independently of the body or refuelling',()=>{
+ const {shop,s,fluids}=garage();
+ fluids.hit({cx:0,cz:-2.45,nx:0,nz:1,speed:23},0);
+ assert.ok(fluids.reservoirs.fuel.rate>0&&fluids.ratio('fuel')===1);
+ fluids.update(1);assert.ok(fluids.ratio('fuel')<1);
+ assert.ok(shop.install('body')&&fluids.reservoirs.fuel.hole>0);
+ shop.cap=true;assert.ok(shop.install('fill')&&fluids.reservoirs.fuel.hole>0);
+ assert.ok(shop.install('fuel')&&fluids.reservoirs.fuel.hole===0);
+ assert.equal(fluids.ratio('fuel'),1);assert.equal(s.fluidBrakeA,1);
+});

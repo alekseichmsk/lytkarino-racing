@@ -19,7 +19,7 @@ const ServiceView=(()=>{
    const part=new T.Mesh(geo,mat);part.castShadow=true;part.receiveShadow=true;
    if(k){
     geo.computeBoundingBox();const c=geo.boundingBox.getCenter(new T.Vector3());
-    geo.translate(-c.x,-c.y,-c.z);part.position.copy(c);part.rotation.order='YXZ';
+    geo.translate(-c.x,-c.y,-c.z);part.position.copy(c);part.userData.pivot=c;part.rotation.order='YXZ';
     wheels[(c.z>0?0:2)+(c.x>0?0:1)]=part;
    }
    root.add(part);
@@ -37,7 +37,9 @@ const ServiceView=(()=>{
      const x=stock[3*i],y=stock[3*i+1],z=stock[3*i+2];
      const dx=Impacts.section(s,x>0?2:3,z,y)*Math.min(1,Math.max(0,(Math.abs(x)-.48)*2.5));
      const dz=Impacts.section(s,z>0?0:1,x,y)*Math.min(1,Math.max(0,(Math.abs(z)-1.04)*1.32));
-     position.setXYZ(i,x-Math.sign(x)*dx,y+.085*(dx+dz),z-Math.sign(z)*dz);
+     // Buckle the skin around the contact without moving wheel pivots.
+     const fold=.085+.12*Math.sin(y*17+z*9+x*11)*Math.min(1,(dx+dz)*4);
+     position.setXYZ(i,x-Math.sign(x)*dx,y+fold*(dx+dz),z-Math.sign(z)*dz);
     }
     position.needsUpdate=true;
     if(map)skin.computeVertexNormals();else{skin.attributes.normal.array.set(buckets[0].norm);skin.attributes.normal.needsUpdate=true;}
@@ -140,9 +142,11 @@ const ServiceView=(()=>{
     if(XM.root?.parent)XM.root.parent.visible=false;
     for(let i=0;i<4;i++){
      const wheel=model.wheels[i];wheel.visible=!shop.removed(i);
-     wheel.rotation.y=(s.roadAngles?.[i]||0)+(s.hubs[i]?.toe||0);
+     const h=s.hubs[i],pivot=wheel.userData.pivot;
+     wheel.position.set(pivot.x+(h?.dx||0),pivot.y+(s.casings[i]?.y||0),pivot.z+(h?.dz||0));
+     wheel.rotation.y=(s.roadAngles?.[i]||0)+(h?.toe||0);
      wheel.rotation.x=XM.wheels?.[i]?.sp.rotation.x||0;
-     wheel.rotation.z=s.hubs[i]?.camber||0;
+     wheel.rotation.z=(h?.camber||0)+(s.casings[i]?.camber||0);
     }
    }else if(active){
     active.root.visible=false;active=null;

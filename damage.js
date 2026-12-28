@@ -12,25 +12,26 @@ const CarDamage=(()=>{
     front:{Body_8:[626,[107,190,270,326]]},back:{Body_8:[626,[0,106]]}
   };
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-  function outcome(x,z,nx,nz,speed,allowed=true){
+  function outcome(x,z,nx,nz,speed,allowed=true,axles,height=.62){
     const tear=allowed&&speed>30;
     const front=nz<-.65,rear=nz>.65,side=x>=0?'left':'right';
     const window=front?'front':rear?'back':side+(z<-.32?'Back':'Glass');
     const corner=Math.abs(x)>.54;
     const wheel=(front||(!rear&&z>0)?0:2)+(x>=0?0:1);
     const severity=clamp((speed-6)/18,0,1);
-    const axle=wheel<2?1.59:-1.38;
+    const axle=axles?.[wheel>>1].arm??(wheel<2?1.59:-1.38);
+    const low=height<1.02;
     const distance=Math.abs(z-axle);
-    const throughHub=corner&&distance<.46&&Math.abs(nx)>.55;
-    const intoArch=corner&&(front||rear)&&Math.abs(x)>.69&&Math.abs(nz)>.7;
+    const throughHub=low&&corner&&distance<.46&&Math.abs(nx)>.55;
+    const intoArch=low&&corner&&(front||rear)&&Math.abs(x)>.69&&Math.abs(nz)>.7;
     const direct=throughHub||intoArch;
     // The centre of a door can cave in without locking the nearest wheel.
     const transfer=direct?1:(front||rear) ? .54 : clamp((1.32-distance)*.53,0,.46);
     const jam=direct&&speed>(throughHub?19.5:21.5);
     const shear=tear&&(throughHub&&speed>33||intoArch&&speed>38);
-    const lampZone=(front||rear||Math.abs(z)>1.77)&&speed>10;
+    const lampZone=height>.3&&height<1.38&&(front||rear||Math.abs(z)>1.77)&&speed>10;
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
-    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,bend:corner?severity*transfer:0,
+    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,direct,bend:corner&&low?severity*transfer:0,
       jam:jam&&!shear,
       crack:speed>(front?10:7),shatter:tear&&!front,
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
@@ -97,7 +98,8 @@ const CarDamage=(()=>{
       if(!d.bend)return;
       const k=bends[i]=Math.min(1,Math.hypot(bends[i],d.bend));
       const old=hubs[i];
-      if(d.jam)st.jammed|=bit;
+      // Only a direct blow can trap an already bent upright in the arch.
+      if(d.jam||d.direct&&d.bend>.28&&old?.arm>.48&&k>.87)st.jammed|=bit;
       const inward=Math.abs(nx),lengthwise=Math.abs(nz);
       // Keep the pivot inside its wheel arch. Repeated hits can shorten
       // the track further, but cannot straighten a bent control arm.
@@ -450,7 +452,7 @@ const CarDamage=(()=>{
       lowerHood();
       if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
       body.updateWorldMatrix(true,true);
-      const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed);
+      const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed,st.vehicle?.axles,e.height);
       const oldSize=removed.size;
       if(d.shear)shedWheel(d.wheel,e);
       const broken=d.lampMask&~(st.brokenLamps||0);

@@ -134,3 +134,22 @@ test('the pumped automatic loses lubricant faster than the manual at the same ca
  };
  assert.ok(oil(true)>oil(false)&&oil(true)<1);
 });
+
+test('height, residual crush, local brake hoses and installed equipment constrain leaks',()=>{
+ const high=fluid.create({});
+ high.hit({...front(35),height:1.55},0);
+ high.hit({...wheel(35),height:1.55},0);
+ assert.deepEqual(opened(high),[]);
+ const f=fluid.create({});
+ f.hit(front(12),0);assert.deepEqual(opened(f),[]);
+ f.hit({...front(12),prior:.24},0);assert.deepEqual(opened(f),['coolant']);
+ const cars=load('workshop','Workshop.cars');
+ const ev=fluid.create({vehicle:cars[4]});
+ for(const e of [front(36),rear(36),event(32,.96,0,-1,0)])ev.hit(e,0);
+ for(const id of ['oil','fuel','atf'])assert.equal(ev.reservoirs[id].hole,0);
+ const s={vehicle:cars[1]},sedan=fluid.create(s);
+ sedan.hit(rear(35),0);assert.equal(sedan.reservoirs.differential.hole,0);
+ sedan.hit(event(21,.96,1.1,-1,0),0);
+ assert.equal(sedan.reservoirs.brakeA.z,cars[1].axles[0].arm);
+ assert.ok(s.fluidBrakeA<1&&s.fluidBrakeB===1);
+});
