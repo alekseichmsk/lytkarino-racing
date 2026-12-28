@@ -58,7 +58,9 @@ const RideMotion=(()=>{
    const rpm=unit((s.rpm||0)/7000);
    engine=(engine+dt*(5+rpm*9)*2*Math.PI)%(2*Math.PI);
    road=(road+dt*(6+Math.min(speed,50)*.17)*2*Math.PI)%(2*Math.PI);
-   const idle=s.on&&!s.vehicle?.ev?rpm*(.00035+.00065*(s.thr||0)):0;
+   // At 60 Hz the firing order itself would alias. Only the slower
+   // mount motion reaches the view, with the same load as the audio.
+   const idle=s.on&&!s.vehicle?.ev?(s.engineShake??rpm)*.00076:0;
    const harsh=load*(.0014*unit(s.wheelVibration||0)+.002*unit(s.rattle||0)+
      .00085*unit(s.suspensionNoise||0)+.0006*unit(s.absPulse||0));
    const vibration=idle*Math.sin(engine)+harsh*Math.sin(road);

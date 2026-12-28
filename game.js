@@ -2110,7 +2110,7 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420,ma
   geo.attributes.position.needsUpdate=geo.attributes.aA.needsUpdate=geo.attributes.aS.needsUpdate=true;mat.uniforms.uC.value.setScalar(tod==2?.35:.82);};}
 // ---------- engine sound (WebAudio) ----------
 let AU=null;
-const soundMix={city:.8,engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
+const soundMix={city:.8,traffic:.85,wind:.85,engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
 try{
  const saved=JSON.parse(localStorage.getItem('x5sound'));
  for(const k of Object.keys(soundMix))if(saved&&Number.isFinite(saved[k]))soundMix[k]=Math.max(0,Math.min(1,saved[k]));
@@ -2137,7 +2137,8 @@ function audioUpd(dt){
   cityLife.grove=CityLife.grove(COLX,ear.x,ear.z);cityLife.scan=TNOW+.45;
  }
  cityLife.ear=ear;
- cityLife.heading=inside?st.h+lookY:Math.atan2(-listener.matrixWorld.elements[8],-listener.matrixWorld.elements[10]);
+ cityLife.onFoot=!!window.__PLY?.foot;
+ cityLife.heading=inside?st.h+(lookBack?Math.PI:lookY):Math.atan2(-listener.matrixWorld.elements[8],-listener.matrixWorld.elements[10]);
  cityLife.night=tod===2;
  AU.update(st,tyres,inside,dt,AU.ac.currentTime,WX,traffic.cars,cityLife);
 }
@@ -3385,7 +3386,7 @@ setTimeout(gsetApply,0);
   };
  });
  const volumes=document.createElement('div');volumes.id='driveMix';ring.appendChild(volumes);
- for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода'],['city','Город']]){
+ for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода'],['city','Город'],['traffic','Поток'],['wind','Ветер']]){
   const label=document.createElement('label');label.className='driveVolume';
   const input=document.createElement('input'),value=document.createElement('span');
   input.type='range';input.min=0;input.max=100;input.step=5;

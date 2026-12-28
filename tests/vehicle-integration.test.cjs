@@ -262,10 +262,10 @@ test('operation of the driver window is progressive, cools the cabin and closing
   car.c.fan=true;car.c.temperature=85;car.c.started=true;car.c.cabin=21;
  }
  a.s.windowOpen=true;a.tick(.5);b.tick(.5);
- assert.ok(a.s.windowGap>0&&a.s.windowGap<1);
+ assert.ok(a.s.windowGap>0&&a.s.windowGap<1&&a.s.windowSpeed>0);
  a.tick(20);b.tick(20);
- assert.equal(a.s.windowGap,1);assert.ok(b.c.cabin-a.c.cabin>6);
- a.s.windowOpen=false;const temp=a.c.cabin;a.tick(6);
+ assert.equal(a.s.windowSpeed,0);assert.equal(a.s.windowGap,1);assert.ok(b.c.cabin-a.c.cabin>6);
+ a.s.windowOpen=false;const temp=a.c.cabin;a.tick(.5);assert.ok(a.s.windowSpeed<0);a.tick(5.5);
  assert.equal(a.s.windowGap,0);assert.ok(a.c.cabin>temp);
 });
 test('garage retains an open window and slush, rejects out-of-range gaps and migrates the old slot',()=>{

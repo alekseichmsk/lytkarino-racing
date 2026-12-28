@@ -7,7 +7,7 @@ const load=(name,key)=>runInNewContext(readFileSync(require.resolve('../'+name+'
 const audio=load('motor-audio','MotorAudio'),tyres=load('tyres','Tyres'),glass=load('windshield','Windshield');
 
 // Track Web Audio scheduling and signal routes independently of wall time.
-async function fixture(fail=false){
+async function fixture(fail=false,stereo=false){
   const sources=[];
   const param=()=>({value:0,setTargetAtTime(v,t,s){
     assert.ok(Number.isFinite(v)&&Number.isFinite(t)&&s>0);
@@ -27,6 +27,7 @@ async function fixture(fail=false){
       assert.equal(bytes.readUInt32LE(24),24000);
       return {duration:(bytes.length-44)/48000};
     }};
+  if(stereo)ac.createStereoPanner=()=>Object.assign(node(),{pan:param()});
   const a=audio.create(ac,{load:name=>{
     if(fail)throw Error('offline');
     return readFileSync(require.resolve('../snd/eng_'+name+'.wav'));
@@ -40,7 +41,7 @@ async function fixture(fail=false){
     a.update(st,w,inside,1/60,ac.currentTime,wx);
     ac.currentTime+=1/60;
   };
-  return {a,st,tick,wx,sources};
+  return {a,st,tick,wx,sources,w};
 }
 test('real ignition is a one-shot, loops are continuous, starter stops with engine',async()=>{
   const {st,a,sources,tick}=await fixture();
@@ -175,4 +176,65 @@ test('short air brake and footstep sounds do not fire every tick or while waitin
  run();run();assert.equal(sources.length,n+1);
  life.walker.phase='cross';run();run();
  assert.equal(sources.length,n+3);
+});
+
+async function cabin(stereo=true){
+ const {a,st,tick,wx,sources,w}=await fixture(false,stereo);
+ st.v=15;tick();
+ const life={heading:0,ear:st,grove:{cover:0}};
+ const cars=[3,-3,12,31].map(x=>({x,z:0,v:15,h:Math.PI,kind:1}));
+ let t=0;
+ const run=(inside=true)=>a.update(st,w,inside,1/60,t+=1/60,wx,cars,life);
+ return {a,st,life,cars,run,sources,...a.channels};
+}
+test('nearby cars keep distinct stereo channels through overtakes, reordering and removal',async()=>{
+ const {cars,run,voices,sources,life}=await cabin();
+ const [left,right,,distant]=cars,n=sources.length;
+ run();
+ assert.equal(voices.length,3);
+ const l=voices.find(v=>v.car===left),r=voices.find(v=>v.car===right);
+ assert.ok(l.dir.pan.value<0&&r.dir.pan.value>0&&!voices.some(v=>v.car===distant));
+ cars.reverse();left.x=5;life.heading=Math.PI;run();
+ assert.ok(l.car===left&&r.car===right&&l.dir.pan.value>0&&r.dir.pan.value<0);
+ distant.x=1;run();assert.ok(voices.some(v=>v.car===distant));
+ cars.length=0;run();
+ assert.ok(voices.every(v=>!v.car&&v.engine.g.value===0&&v.harmonic.g.value===0&&v.wash.g.value===0));
+ assert.equal(sources.length,n);
+});
+test('relative velocity controls air rush and pitch with a mono fallback',async()=>{
+ const {cars,run,voices,life}=await cabin(false);
+ cars.length=1;cars[0].h=0;cars[0].z=4;run();
+ const v=voices[0],same=v.wash.g.value,hz=v.engine.f.value;
+ assert.ok(!v.dir&&same>0);
+ cars[0].h=Math.PI;run();
+ const approaching=v.wash.g.value;
+ assert.ok(approaching>same&&v.engine.f.value>hz);
+ life.onFoot=true;run();
+ assert.ok(v.wash.g.value>same&&v.wash.g.value<approaching);
+ cars[0].z=-4;run();assert.ok(v.engine.f.value<hz);
+});
+test('side glass follows car coordinates while audible wind follows head yaw',async()=>{
+ const {st,run,voices,life,sideAir,lift,seal}=await cabin();
+ const [l,r]=voices;
+ run();assert.equal(l.glass.frequency.value,r.glass.frequency.value);
+ st.windowGap=.6;st.windowSpeed=.71;run();
+ assert.ok(l.glass.frequency.value>r.glass.frequency.value&&sideAir.pan.value<0&&lift.g.value>0);
+ life.heading=Math.PI;st.windowSpeed=0;run();
+ assert.ok(l.glass.frequency.value>r.glass.frequency.value&&sideAir.pan.value>0&&!lift.g.value);
+ life.heading=0;st.windowGap=0;st.brokenWindow=1;st.openPanes=2;run();
+ assert.ok(l.glass.frequency.value<r.glass.frequency.value&&sideAir.pan.value>0);
+ st.openPanes=1;st.windowSpeed=-.71;run();assert.ok(!lift.g.value&&sideAir.pan.value<0);
+ st.openPanes=8;run();assert.ok(lift.g.value>0&&sideAir.pan.value<0);
+ run(false);assert.equal(seal.g.value,0);assert.equal(sideAir.pan.value,0);
+});
+test('relative air responds to tailwind, roof, reverse and the two saved mix levels',async()=>{
+ const {a,st,run,wind,air,flow,seal,flutter,mount}=await cabin();
+ Object.assign(st,{windowGap:1,windZ:15,on:true,engineShake:.42});run();
+ assert.ok(!wind.g.value&&!seal.g.value&&!flutter.g.value&&mount.g.value>0);
+ st.windZ=-15;run();const head=wind.g.value;
+ st.roofCover=1;run();const still=wind.g.value;
+ assert.ok(head>still&&still>0&&seal.g.value>0&&flutter.g.value>0);
+ st.v=-15;run();assert.equal(wind.g.value,still);
+ a.mix.wind=0;run();assert.ok(flow.gain.value>0&&!air.gain.value&&!wind.g.value);
+ a.mix.traffic=0;run(false);assert.ok(!flow.gain.value&&!mount.g.value);
 });

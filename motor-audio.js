@@ -33,12 +33,12 @@ const MotorAudio=(()=>{
     const [cyl,idle,rate,edge]=car.plow?truck:motors[kind]||classic;
     const x=car.x-listener.x,z=car.z-listener.z,d=Math.max(.5,Math.hypot(x,z));
     const u=Math.sin(listener.h),v=Math.cos(listener.h);
-    const vx=car.v*Math.sin(car.h)-(listener.vx??listener.v*u);
-    const vz=car.v*Math.cos(car.h)-(listener.vz??listener.v*v);
+    const vx=car.v*Math.sin(car.h)-(listener.vx??(listener.v||0)*u);
+    const vz=car.v*Math.cos(car.h)-(listener.vz??(listener.v||0)*v);
     const radial=(x*vx+z*vz)/d;
     const doppler=343/Math.max(245,Math.min(441,343+radial));
     const pitch=(idle+rate*Math.min(34,Math.abs(car.v)))*cyl/120;
-    return {hz:pitch*doppler,edge,pan:Math.max(-1,Math.min(1,(z*u-x*v)/d))};
+    return {hz:pitch*doppler,edge,relative:Math.hypot(vx,vz),pan:Math.max(-1,Math.min(1,(z*u-x*v)/d))};
   }
   function create(ac,options={}){
     let seed=24142;
@@ -125,16 +125,26 @@ const MotorAudio=(()=>{
     const metal=layer(hubBus||rubber,'bandpass',1300,3.1),brakeTone=tone(hubBus||rubber,2210,'sine');
     const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
-    const passing=layer(exterior,'bandpass',375,.7);
-    const trafficBus=ac.createStereoPanner?.();
-    if(trafficBus)trafficBus.connect(exterior);
-    const other=tone(trafficBus||exterior,90,'triangle'),overtone=tone(trafficBus||exterior,180);
+    // Fixed source pool. A car keeps its pan and oscillator even when
+    // another vehicle becomes nearer or the traffic array is reordered.
+    const flow=gain(exterior),voices=Array.from({length:3},()=>{
+      const dir=ac.createStereoPanner?.();
+      if(dir)dir.connect(flow);
+      const glass=filter(dir||flow,'lowpass',1600,.55);
+      return {dir,glass,car:null,engine:tone(glass,90,'triangle'),harmonic:tone(glass,180),
+        wash:layer(glass,'bandpass',375,.7)};
+    });
+    const air=gain(cab),sideAir=ac.createStereoPanner?.();
+    if(sideAir)sideAir.connect(air);
+    const seal=layer(sideAir||air,'bandpass',1700,.92);
+    const flutter=layer(sideAir||air,'lowpass',110,.94);
+    const lift=tone(dashboard,154,'triangle'),mount=tone(motor,62);
     const inverter=tone(motor,360),injectors=layer(motor,'bandpass',1180,1.85);
     const gearbox=tone(motor,150,'triangle'),finalDrive=tone(motor,72);
     const chassis=layer(rubber,'bandpass',121,.89),trim=layer(dashboard,'bandpass',880,2.8);
     const rubbing=layer(hubBus||rubber,'bandpass',1250,3.8),leak=layer(engineBus||exterior,'highpass',2700,.82);
     const windshield=layer(weather,'bandpass',1320,.88),bonnet=layer(weather,'bandpass',340,1.3);
-    const gale=layer(weather,'lowpass',570,.64);
+    const gale=layer(air,'lowpass',570,.64);
     // Two distinct early wall reflections. No feedback or growing delay tail.
     const echo=gain(compressor),walls=filter(echo,'lowpass',2350,.55);
     for(const tap of [.042,.089]){
@@ -257,10 +267,58 @@ const MotorAudio=(()=>{
         nextFoot=clock+(walker.hurry?.32:.69)/walker.speed;
       }
     }
-    const mix={city:.8,engine:1,tyres:1,turbo:1,wipers:1,weather:1};
+    const picks=[null,null,null],scores=[0,0,0];
+    const listener={};
+    function nearby(cars,st,inside,life,wet,openingL,openingR,set){
+      const ear=life?.ear||st,h=st.h||0;
+      listener.x=ear.x;listener.z=ear.z;listener.h=life?.heading??h;
+      listener.vx=life?.onFoot?0:st.vx??((st.v||0)*Math.sin(h)+(st.vl||0)*Math.cos(h));
+      listener.vz=life?.onFoot?0:st.vz??((st.v||0)*Math.cos(h)-(st.vl||0)*Math.sin(h));
+      scores.fill(0);picks.fill(null);
+      for(const car of cars){
+        if(!(car.v>1))continue;
+        const dx=car.x-ear.x,dz=car.z-ear.z,d2=dx*dx+dz*dz;
+        if(d2>=42*42)continue;
+        let rank=(1-Math.sqrt(d2)/42)**2*clamp(car.v/8)*(car.bus||car.plow?1.17:1);
+        if(rank<=0)continue;
+        for(const slot of voices)if(slot.car===car)rank*=1.18;
+        for(let j=0;j<3;j++)if(rank>scores[j]){
+          for(let k=2;k>j;k--){scores[k]=scores[k-1];picks[k]=picks[k-1]}
+          picks[j]=car;scores[j]=rank;break;
+        }
+      }
+      for(const slot of voices)if(!picks.includes(slot.car))slot.car=null;
+      for(const car of picks){
+        if(!car||voices.some(slot=>slot.car===car))continue;
+        voices.find(slot=>!slot.car).car=car;
+      }
+      set(flow.gain,mix.traffic,.08);
+      for(const slot of voices){
+        const car=slot.car;
+        if(!car){
+          set(slot.engine.g,0,.055);set(slot.harmonic.g,0,.055);set(slot.wash.g,0,.072);
+          continue;
+        }
+        const kind=car.ambulance?7:typeof CityFleet!=='undefined'?CityFleet.model(car):car.kind;
+        const v=vehicleVoice(car,listener,kind),d=distance(car,ear);
+        const side=((car.x-st.x)*Math.cos(h)-(car.z-st.z)*Math.sin(h))/Math.max(1,distance(car,st));
+        const facing=clamp(.5+.5*side);
+        const aperture=inside?openingL*facing+openingR*(1-facing):1;
+        const k=(1-d/42)**2*clamp(car.v/8)*(car.bus||car.plow?1.17:1);
+        const level=k*(.68+.32*aperture);
+        if(slot.dir)set(slot.dir.pan,v.pan*.93,.036);
+        set(slot.glass.frequency,1250+aperture*8300,.081);
+        set(slot.engine.f,v.hz,.038);set(slot.harmonic.f,2*v.hz,.038);
+        set(slot.engine.g,level*.069,.043);set(slot.harmonic.g,level*.066*v.edge,.058);
+        const rush=clamp(v.relative/38),near=clamp(1-d/14);
+        set(slot.wash.g,level*(.075+.14*rush+.24*near*rush)*(1+wet*.54),.034);
+        set(slot.wash.f,390+680*rush+wet*810+near*260,.055);
+      }
+    }
+    const mix={city:.8,traffic:.85,wind:.85,engine:1,tyres:1,turbo:1,wipers:1,weather:1};
     const state={ac,LP,ready,burst,splash,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{city,farRoad,leaves,wash,other,gearbox,finalDrive,chassis,trim,rubbing,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,echo,windshield,bonnet,roof,gale,leak}};
     let sprayAt=-1,dropIn=0,pressure=0,vent=0,lastPit=0;
     function splash(depth,speed,frozen,t=ac.currentTime){
       if(t<sprayAt||speed<1.5)return;
@@ -285,16 +343,25 @@ const MotorAudio=(()=>{
       ambience(life,traffic,wx,st,t,set);
       set(motor.gain,mix.engine*(inside?.73:Math.min(1,8/Math.max(1,st.listenerDistance||1))),.08);
       set(motorRoom.gain,inside?.44:1,.09);
-      const gap=clamp(Math.max(st.windowGap||0,st.doorGap||0,st.brokenWindow||0));
-      const outside=inside?gap:1;
-      set(exterior.gain,.48+.52*outside,.07);
+      // The driver's window is on the left. A broken pane on the right
+      // admits wind and passing traffic there, independently of head yaw.
+      const panes=st.openPanes||0;
+      const common=(panes&4) ? .65 : (!panes&&st.brokenWindow ? 1 : 0);
+      const openL=clamp(Math.max(st.windowGap||0,st.doorGap||0,(panes&9)?1:common));
+      const openR=(panes&18)?1:common;
+      const gap=inside?Math.max(openL,openR):0,outside=inside?gap:1;
+      set(exterior.gain,.39+.61*outside,.092);
+      const movingGlass=inside&&!(panes&1)?clamp(Math.abs(st.windowSpeed||0)/.71):0;
+      set(lift.g,movingGlass*.014,.037);set(lift.f,st.windowSpeed<0?164:139,.05);
+      set(mount.f,Math.max(39,Math.min(175,rpm*(diesel?2:4)/60)),.045);
+      set(mount.g,on&&inside?.069*(st.engineShake||0):0,.045);
       set(echo.gain,st.tunnel?(.076+.092*outside):0,.085);
       set(dashboard.gain,inside?1:.19,.08);
       set(turbo.gain,mix.turbo*(inside?.68:1),.07);
       set(weather.gain,mix.weather,.09);
       set(wipers.gain,mix.wipers*(inside?1:.43),.06);
       set(body.gain,inside?4:1.6,.09);
-      set(rubber.gain,mix.tyres*(inside?.66:1),.08);
+      set(rubber.gain,mix.tyres*(inside?.62+.24*gap:1),.08);
       set(cab.frequency,inside?2220+rev*550+gap*7300:11200,.12);
       if(on&&!running&&st.crank>.1){
         if(ignition)playStart(t);
@@ -417,12 +484,30 @@ const MotorAudio=(()=>{
       set(spray.g,sprayLevel+motion*(st.slush||0)*.115,.032);set(spray.f,1250+765*motion);
       set(grit.g,.04*a1[1]*motion+.22*h[9]+.14*h[2]);
       set(grit.f,610+2070*a1[9]+445*a1[2]+116*Math.sin(clock*28));
-      set(wind.g,.133*clamp(sp*sp/1700)*(.64+.36*outside)+motion*gap*(inside?.11:0));set(wind.f,325+sp*12+gap*280,.1);
-      set(gale.g,st.roofCover?0:(.026+.12*outside)*clamp(Math.hypot(st.windX||0,st.windZ||0)/14));
+      // Relative air at the side window (positive X is driver's left).
+      // A roof screens ambient wind, not the air displaced by the car.
+      const hCar=st.h||0,wxAir=st.roofCover?0:st.windX||0,wzAir=st.roofCover?0:st.windZ||0;
+      const alongAir=(life?.onFoot?0:st.v||0)-wxAir*Math.sin(hCar)-wzAir*Math.cos(hCar);
+      const acrossAir=(life?.onFoot?0:st.vl||0)-wxAir*Math.cos(hCar)+wzAir*Math.sin(hCar);
+      const airSpeed=Math.hypot(alongAir,acrossAir),pressureAir=clamp(airSpeed**2/1550);
+      const cross=Math.max(-1,Math.min(1,acrossAir/12));
+      const leakL=inside?openL*(1+.36*cross):0,leakR=inside?openR*(1-.36*cross):0;
+      const opening=clamp(Math.max(leakL,leakR));
+      const facing=Math.cos((life?.heading??hCar)-hCar);
+      if(sideAir)set(sideAir.pan,.81*(leakR-leakL)*facing/Math.max(1,leakL+leakR),.07);
+      set(air.gain,mix.wind,.084);
+      set(wind.g,mix.wind*.157*pressureAir*(.52+.48*outside),.088);
+      set(wind.f,325+Math.min(airSpeed,78)*12+gap*280,.1);
+      set(seal.g,.21*opening*smooth(2,31,airSpeed),.08);
+      set(seal.f,1090+Math.min(airSpeed,60)*26+260*(1-gap),.097);
+      const pulse=.83+.12*Math.sin(clock*31)+.05*Math.sin(clock*47);
+      set(flutter.g,.32*opening*smooth(5,28,airSpeed)*pulse,.034);
+      set(flutter.f,68+Math.min(airSpeed,60)*1.45+31*(1-gap),.12);
+      set(gale.g,(.026+.12*outside)*clamp(Math.hypot(wxAir,wzAir)/14));
       set(gale.f,274+245*(st.blizzard||0)+73*Math.sin(clock*2.4),.1);
       // Studs follow wheel rotation, even in a burnout. A locked wheel
       // scrapes instead. Snow masks the individual metal impacts.
-      let studSpeed=0,pit=0,near=0,relative=0;
+      let studSpeed=0,pit=0;
       for(const wheel of wheels.wheels){
         if(wheel.missing||st.free)continue;
         if(wheel.kind<2||wheel.kind===5||wheel.kind===6||wheel.kind===9)
@@ -445,23 +530,7 @@ const MotorAudio=(()=>{
       set(sweep.f,640+540*pace+275*slip-201*powder+220*polish,.12);
       if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
       lastPit=pit;
-      let loudest=null;
-      for(const car of traffic){
-        const d2=(car.x-st.x)**2+(car.z-st.z)**2;
-        if(d2>=900||car.v<1)continue;
-        const level=(1-Math.sqrt(d2)/30)**2*clamp(car.v/9);
-        if(level>near){loudest=car;near=level;relative=Math.abs(sp-car.v*Math.cos(car.h-st.h));}
-      }
-      set(passing.g,near*(.11+.18*clamp(relative/28)),.065);
-      set(passing.f,340+relative*18+wet*620);
-      if(loudest){
-        const kind=loudest.ambulance?7:typeof CityFleet!=='undefined'?CityFleet.model(loudest):loudest.kind;
-        const voice=vehicleVoice(loudest,st,kind);
-        set(other.f,voice.hz,.058);set(overtone.f,voice.hz*2,.058);
-        set(overtone.g,mix.engine*near*.084*voice.edge,.077);
-        if(trafficBus)set(trafficBus.pan,voice.pan,.08);
-      }else set(overtone.g,0,.077);
-      set(other.g,mix.engine*near*.081,.077);
+      nearby(traffic,st,inside,life,clamp(Math.max(wet,wheels.wet||0,wx.w===2?1:wx.w===1?.45:0)),openL,openR,set);
       const rainLevel=(st.rainfall??wx.rainLevel??(wx.w===1||wx.w===2?wx.w:0))*(wx.exposure??1);
       set(windshield.g,rainLevel*(.023+.034*motion)*(inside?1:.49),.13);
       set(windshield.f,1160+540*motion+410*outside);

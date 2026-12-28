@@ -128,7 +128,9 @@ const CarCare=(()=>{
   }
   function engine(s,w,dt,trial=false){
    const delta=(s.windowOpen?1:0)-(s.windowGap||0);
-   s.windowGap=clamp((s.windowGap||0)+Math.sign(delta)*Math.min(Math.abs(delta),dt*.71));
+   const travel=Math.sign(delta)*Math.min(Math.abs(delta),dt*.71);
+   s.windowGap=clamp((s.windowGap||0)+travel);
+   s.windowSpeed=dt>0?travel/dt:0;
    const ambient=outside[w]??19;
    if(!c.started)c.temperature=ambient;
    if(s.on)c.started=true;

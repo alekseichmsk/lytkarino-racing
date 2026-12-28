@@ -80,3 +80,13 @@ test('progressive bump stop engages on compression, dampers react differently to
  assert.ok(sample(.12,1)[0]>2*sample(.10,1)[0]);
  assert.ok(sample(.06,0)[1]>sample(.06,2)[1]);
 });
+test('engine mount vibration follows actual torque and clears on EV, shutdown and repair',()=>{
+ const {s,run,m}=fixture();
+ Object.assign(s,{rpm:2100,engineNm:0,vehicle:{nm:500}});run(45,0);
+ const coast=s.engineShake;
+ s.engineNm=490;run(45,0);assert.ok(coast>0&&s.engineShake>2*coast);
+ s.on=false;run(1,0);assert.equal(s.engineShake,0);
+ s.on=s.vehicle.ev=true;run(1,0);assert.equal(s.engineShake,0);
+ s.vehicle.ev=false;run(1,0);assert.ok(s.engineShake>0);
+ m.repair();assert.equal(s.engineShake,0);
+});

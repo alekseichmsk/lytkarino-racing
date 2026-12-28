@@ -11,6 +11,7 @@ const Touring=(()=>{
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=flutter=0;
+   s.engineShake=0;
    s.bodyBank=s.bodyPitch=s.bankRate=s.pitchRate=s.rackShock=0;
    s.contactLoad.fill(1);
    s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.vy=ride.y=ride.bank=ride.pitch=0;
@@ -251,6 +252,14 @@ const Touring=(()=>{
     const adhesion=w.adhesion*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;
    });
+   // Acceleration envelope shared by the seat and the cabin resonance.
+   // Use torque rather than pedal position when the engine is torque-limited.
+   const rpm=s.rpm||0;
+   const torque=sat(Math.abs(s.engineNm??(s.thr||0)*480)/(s.vehicle?.nm||480));
+   const idle=1-sat((rpm-850)/720);
+   const shake=!s.on||s.vehicle?.ev||!rpm?0:sat((.105+.12*idle+.32*torque+
+    .21*sat(rpm/5900)+.26*sat(s.crank||0)+.19*sat(s.looseness||0))*(s.vehicle?.diesel?1.24:1));
+   s.engineShake=shake?s.engineShake+(shake-s.engineShake)*(1-Math.exp(-dt*14)):0;
    // The same normalized excursion drives the visible mounts and trim noise.
    const excite=s.looseness?sat(v/26+s.suspensionNoise+.43*s.wheelVibration):0;
    flutter=(flutter+dt*(6+v*.13))%(2*Math.PI);
