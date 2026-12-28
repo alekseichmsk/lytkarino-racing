@@ -375,6 +375,8 @@ const DriveEffects=(()=>{
     const capacity=mobile?1050:2400,geo=new T.BufferGeometry();
     const pos=new T.BufferAttribute(new Float32Array(capacity*18),3);
     const tint=new T.BufferAttribute(new Float32Array(capacity*24),4);
+    const tread=new T.BufferAttribute(new Float32Array(capacity*24),4);
+    geo.setAttribute('tread',tread.setUsage(T.DynamicDrawUsage));
     geo.setAttribute('position',pos);geo.setAttribute('color',tint);
     pos.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
     geo.setDrawRange(0,0);
@@ -382,21 +384,43 @@ const DriveEffects=(()=>{
       side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetUnits:-3,polygonOffsetFactor:-.5}));
     mesh.frustumCulled=false;mesh.renderOrder=4;scene.add(mesh);
     const palette=[0x15171a,0x302f2a,0x645847,0x483020,0x434127,0x273748,0x687988,0x29190e,0x436487,0xafd2e6].map(n=>new T.Color(n));
-    let cursor=0,total=0,season=null;
-    function tick(tyres,weather){
-      if(season!==weather){
-        season=weather;cursor=total=0;geo.setDrawRange(0,0);
+    const time={value:0};
+    mesh.name='Tyre contact strips';
+    mesh.material.onBeforeCompile=sh=>{
+      sh.uniforms.traceTime=time;
+      sh.vertexShader='attribute vec4 tread; varying vec4 printUV;\n'+sh.vertexShader
+       .replace('#include <begin_vertex>','#include <begin_vertex>\n printUV=tread;');
+      sh.fragmentShader='varying vec4 printUV; uniform float traceTime;\n'+sh.fragmentShader
+       .replace('#include <color_fragment>',`#include <color_fragment>
+        float x=abs(printUV.x);
+        float fade=1.-smoothstep(.12,1.,(traceTime-printUV.z)/printUV.w);
+        float chevron=fract(printUV.y*7.8+x*.62);
+        float ribs=smoothstep(.05,.13,abs(x-.49));
+        float block=smoothstep(.07,.22,chevron)*(1.-smoothstep(.82,.97,chevron));
+        float detail=1.-smoothstep(5.,20.,gl_FragCoord.z/gl_FragCoord.w);
+        diffuseColor.a*=fade*(1.-smoothstep(.81,1.,x))*mix(.74,.31+.69*ribs*block,detail);
+       `);
+    };
+    let cursor=0,total=0,season=null,pending=0;
+    function reset(){cursor=total=pending=0;season=null;geo.setDrawRange(0,0);}
+    function tick(tyres,weather,dt=1/60,free=false){
+      time.value+=dt;
+      if(season!==weather||free){
+        if(season!==weather)reset();
+        season=weather;
         for(const wheel of tyres.wheels)wheel.last=null;
       }
-      if(weather===3)return; // the snow surface already retains the tyre path
+      if(free||weather===3)return; // the snow surface already retains the tyre path
       const start=cursor;
       for(const w of tyres.wheels){
-        if(w.missing){w.last=null;continue}
+        if(w.missing||w.weight===0){w.last=null;continue}
         const {kind,x,z}=w;
         const soil=kind===3||kind===4||kind===7;
-        const slip=kind===8?Math.max(.24,w.slip):soil?Math.max(kind===7?.44:.21,w.slip):w.slip;
+        const mud=w.mudCarry||0,wet=kind===5||kind===6;
+        const rolling=tyres.speed>.5;
+        const slip=rolling&&(mud>.04||wet)?Math.max(.19,w.slip):kind===8?Math.max(.24,w.slip):soil?Math.max(kind===7?.44:.21,w.slip):w.slip;
         if(slip<.17){w.last=null;continue;}
-        if(!w.last||w.last.kind!==kind){w.last={x,z,kind};continue;}
+        if(!w.last||w.last.kind!==kind){w.last={x,z,kind,phase:0};continue;}
         let from=w.last,to=w,dx=x-from.x,dz=z-from.z,d=Math.hypot(dx,dz);
         if(d<.12){
           // A stationary burnout leaves one tread patch, not a new strip
@@ -408,27 +432,36 @@ const DriveEffects=(()=>{
         }else w.last.stamped=false;
         if(d<5){
           const nx=-dz/d*(.102+slip*.048),nz=dx/d*(.102+slip*.048);
-          const y=w.sf===0?.082:.018,b=cursor*6,c=palette[kind];
-          const a=Math.min(.65,(.14+slip*.54)*(kind===6||kind===9?.42:1));
+          const y=w.sf===0?.082:.018,b=cursor*6,c=palette[mud>.04?7:kind];
+          const duration=mud>.04?19:wet?2.6:soil?38:70;
+          const a=mud>.04?.09+.48*mud:wet?.07+.16*w.depth+.08*slip:Math.min(.65,(.14+slip*.54)*(kind===9?.42:1));
           for(let j=0;j<6;j++){
             const p=j===0||j===3||j===5?from:to,sign=j===2||j>3?-1:1;
+            tread.setXYZW(b+j,sign,w.last.phase+(p===to?d:0),time.value,duration);
             pos.setXYZ(b+j,p.x+nx*sign,y,p.z+nz*sign);tint.setXYZW(b+j,c.r,c.g,c.b,a);
           }
+          w.last.phase+=d;
           cursor=(cursor+1)%capacity;total=Math.min(capacity,total+1);
         }
         w.last.x=x;w.last.z=z;
       }
       if(start!==cursor){
-        for(const attr of [pos,tint]){
-          const stride=6*attr.itemSize;
-          attr.updateRange.offset=cursor>start?start*stride:0;
-          attr.updateRange.count=cursor>start?(cursor-start)*stride:-1;
-          attr.needsUpdate=true;
-        }
+        pending+=((cursor-start)+capacity)%capacity;
         geo.setDrawRange(0,total*6);
       }
     }
-    return {tick,mesh};
+    // Submit the entire changed interval once, including all catch-up steps.
+    function render(){
+      if(!pending)return;
+      for(const attr of [pos,tint,tread]){
+        const stride=6*attr.itemSize;
+        attr.updateRange.offset=cursor>=pending?(cursor-pending)*stride:0;
+        attr.updateRange.count=cursor>=pending?pending*stride:-1;
+        attr.needsUpdate=true;
+      }
+      pending=0;
+    }
+    return {tick,mesh,reset,render};
   }
   return {create,panels,smoke,trails};
 })();

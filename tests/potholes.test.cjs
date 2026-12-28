@@ -92,3 +92,20 @@ test('local drainage modifies water depth, a wet crossing starts a bounded trave
  assert.equal(wakes.length,4);assert.ok(wakes.some(q=>!q.z&&q.w>0));
  pits.advance(p,0,1,0);assert.ok(wakes.every(q=>q.z>.84));
 });
+
+test('displacement lowers one physical basin and its visible water, then refills locally',()=>{
+ const {pits,candidates}=fixture(),p=candidates[0],b=candidates[1];
+ pits.tick(p,2,25,2,0);
+ const w={x:p.x,z:p.z,sf:0},other={x:b.x,z:b.z,sf:0};
+ pits.wheel(w);pits.wheel(other);
+ const before=w.pool,neighbour=other.pool;
+ pits.displace(w.x,w.z,.32,17,1,0);
+ pits.tick(p,2,0,2,0);pits.wheel(w);pits.wheel(other);
+ const draw=pits.mesh.geometry.attributes.displaced.array;
+ assert.ok(w.pool<before&&draw.some(v=>v>0));assert.equal(other.pool,neighbour);
+ assert.ok(Math.abs(1-w.pool/before-Math.max(...draw))<1e-6);
+ const low=w.pool;
+ pits.tick(p,2,4,2,0);pits.wheel(w);
+ assert.ok(w.pool>low&&w.pool>before*.97);
+ pits.reset();pits.tick(p,2,0,2,0);assert.ok(draw.every(v=>!v));
+});

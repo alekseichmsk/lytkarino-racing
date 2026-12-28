@@ -160,6 +160,15 @@ const CarCare=(()=>{
    return true;
   }
   function climate(dt,s,wx,speed,wheels,occupied){
+   if(wx.roadSpray){
+    const {strength,side,dirt}=wx.roadSpray;
+    const zone=c.zones[side>0?4:5];
+    zone.water=clamp(zone.water+.48*strength);
+    c.zones[0].water=clamp(c.zones[0].water+.55*strength);
+    c.zones[2].water=clamp(c.zones[2].water+.73*strength);
+    c.overflow+=Math.max(0,c.film+dirt-1);
+    c.film=clamp(c.film+dirt);c.side=clamp(c.side+dirt*.65);
+   }
    thermal(c,dt,s,wx,speed,occupied);
    c.jet=Math.max(0,c.jet-dt);c.wet=Math.max(0,c.wet-dt);
    c.delay=Math.max(0,c.delay-dt);

@@ -40,7 +40,8 @@ const Windshield=(()=>{
     const rate=(snow?13:rain===2?47:rain===1?19:0)*(s.fall??1);
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;
-    const trigger=auto&&wet&&s.drops>=(rain===2?13:38-Math.min(19,kmh*.19));
+    const trigger=auto&&((s.roadSpray?.strength||0)>.13||
+      wet&&s.drops>=(rain===2?13:38-Math.min(19,kmh*.19)));
     const remaining=s.cyc>0;
     s.from=s.a;
     s.peak=false;
@@ -378,13 +379,14 @@ const Windshield=(()=>{
       cursor=acc=spawn=live=0;mesh.visible=false;g.setDrawRange(0,0);
     }
     function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false,climate={}){
+      const spray=w<3?climate.roadSpray:null;
       const active=w>=1&&w<=3;
       if(climate.coastWater){
         // Preserve drops after a shower and accumulated snow until it
         // thaws. Never reinterpret snow particles as liquid droplets.
         if(last!==w&&(last===3||w===3))clear(true);
         last=w;
-        if(!active&&!live&&!layer?.mesh.visible&&!climate.roofSlide)return;
+        if(!spray&&!active&&!live&&!layer?.mesh.visible&&!climate.roofSlide)return;
       }else if(!active||last!==w){
         if(last)clear(!visible&&w===3);
         last=active?w:0;
@@ -394,7 +396,7 @@ const Windshield=(()=>{
       mat.uniforms.pixels.value=pixels;
       const moving=peak||Math.abs(from-to)>.0001;
       acc+=dt;
-      if(!moving&&!climate.roofSlide&&acc<(mobile?.029:.015))return;
+      if(!spray&&!moving&&!climate.roofSlide&&acc<(mobile?.029:.015))return;
       const elapsed=acc;acc=0;
       const snow=w===3,wind=Math.min(1.65,kmh/87);
       if(snow||climate.roofSlide>0){
@@ -410,6 +412,21 @@ const Windshield=(()=>{
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
       const rain=climate.rainLevel??w;
       if(active)spawn+=elapsed*(climate.fall??1)*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
+      // Incoming water shares the same beads, flow, merging and blade
+      // intersections as rain. Car +X is left, glass +U is right.
+      if(spray){
+        const n=Math.round((mobile?320:510)*spray.strength);
+        for(let j=0;j<n;j++){
+          const d=pool[cursor];cursor=(cursor+1)%capacity;
+          const reach=Math.random()**1.7;
+          d.life=0;d.u=.5-spray.side*(.45-.65*reach)+(Math.random()-.5)*.15;
+          d.v=.05+(.54+.31*spray.strength)*Math.random()**1.35;
+          if(!locate(d))continue;
+          d.age=.06;d.radius=.002+Math.random()**2*.007;
+          d.life=1.25+2.5*Math.random();d.seed=1+Math.random()*39;
+          d.alpha=.93;d.ox=d.x;d.oy=d.y;d.oz=d.z;d.trail=0;
+        }
+      }
       for(;spawn>=1;spawn--){
         const d=pool[cursor];cursor=(cursor+1)%capacity;
         d.life=0;d.u=Math.random();d.v=Math.random();

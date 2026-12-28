@@ -25,9 +25,9 @@ const Tyres=(()=>{
       set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,omega:0,slipRatio:0,slipAngle:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
+        kind:0,depth:0,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
-    function update(st,weather,dt,materialAt,puddle,poolScale){
+    function update(st,weather,dt,materialAt,puddle,poolScale,traces){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
       const engaged=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
@@ -55,6 +55,7 @@ const Tyres=(()=>{
         const sf=w.sf=materialAt(w.x,w.z);
         const sheltered=st.coverAt?.(w.x,w.z);
         w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water*(sheltered?.12:1):0;
+        if(traces)w.depth=traces.depth(w.x,w.z,w.depth);
         if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
         w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3&&!sheltered?weather:0,w.depth);
         const original=w.kind;

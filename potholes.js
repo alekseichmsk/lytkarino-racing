@@ -55,11 +55,14 @@ const Potholes=(()=>{
     const data=new Uint8Array(size*size*4),map=new T.DataTexture(data,size,size);
     const origin=new T.Vector2(),fill=new T.Vector3(); // liquid, packed snow (m), solid fraction
     const wakes=Array.from({length:4},()=>new T.Vector4(0,0,2,0));
+    const flow=Array.from({length:4},()=>new T.Vector2(0,1));
+    const local=new Map(),cells=[];
     let waveIndex=0;
-    function ripple(x,z,depth){
-      wakes[waveIndex++%4].set(x,z,0,clamp(depth/.023));
+    function ripple(x,z,depth,s=0,c=1){
+      const i=waveIndex++%4;
+      flow[i].set(s,c);wakes[i].set(x,z,0,clamp(depth/.023));
     }
-    const uniforms={pitWakes:{value:wakes},pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
+    const uniforms={pitFlow:{value:flow},pitWakes:{value:wakes},pitCells:{value:map},pitOrigin:{value:origin},pitFill:{value:fill}};
     Object.assign(U,uniforms);
     RacingGraphics.patch(asphalt,'potholes',sh=>{
       Object.assign(sh.uniforms,uniforms);
@@ -82,6 +85,8 @@ const Potholes=(()=>{
     const g=new T.BufferGeometry();
     const pos=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
     const drain=new T.BufferAttribute(new Float32Array(cap*rings.length*slices),1);
+    const displaced=new T.BufferAttribute(new Float32Array(cap*rings.length*slices),1);
+    g.setAttribute('displaced',displaced.setUsage(T.DynamicDrawUsage));
     const shape=new T.BufferAttribute(new Float32Array(cap*rings.length*slices*3),3);
     const index=new T.BufferAttribute(new Uint16Array(cap*(rings.length-1)*slices*6),1);
     // Only eligible road cells have geometry. Bound the 16-bit index buffer
@@ -100,19 +105,19 @@ const Potholes=(()=>{
       uniforms:{...U,...uniforms,...T.UniformsUtils.clone(T.UniformsLib.fog),gravel:{value:asphalt.map}},
       fog:true,side:T.DoubleSide,
       vertexShader:`
-        attribute vec3 basin; attribute float drainage;
+        attribute vec3 basin; attribute float drainage,displaced;
         uniform vec3 pitFill;
         varying vec3 world;
         varying vec3 info; varying float glaze;
         #include <fog_pars_vertex>
         void main(){
-          float level=pitFill.x*(1.-drainage*(1.-pitFill.x));
+          float level=pitFill.x*(1.-drainage*(1.-pitFill.x))*(1.-displaced);
           float water=max(0.,basin.y-basin.z*(1.-level-pitFill.z));
           float frozen=max(0.,basin.y-basin.z*(1.-pitFill.z));
           float snowHeight=min(basin.y,pitFill.y);
           world=position;
           world.y+=max(water,snowHeight);
-          info=vec3(basin.x,water-frozen,snowHeight);
+          info=vec3(basin.x,max(0.,water-max(frozen,snowHeight)),snowHeight);
           glaze=frozen;
           vec4 mvPosition=viewMatrix*vec4(world,1.);
           gl_Position=projectionMatrix*mvPosition;
@@ -122,7 +127,7 @@ const Potholes=(()=>{
         varying vec3 world;
         varying vec3 info; varying float glaze;
         uniform float cityFill,streetLamps,beamStrength,streetSun,rainClock,winter,waterMix;
-        uniform vec3 citySky; uniform vec4 pitWakes[4];
+        uniform vec3 citySky; uniform vec4 pitWakes[4];uniform vec2 pitFlow[4];
         uniform vec4 beamPose;
         uniform sampler2D streetMap,gravel,waterImage;
         uniform mat4 waterVP;
@@ -143,9 +148,12 @@ const Potholes=(()=>{
             vec4 wake=pitWakes[j];
             if(wake.z<.84){
               vec2 dx=world.xz-wake.xy;
-              float radius=length(dx),dist=radius-wake.z*1.35;
-              float wave=sin(dist*36.)*(1.-smoothstep(.0,.21,abs(dist)))*(1.-wake.z/.84);
-              ripple+=.023*wave*wake.w*dx/max(.04,radius);
+              vec2 f=pitFlow[j],n=vec2(f.y,-f.x);
+              float along=dot(dx,f)-wake.z*.46,side=dot(dx,n);
+              float edge=abs(side)-.11-wake.z*.39+.22*along;
+              float wave=sin(edge*29.)*(1.-smoothstep(.0,.21,abs(edge)))*
+                (1.-smoothstep(.12,.66,abs(along)))*(1.-wake.z/.84);
+              ripple+=.019*wave*wake.w*(n*sign(side)+f*.35);
             }
           }
           vec3 water=citySky*(.17+.48*cityFill)+vec3(.023,.045,.086);
@@ -153,7 +161,13 @@ const Potholes=(()=>{
             vec4 uv=waterVP*vec4(world,1.);
             water=mix(water,texture2D(waterImage,clamp(.5+.5*uv.xy/uv.w+ripple,.001,.999)).rgb,.73);
           }
-          vec3 col=mix(rock,water,wet*.83);
+          // Shallow margins reveal the aggregate. A deeper water column
+          // absorbs the floor colour and reflects more sky at grazing angles.
+          float column=info.y;
+          float fresnel=pow(1.-clamp(normalize(cameraPosition-world).y,0.,1.),4.);
+          float absorption=1.-exp(-column*57.);
+          vec3 bottom=rock*mix(vec3(1.),vec3(.41,.55,.63),absorption);
+          vec3 col=mix(bottom,water,wet*(.21+.48*absorption+.27*fresnel));
           if(winter>.5){
             vec3 frost=vec3(.056,.085,.13)+cityFill*vec3(.72,.79,.87);
             col=mix(col,frost,winter>1.5?.6:.71+.29*smoothstep(.0,.015,info.z));
@@ -179,11 +193,11 @@ const Potholes=(()=>{
       const ax=Math.floor(x/(step*4))*4-6,az=Math.floor(z/(step*4))*4-6;
       if(gx===ax&&gz===az)return;
       gx=ax;gz=az;origin.set(ax*step,az*step);
-      data.fill(0);let v=0;
+      data.fill(0);cells.length=0;let v=0;
       for(let j=0;j<size;j++)for(let i=0;i<size;i++){
         const p=holes.cell(ax+i,az+j);
         if(!p)continue;
-        data.set([p.a,p.b,p.c,p.d],(j*size+i)*4);
+        cells.push(p);data.set([p.a,p.b,p.c,p.d],(j*size+i)*4);
         for(const r of rings)for(let k=0;k<slices;k++){
           const a=k*2*Math.PI/slices,u=Math.cos(a),v0=Math.sin(a),s=r*edge(u,v0);
           const dx=s*u,dz=s*v0+dx*p.skew;
@@ -192,7 +206,7 @@ const Potholes=(()=>{
           drain.setX(v,p.drain);shape.setXYZ(v++,r,depth,p.depth);
         }
       }
-      for(const a of [pos,shape,drain]){a.updateRange.count=v*3;a.needsUpdate=true;}
+      for(const a of [pos,shape,drain]){a.updateRange.count=v*a.itemSize;a.needsUpdate=true;}
       g.setDrawRange(0,v/(rings.length*slices)*(rings.length-1)*slices*6);
       map.needsUpdate=true;
     }
@@ -201,6 +215,14 @@ const Potholes=(()=>{
     function advance(st,w,dt,rain){
       for(const wake of wakes)if(wake.z<.84)wake.z+=dt;
       const target=w>=3?0:clamp((rain??0)*.72);
+      if(local.size){
+        const recovery=Math.exp(-dt*(.36+.57*target));
+        for(const [p,loss] of local){
+          const remaining=loss*recovery;
+          if(st.competition||fill.x<.001||remaining<.002)local.delete(p);
+          else local.set(p,remaining);
+        }
+      }
       if(st.competition){fill.z=0;fill.x=target;return;}
       const temp=st.roadTemp??(w>=3?-8:15);
       if(temp<0){
@@ -216,6 +238,13 @@ const Potholes=(()=>{
     }
     function tick(st,w,dt,rain,depth){
       move(st.x,st.z);
+      const stride=rings.length*slices;
+      for(let i=0;i<cells.length;i++){
+        const p=cells[i],loss=road.roof?.(p.x,p.z)?1:Math.fround(local.get(p)||0);
+        if(displaced.array[i*stride]===loss)continue;
+        displaced.array.fill(loss,i*stride,(i+1)*stride);
+        displaced.needsUpdate=true;
+      }
       if(dt)advance(st,w,dt,rain);
       fill.y=w===3?Math.max(0,depth-.028):0;
     }
@@ -225,21 +254,39 @@ const Potholes=(()=>{
     function liquid(x,z){
       if(fill.x<=0)return 0;
       const p=holes.cell(Math.floor(x/step),Math.floor(z/step));
-      if(!p)return 0;
-      const level=fill.x*(1-p.drain*(1-fill.x));
+      if(!p||road.roof?.(p.x,p.z))return 0;
+      const level=fill.x*(1-p.drain*(1-fill.x))*(1-(local.get(p)||0));
       return Math.max(0,holes.sample(x,z,level+fill.z)-Math.max(fill.y,solid(x,z)));
+    }
+    function displace(x,z,distance,speed,s,c){
+      if(speed<1.5||fill.x<.01||distance<=0||road.roof?.(x,z))return;
+      const depth=liquid(x,z);
+      if(depth<.002)return;
+      const p=holes.cell(Math.floor(x/step),Math.floor(z/step));
+      const loss=local.get(p)||0;
+      if(!loss){
+        if(local.size>=64)local.delete(local.keys().next().value);
+        ripple(x,z,depth,s,c);
+      }
+      // The strip swept by the tyre is only a fraction of the plan area.
+      const fraction=distance*.25/(Math.PI*p.rx*p.rz)*clamp(speed/13);
+      local.set(p,Math.min(.67,loss+fraction*(1-loss)));
     }
     function rut(x,z){return road.rut?.(x,z)||0;}
     function glaze(x,z){
       const frozen=Math.max(solid(x,z),fill.z*rut(x,z)*.66);
       return clamp((frozen-fill.y)/.009);
     }
-    function wheel(t){
+    function wheel(t,traces){
       const h=t.sf===0?holes.sample(t.x,t.z):0;
       const track=t.rut=t.sf===0?rut(t.x,t.z):0;
       const patch=t.sf===0?(road.wear?.(t.x,t.z)||0):0;
       t.roadY=patch*clamp(1-fill.y/.015)-Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)),track*(1-fill.z)-fill.y);
-      if(track>0)t.depth=Math.max(t.depth||0,clamp((track*fill.x-fill.y)/.036));
+      const roof=road.roof?.(t.x,t.z);
+      if(track>0&&!roof){
+        const d=clamp((track*fill.x-fill.y)/.036);
+        t.depth=Math.max(t.depth||0,traces?traces.depth(t.x,t.z,d):d);
+      }
       if(fill.y>0&&h>.006&&!(t.holeDepth>.006))t.snowKick=Math.min(h,fill.y);
       t.holeDepth=h;
       const now=h?liquid(t.x,t.z):0;
@@ -253,22 +300,25 @@ const Potholes=(()=>{
           t.roadY=Math.min(t.roadY,Math.max(fill.y,solid(x,z))-dip);
           if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
           if(fill.x>0&&!(t.pool>.004)){
-            const depth=liquid(x,z);if(depth>.004&&!(t.splash>.004))ripple(x,z,depth);
+            const depth=liquid(x,z);if(!traces&&depth>.004&&!(t.splash>.004))ripple(x,z,depth);
             t.splash=Math.max(t.splash||0,depth);
           }
         }
       }
       t.lastPitX=t.x;t.lastPitZ=t.z;t.previousDip=h;
-      if(now)t.depth=Math.max(t.depth,Math.min(1,now/.036));
+      if(now){
+        const d=clamp(now/.036);
+        t.depth=Math.max(t.depth||0,traces?traces.depth(t.x,t.z,d):d);
+      }
       // Preserve a short burst until the next rendered frame, even when
       // several physics steps fit into that frame.
-      if(now>.004&&!(t.pool>.004)){ripple(t.x,t.z,now);t.splash=Math.max(t.splash||0,now);}
+      if(now>.004&&!(t.pool>.004)){if(!traces)ripple(t.x,t.z,now);t.splash=Math.max(t.splash||0,now);}
       t.pool=now;
     }
     function pool(x,z){
       return clamp(Math.max(liquid(x,z),rut(x,z)*fill.x-fill.y)/.036);
     }
-    return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze};
+    return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze,displace,reset(){local.clear();for(const w of wakes)w.z=2;}};
   }
   return {create,layout,profile};
 })();

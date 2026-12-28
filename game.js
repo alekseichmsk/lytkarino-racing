@@ -167,7 +167,7 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
  {const N=64,d=new Uint8Array(N*N*4);for(let i=0;i<d.length;i++)d[i]=Math.random()*255|0;for(let i=0;i<N*N;i++)d[i*4+3]=CityWeather.pools[i];const t=new THREE.DataTexture(d,N,N);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;RU.uNzA.value=t;}
  roadM.onBeforeCompile=sh=>{Object.assign(sh.uniforms,RU);
   sh.vertexShader='attribute vec2 track; varying vec2 lanePath;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlanePath=track;');
-  sh.fragmentShader='varying vec2 lanePath; uniform float thaw; uniform sampler2D uRah,uNzA,uWear;uniform float uWetA;float aPud,aRough;\n'+sh.fragmentShader
+  sh.fragmentShader='varying vec2 lanePath; uniform float thaw; uniform sampler2D uRah,uNzA,uWear,traceMap;uniform vec3 traceTile;uniform float uWetA;float aPud,aRough;\n'+sh.fragmentShader
   .replace('#include <map_fragment>',`#ifdef USE_MAP
    vec2 au=vUv;float an=texture2D(uNzA,au*.045).r*.6+texture2D(uNzA,au*.17).g*.4;vec2 au2=mat2(.8,-.6,.6,.8)*au*.91+vec2(.43,.17);
    ${mobile?`vec4 texelColor=texture2D(map,au);vec3 rh=texture2D(uRah,au).rgb;`:`
@@ -191,6 +191,15 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
    channel*=localWear*(.67+.33*sin(dot(streetCoord,vec2(.14,.21))));
    aPud=max(aPud,channel*uWetA*.83);
    texelColor.rgb*=1.-.13*channel;
+   vec2 localPath=abs(streetCoord-traceTile.xy);
+   float nearTyre=1.-smoothstep(12.,15.,max(localPath.x,localPath.y));
+   if(nearTyre>0.&&winter<.5){
+     vec3 trace=texture2D(traceMap,streetCoord/traceTile.z).rgb*nearTyre;
+     aPud=clamp(aPud*(1.-.62*trace.r+.21*trace.b),0.,1.);
+     aRough=clamp(aRough+.22*trace.r-.13*trace.b,.12,1.);
+     texelColor.rgb*=1.+.18*trace.r-.16*trace.b;
+     texelColor.rgb=mix(texelColor.rgb,vec3(.135,.073,.035)*(.64+an),trace.g*.82);
+   }
    texelColor.rgb=mix(texelColor.rgb,vec3(.52,.54,.55)*(.45+an),thaw*(.26+.36*channel+.22*wear.b));
    texelColor.rgb*=mix(1.,.55,uWetA)*mix(1.,.7,aPud);
    diffuseColor*=texelColor;
@@ -888,6 +897,8 @@ const covers=CityWeather.covers(window.CITY.b);
 roads.roof=covers.at;
 const roofPosts=covers.build(THREE,S,street.U);
 const pits=Potholes.create(THREE,S,roads,roadM,street.U);
+const traces=window.__roadTraces=RoadTraces.create(THREE);
+__ROADU.traceMap={value:traces.texture};__ROADU.traceTile={value:traces.tile};
 District.water(waterM,RacingGraphics.patch,street.U,WIND,GUST);
 street.surface(ground.material);
 RacingGraphics.patch(roofM,'roofSnow',sh=>{
@@ -1899,6 +1910,7 @@ addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){re
 addEventListener('keyup',e=>K[e.code]=0);
 const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0,clutch:0,shiftRequest:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
 function resetToRoad(){
+ traces.reset();pits.reset();wheelTrails.reset();
  cityLife.reset();cityClock.reset();
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();
  Object.assign(st,JSON.parse(JSON.stringify(start)));
@@ -2008,7 +2020,8 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     for(const side of [-1,1]){
      const x=a.x-s*rear+c*side*.78,z=a.z-c*rear-s*side*.78;
      if(roads.roof?.(x,z))continue;
-     const pool=wet?pits.pool(x,z):0;
+     const pool=wet?traces.depth(x,z,Math.max(pits.pool(x,z),
+       CityWeather.puddle(x,z)*CityWeather.depthScale(st.moisture||0))):0;
      const n=a.v*dt*K*(1.9+pool*8)*(wet?1:Math.min(1,pack.field.sample(x,z)/.025));
      fanSpray(x,z,s,c,side,a.v,pool,!wet,pool>.18,Math.min(8,Math.floor(n+Math.random())));
     }
@@ -2185,7 +2198,8 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  const moisture=CityWeather.moisture(st,WX.w,st.rainfall,dt,trial.active||DYNO);
  if(!DYNO)pits.advance?.(st,WX.w,dt,st.rainfall);
  CityWeather.contact(st,WX.w,SF,s,c,moisture,DYNO?null:pits.pool,
-   !DYNO&&pits.fill?.z>.001?pits.glaze:undefined,DYNO?null:tyreSurface,SURF);
+   !DYNO&&pits.fill?.z>.001?pits.glaze:undefined,DYNO?null:tyreSurface,SURF,
+   !DYNO&&!trial.active?window.__roadTraces:null);
  st.snowPull=0;
  st.tyreContacts=tyres.wheels;
  st.clearance=.21+(trial.active?0:tour.c.height*.01);
@@ -2224,11 +2238,14 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   COLX.resolve(h);traffic.resolve(st,reportImpact);
  }
  Impacts.sync(st);
- tyres.update(st,WX.w,dt,tyreSurface,CityWeather.puddle,CityWeather.depthScale(moisture));
+ tyres.update(st,WX.w,dt,tyreSurface,CityWeather.puddle,CityWeather.depthScale(moisture),
+   !DYNO&&!trial.active?window.__roadTraces:null);
  if(!DYNO)for(const t of tyres.wheels){
-  pits.wheel(t);
+  pits.wheel(t,trial.active?null:window.__roadTraces);
   if(WX.w===3&&t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
  }
+ if(!DYNO&&!trial.active)window.__roadTraces?.step(st,tyres.wheels,traffic.cars,pits,WX.w,dt);
+ if(!DYNO)window.__wheelTrails?.tick(tyres,WX.w,dt,st.free);
  if(!DYNO)pack.bodyStep?.(WX.w,dt,st);
  if(!DYNO)WX.air?.step(WX.w,dt,st,traffic.cars,pack.field,DRS.level);
  window.__rideMotion?.step(st,dt,tour.mech.ride);
@@ -3078,6 +3095,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  }
  WX.roofSlide=st.roofSlide||0;st.roofSlide=0;
  pits.tick(st,WX.w,0,WX.rainLevel??w,street.U.powderDepth.value);
+ traces.render();
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
  WX.air?.render(WX.w,st,tour.c.mist,DRS.level);
  // The passing squall also softens the sunset, including at the lowest budget.
@@ -3087,6 +3105,12 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set((Math.sin(st.h)*st.v-(st.windX||0))*.045,(Math.cos(st.h)*st.v-(st.windZ||0))*.045);}
  if(!WX.ws&&XM.cabOk&&!WX.tried){WX.tried=1;try{buildWS();}catch(e){console.warn('ws',e);}}
  const kmh=Handling.groundSpeed(st)*3.6;
+ WX.roadSpray=traces.consume();
+ if(WX.roadSpray&&AU&&!pausedAudio){
+  const k=WX.roadSpray.strength;
+  AU.burst(670,1.1,.32,.24*k,AU.weather);
+  AU.burst(2380,.8,.49,.17*k,AU.weather,AU.ac.currentTime+.035);
+ }
  care.climate(dt,st,WX,kmh/3.6,tyres.wheels,!window.__PLY?.foot);
  Windshield.motor(WX,dt,w,snowing,kmh);
  care.parked(WX);
@@ -3376,6 +3400,7 @@ setTimeout(gsetApply,0);
 // free drive stops the car before spawning ordinary traffic around it.
 let previousDestination;
 function trialStop(){
+ traces.reset();pits.reset();wheelTrails.reset();
  cityLife.reset();cityClock.reset();
  physicsClock.reset();
  pack.roadStep(0,0,st,traffic.cars);
@@ -3462,9 +3487,9 @@ function uiTick(){driveUI();window.__instruments?.tick();}
 // Tyre strips vary by surface and share one geometry. Never bridge a
 // teleport, a tyre lifted by reset, or a change of weather.
 const tyreSmoke=DriveEffects.smoke(THREE,S,mobile);
-const wheelTrails=DriveEffects.trails(THREE,S,mobile);
+const wheelTrails=window.__wheelTrails=DriveEffects.trails(THREE,S,mobile);
 function fxTick(dt){
- if(!st.free)wheelTrails.tick(tyres,WX.w);
+ wheelTrails.render();
  GRASS.tracks?.(dt,st.free||WX.w>=3?null:tyres.wheels);
  GUST.value+=(gustStrength[WX.w]+(st.blizzard||0)*1.25-GUST.value)*Math.min(1,dt*1.8);
  for(const w of tyres.wheels){
@@ -3741,7 +3766,7 @@ function parkPose({x,z,h,tod:hour}){
  }
  clearDrivingInput();Impacts.reset(st);tyres.reset();
  Object.assign(st,{x,z,h,r:0,v:0,vl:0,vx:0,vz:0,steer:0,thr:0,brk:0,epb:true,on:false,crank:0,cruise:0,drove:false});
- setGear(st.manual?'N':'P');rideMotion.reset();cityLife.reset();return true;
+ setGear(st.manual?'N':'P');rideMotion.reset();cityLife.reset();traces.reset();pits.reset();wheelTrails.reset();return true;
 }
 window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,car,XM,trial,tour,
  fit,slot:garageSlot,service:engineService,repair:repairCar,canvasMode,stains:fluidStains,storage:()=>localStorage,
