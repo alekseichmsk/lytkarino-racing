@@ -105,9 +105,12 @@ test('garage round trip preserves ruptured lines, empty tank, thermal zones and 
 test('diagnostic overlay samples four contacts and holds at most 1200 immutable readings',()=>{
  const {s,tyres,care,fluids,wx,step,tick}=rig();
  tick(.1);W.contact(s,0,dry,0,1);step();
- P.reset(s);const log=L.create(s,tyres,care,fluids,wx,true);
+ const motion={label:'Спорт',pose:{z:.021}};
+ P.reset(s);const log=L.create(s,tyres,care,fluids,wx,true,motion);
  for(let i=0;i<1300;i++)log.tick(.1);
  assert.equal(log.data().length,1200);const sample=log.data()[0];assert.equal(sample.wheels.length,4);
+ motion.pose.z=0;assert.equal(sample.camera.backM,.021);assert.equal(sample.camera.mode,'Спорт');
+ assert.equal(sample.wheels[0].bufferN,0);
  s.mechanics.axles[0]=1;assert.equal(sample.mechanics.axles[0],0);
  assert.ok(sample.seconds>=10);care.c.zones[0].ice=1;assert.notEqual(sample.glass[0].ice,1);
  log.toggle();log.tick(.2);assert.equal(log.data()[0],sample);

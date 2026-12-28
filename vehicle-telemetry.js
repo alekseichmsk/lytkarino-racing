@@ -30,14 +30,14 @@ const VehicleTelemetry=(()=>{
    wheels:tyres.wheels.map((w,i)=>{
     const b=s.brakes[i],a=s.casings[i];
     return {wheel:labels[i],cleared:s.clearedTyres?.[i]||0,brine:s.saltedTyres?.[i]||0,steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
-     slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
+     slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,
      brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};
    })
   };
  }
- function create(s,tyres,care,fluids,wx,enabled){
+ function create(s,tyres,care,fluids,wx,enabled,motion){
   const box=document.createElement('output');
   box.id='vehicleTelemetry';
   box.style.cssText='position:fixed;top:calc(47px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));background:#08111cec;color:#e2f0f8;font:11px/1.45 monospace;white-space:pre;padding:9px 12px;border-radius:9px;pointer-events:none;z-index:34;max-width:94vw;overflow:hidden';
@@ -49,6 +49,11 @@ const VehicleTelemetry=(()=>{
    if(box.hidden||clock<next||!s.brakes)return;
    next=clock+.099;
    const c=care.c,f=frame(s,tyres,care,fluids,wx,clock);
+   if(motion){
+    const p=motion.pose;
+    f.camera={mode:motion.label,rightM:p.x,upM:p.y,backM:p.z,pitchRad:p.pitch,
+     rollRad:p.roll,yawRad:p.yaw,boomRad:p.boom};
+   }
    log[count++%log.length]=f;
    if(clock<lastDraw+.199)return;
    lastDraw=clock;

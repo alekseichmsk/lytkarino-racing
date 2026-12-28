@@ -11,15 +11,15 @@ const Touring=(()=>{
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=flutter=0;
-   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.y=ride.bank=ride.pitch=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.vy=ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
    roll=omega=air=dy=bag=0;
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bufferN:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
-  const ride={y:0,pitch:0,bank:0};
+  const ride={y:0,pitch:0,bank:0,vy:0};
   let vy=0,vp=0,vb=0,flight=0,elapsed=0,flutter=0;
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
@@ -55,7 +55,11 @@ const Touring=(()=>{
      const hub=s.hubs?.[i];
      const rate=(closing>0?3070:4380)*(s.vehicle?.damping??1)*(s.competition?1:1+.12*((s.upgrades?.[i]?.[2]??1)-1))*viscous*(1-.68*(hub?.damper||0));
      const damper=rate*closing*(.64+.36/(1+Math.max(0,Math.abs(closing)-.4)*1.4));
-     const spring=39000*(s.vehicle?.spring??1)*(1-.19*(hub?.arm||0))*stroke+damper+a.stopN+a.barN;
+     // Hydraulic cushion over the last 25 mm before the compression stop.
+     // It only absorbs energy on compression, never holds a static load.
+     const cushion=sat((stroke-.055)/.025);
+     a.bufferN=Math.min(3200,Math.max(0,damper)*.66*cushion*cushion);
+     const spring=39000*(s.vehicle?.spring??1)*(1-.19*(hub?.arm||0))*stroke+damper+a.bufferN+a.stopN+a.barN;
      const missing=!!(s.missing&(1<<i));
      // A bare hub supports the car much lower than an inflated tyre.
      const radiusLoss=missing?.183:.093*a.flat;
@@ -83,6 +87,7 @@ const Touring=(()=>{
     ride.bank=Math.max(-.104,Math.min(.104,ride.bank+h*vb));
     if(free){vy=vp=vb=0;ride.y*=1-8*h;ride.pitch*=1-8*h;ride.bank*=1-8*h}
    }
+   ride.vy=vy;
   }
   function launch(spin,lift){
    if(flight>0||Math.abs(roll)>.1)return;
