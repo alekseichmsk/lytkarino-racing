@@ -77,7 +77,8 @@ const Snowpack=(()=>{
         for(let j=0;j<4;j++){
           const wheel=wheels?.[j];
           if(wheel?.missing)continue;
-          const l=j<2?front:-rear,w=(j&1)?-width:width;
+          const half=b.vehicle?.axles?.[j>>1].half??width;
+          const l=j<2?front:-rear,w=(j&1)?-half:half;
           const shear=clamp(((wheel?.slip||0)-.12)/.65);
           stamp(x+s*l+c*w,z+c*l-s*w,.31,false,shear*dist/(n*.42));
         }
@@ -97,7 +98,8 @@ const Snowpack=(()=>{
       const scale=leading?.34*clamp((speed-.5)/2)/Math.max(.5,speed):0;
       const dx=scale*(s*(st.v||0)+c*(st.vl||0)),dz=scale*(c*(st.v||0)-s*(st.vl||0));
       for(let j=0;j<2;j++){
-        const d=j?-1.525:1.45,w=j?.851:.838;
+        const axle=st.vehicle?.axles?.[j];
+        const d=axle?.arm??(j?-1.525:1.45),w=axle?.half??(j?.851:.838);
         for(let k=0;k<2;k++){
           const side=k?-w:w;
           const px=st.x+d*s+side*c+dx,pz=st.z+d*c-side*s+dz;
@@ -385,7 +387,8 @@ const Snowpack=(()=>{
       const clearance=st.clearance??.21;
       let support=0;
       for(let i=0;i<4;i++){
-        const arm=i<2?1.45:-1.525,side=i%2?-.84:.84;
+        const axle=st.vehicle?.axles?.[i>>1];
+        const arm=axle?.arm??(i<2?1.45:-1.525),side=(i%2?-1:1)*(axle?.half??.84);
         const x=st.x+s*arm+c*side,z=st.z+c*arm-s*side;
         const bank=banks.heightAt(x,z)*(1-f.sample(x,z,true));
         const wheel=st.tyreContacts?.[i];
@@ -416,8 +419,8 @@ const Snowpack=(()=>{
         return;
       }
       if(dist<.055&&Math.abs(a.h-prev.h)<.035)return;
-      const front=player?1.45:a.plow?1.55:a.bus?1.85:1.27;
-      f.trace(prev,a,player?.844:a.bus||a.plow?.89:.73,front,player?1.525:front,player?a.tyreContacts:null);
+      const front=player?(a.vehicle?.axles?.[0].arm??1.45):a.plow?1.55:a.bus?1.85:1.27;
+      f.trace(prev,a,player?.844:a.bus||a.plow?.89:.73,front,player?(a.vehicle?.rear??1.525):front,player?a.tyreContacts:null);
       if(player&&dist>.01){
         const speed=Math.hypot(a.v,a.vl||0),ux=dx/dist,uz=dz/dist;
         const c=Math.cos(a.h),s=Math.sin(a.h),dir=ux*s+uz*c,side=ux*c-uz*s;

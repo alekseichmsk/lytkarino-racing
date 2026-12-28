@@ -199,3 +199,36 @@ test('lateral rain and warmth drive three independent glass films, dry glass sto
  const before=runoff.slice();care.climate(1/60,s,wx,0,tyres.wheels,true);
  assert.deepEqual(runoff,before);
 });
+
+test('motor braking yields to the pedal, ABS and a missing rear contact',()=>{
+ const {s,shop}=garage();assert.ok(shop.select(4));
+ Object.assign(s,{sel:'D',on:true,thr:0,charge:.64});
+ function regen(change){
+  Object.assign(s,{brk:0,abs:0,lock:0,missing:0,jammed:0},change);
+  P.drive(s,1/60,21,{extra:0},H.modes[1]);
+  return s.regenKW;
+ }
+ const lift=regen({}),gentle=regen({brk:.2});
+ assert.ok(lift>gentle&&gentle>0);
+ for(const cut of [{brk:1},{abs:1},{lock:1},{missing:4},{jammed:8},{hb:true}])assert.equal(regen(cut),0);
+});
+
+test('stock brake bias and partial pedal response reset when changing cars',()=>{
+ const {s,shop}=garage();
+ Object.assign(s,{mode:1,absOn:false,brk:.3,thr:0,grip:1,road:true,on:false});
+ const press=()=>{
+  // Apply the same pedal with the same vacuum reserve on every car.
+  // Returning to a saved car otherwise restores its depleted booster.
+  s.booster=1;s.lastPedal=0;
+  H.integrate(s,1/60,15,0,0,false,[1,.75,0,0,0],s.mass);
+  const reading=[s.brakeBias,s.masterPressure];
+  Object.assign(s,{v:0,vl:0,r:0,along:0});
+  return reading;
+ };
+ const original=press();
+ assert.ok(shop.select(1));assert.equal(s.muF,undefined);
+ const sedan=press();assert.ok(sedan[0]>original[0]&&sedan[1]<original[1]);
+ assert.ok(shop.select(3));const sport=press();
+ assert.ok(sport[0]<original[0]&&sport[1]>original[1]);
+ assert.ok(shop.select(0));assert.deepEqual(press(),original);
+});

@@ -9,6 +9,26 @@ const Workshop=(()=>{
   {name:'Спортседан',power:'3.0 · задний',price:159000,shape:3,mass:1580,base:2.65,rear:1.3,cg:.43,yaw:2430,brakes:.89,spring:1.15,damping:1.07,drive:1,caster:7.8,nm:500,kw:265,paint:0xb73d24},
   {name:'Электрокар',power:'62 кВт·ч · задний',price:197000,shape:4,mass:1810,base:2.74,rear:1.31,cg:.42,yaw:2820,brakes:.87,spring:.95,damping:.91,drive:1,caster:6.7,nm:390,kw:205,ev:true,paint:0x44877c}
  ];
+ // Stock road packages. Longitudinal positions are measured from the
+ // unloaded CG, half-tracks in m, section widths in mm, heat in J/K.
+ // The X5 is the reference used with no spec in trials and free drive.
+ function chassis(car,{track,width,corner,relax,grip,bias,heat,pedal,recovery}){
+  car.axles=track.map((span,i)=>({arm:i?-car.rear:car.base-car.rear,
+   half:span*.5,mm:width[i],corner:corner[i],heat:heat[i]}));
+  Object.assign(car,{relax,grip,bias,pedal,recovery});
+ }
+ // Relative tyre response on dry, wet, snow and ice, before compound,
+ // pressure, aquaplaning and wear. Not target stopping distances.
+ chassis(cars[0],{track:[1.676,1.702],width:[275,275],corner:[1,1],relax:.31,
+  grip:[1,1,1,1],bias:.62,heat:[7100,5250],pedal:.63,recovery:1});
+ chassis(cars[1],{track:[1.54,1.53],width:[205,205],corner:[.91,1.02],relax:.35,
+  grip:[.947,.963,1.036,1.018],bias:.68,heat:[4150,4100],pedal:.54,recovery:.91});
+ chassis(cars[2],{track:[1.61,1.62],width:[235,235],corner:[.92,.94],relax:.39,
+  grip:[.956,.935,1.056,1.034],bias:.64,heat:[5530,4380],pedal:.57,recovery:1.11});
+ chassis(cars[3],{track:[1.57,1.59],width:[245,265],corner:[1.16,1.035],relax:.245,
+  grip:[1.078,1.018,.956,.962],bias:.605,heat:[6650,4960],pedal:.73,recovery:1.16});
+ chassis(cars[4],{track:[1.59,1.6],width:[225,235],corner:[.985,1.025],relax:.295,
+  grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
  const prices={tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
@@ -26,6 +46,8 @@ const Workshop=(()=>{
   let lift=0,off=-1,cap=false,trialBackup=null;
   const removed=i=>off===i||!!(s.missing&(1<<i));
   function bind(){
+   // Do not carry the previous car's filtered friction into the first stop.
+   s.muF=s.muR=undefined;
    s.vehicle=current?cars[current]:null;s.mass=cars[current].mass;s.upgrades=parts.grades;s.exhaustDamage=parts.exhaust;
    s.charge=parts.charge;s.engineGrade=parts.engine;
    for(let i=0;i<4;i++)if(parts.fixed[i])fx.damage.restoreWheel(i,parts.fixed[i]);

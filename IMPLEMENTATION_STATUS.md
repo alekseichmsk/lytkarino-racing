@@ -2,6 +2,12 @@
 
 Ветка [codex/powertrain-instruments](https://github.com/alekseichmsk/lytkarino-racing/tree/codex/powertrain-instruments) продолжает main после слияния PR №5 в 081c8ec. Полная приёмка [плана](MASTER_PLAN.md) открыта.
 
+## Этап 20 · Пять машин после 0634637 · 02.01, 02.03, 04.02–04.03, 08.01–08.04, 09.01, 21.01–21.02, 40–43
+
+- В `workshop.js` заданы размеры колёс, отклик шин и тормозов. `workshop-ui.js` показывает штатную ширину и тип тормозов. В `index.html` обновлены подключения. Параметры и ограничения приведены в [профилях](VEHICLE_PROFILES.md).
+- `weather.js`, `tyres.js`, `vehicle-fluids.js`, `snowpack.js` и `winter-service.js` учитывают геометрию выбранной машины для воды, масла, колеи и реагента. `touring.js` и `handling.js` используют профиль в расчёте подвески, сцепления, давления, нагрева и заноса. `powertrain.js` ограничивает рекуперацию при торможении.
+- Пройдено 396 тестов в Node.js 24.24.0, исходно 391. `git diff --check` без замечаний. [Результаты](PHYSICS_TESTS.md#пять-машин-на-пяти-покрытиях) включают 50 торможений, заносы и переключение профилей в `tests/wall-spin.test.cjs`, `tests/tyres.test.cjs`, `tests/workshop.test.cjs` и прогон `tools/workshop_smoke.py` в Chromium с эмуляцией касаний. В `README.md` добавлена инструкция. Открыты проверка на реальном телефоне и калибровка по реальным машинам.
+
 ## Обновление после e5bf93e
 
 В [PR №6](https://github.com/alekseichmsk/lytkarino-racing/pull/6) объединены изменения для игровой X5. Номера этапов разработки ниже относятся к текущей серии, идентификаторы требований в таблице взяты из MASTER_PLAN.md.

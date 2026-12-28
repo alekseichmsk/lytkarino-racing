@@ -17,7 +17,7 @@ const Tyres=(()=>{
   function create(){
     const wheels=[];
     for(const front of [true,false])for(const side of [1,-1]){
-      wheels.push({front,side,x:0,z:0,offset:side*(front?.838:.851),axle:front?1.5925:-1.3825});
+      wheels.push({front,side,x:0,z:0,offset:side*(front?.838:.851),axle:front?1.45:-1.525});
     }
     const contacts=new Float32Array(codes.length),scrub=new Float32Array(codes.length);
     const set={wheels,contacts,scrub,reset,update};
@@ -48,6 +48,9 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=0;set.speed=speed;
       for(let i=0;i<wheels.length;i++){
         const w=wheels[i],hub=st.hubs?.[i],front=w.front;
+        const profile=st.vehicle?.axles?.[i>>1];
+        w.axle=profile?.arm??(front?1.45:-1.525);
+        w.offset=w.side*(profile?.half??(front?.838:.851));
         const axle=w.axle+(hub?.dz||0),offset=w.offset+(hub?.dx||0);
         w.slipRatio=w.slipAngle=w.omega=0;
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));

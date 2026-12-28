@@ -61,7 +61,7 @@ const Handling=(()=>{
     st.roadAngles=null;st.shaftReaction=0;
     st.rackEffort=st.rackKick=st.rackShock=st.frontSlide=st.rearSlide=0;
     st.rutSteer=st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
-    st.brakeBias=rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
+    st.brakeBias=st.vehicle?.bias??rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
       temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,valveTime:0,relief:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
@@ -92,7 +92,8 @@ const Handling=(()=>{
     else st.basTime=st.brk<.35?0:Math.max(0,st.basTime-dt);
     st.bas=st.basTime>0;
     st.ebd=!!st.absOn&&st.ebdOn!==false&&st.brakes.every(b=>b.sensor);
-    const request=st.bas?1.45*st.brk:st.brk*(.63+.37*st.brk);
+    const initial=st.vehicle?.pedal??.63;
+    const request=st.bas?1.45*st.brk:st.brk*(initial+(1-initial)*st.brk);
     st.masterPressure=Math.min(1,request)*(.33+.67*st.booster);
     st.vaporLock=false;
     for(let i=0;i<4;i++){
@@ -120,7 +121,8 @@ const Handling=(()=>{
   function brakeHeat(st){
     for(let i=0;i<4;i++){
       const b=st.brakes[i];
-      b.temperature=Math.min(850,b.temperature+b.work/((b.drum?4100:rotors.capacity[i>>1])*(st.competition?1:1+.17*((st.upgrades?.[i]?.[4]??1)-1))));
+      const heat=st.vehicle?.axles?.[i>>1].heat??(b.drum?4100:rotors.capacity[i>>1]);
+      b.temperature=Math.min(850,b.temperature+b.work/(heat*(st.competition?1:1+.17*((st.upgrades?.[i]?.[4]??1)-1))));
       b.wear=Math.min(1,b.wear+b.work*(1+3*ramp(b.temperature,330,660))/rotors.padLifeJ);
       b.discWear=Math.min(1,b.discWear+b.work*(1+8*ramp(b.wear,.94,1))/rotors.discLifeJ);
     }
@@ -198,7 +200,8 @@ const Handling=(()=>{
   }
   function patch(st,i,h,u,v,yaw,axle,thrust,latScale,dir,handbrake,tc,slack,coupling){
     const b=st.brakes[i],front=i<2,side=i%2?-1:1;
-    const offset=rotors.track[i>>1]*side;
+    const profile=st.vehicle?.axles?.[i>>1];
+    const offset=(profile?.half??rotors.track[i>>1])*side;
     const angle=st.roadAngles[i]+(st.hubs?.[i]?.toe||0)+(st.casings?.[i]?.toe||0);
     const cs=Math.cos(angle),sn=Math.sin(angle),x=u-yaw*offset,y=v+axle*yaw;
     const roll=x*cs+y*sn,den=Math.max(3,Math.abs(x));
@@ -207,7 +210,7 @@ const Handling=(()=>{
     // damaged sidewall. Filter the slip angle before combined slip.
     const casing=st.casings?.[i];
     const flex=casing?clamp((2.32-(casing.pressure??2.4))*.35+.48*(casing.sidewall||0),0,1):0;
-    b.alpha=blend(b.alpha,alpha,1-Math.exp(-h*den/(.31+st.slick*.42+.34*flex)));
+    b.alpha=blend(b.alpha,alpha,1-Math.exp(-h*den/((st.vehicle?.relax??.31)+st.slick*.42+.34*flex)));
     const parked=handbrake&&!front;
     const R=b.radius,I=b.inertia;
     if((st.missing|st.jammed)&(1<<i)){
@@ -221,7 +224,7 @@ const Handling=(()=>{
     const link=(1-loss)*(front?1:1-(st.mechanics?.shaft||0));
     let drive=parked?0:thrust*share*link;
     const deformation=clamp((b.load-5950)/9000,0,1)*flex;
-    const stiffness=1-.38*flex-.12*deformation;
+    const stiffness=(profile?.corner??1)*(1-.38*flex-.12*deformation);
     b.deflectionM=.016*(b.load/5950)*(1+.53*flex);
     const local=front?tyre(b.alpha,(15.4-3.1*st.slick)*stiffness):tyre(b.alpha,(20.5-6.5*st.slick)*stiffness,1.28);
     const cap=b.capacity;
@@ -265,7 +268,7 @@ const Handling=(()=>{
     const target=excess*ramp(Math.abs(x),3,9);
     // A locked wheel can slide sideways too. Do not reduce its already
     // limited force twice, or remember a contact that has lifted clear.
-    const tau=target>b.breakaway?.036:.058+.082*st.slick+.095*hydro;
+    const tau=target>b.breakaway?.036:(.058+.082*st.slick+.095*hydro)*(st.vehicle?.recovery??1);
     b.breakaway=cap?blend(b.breakaway,target,1-Math.exp(-h/tau)):0;
     const retention=1-b.breakaway*(.042+.065*st.slick+.072*hydro);
     b.fy=cap*sideForce*reserve(b.fx,cap)*(parked||b.locked?1:retention);
@@ -274,7 +277,7 @@ const Handling=(()=>{
     const angles=st.roadAngles??=new Array(4);
     const curvature=(Math.tan(delta)-Math.tan(rearDelta))/(st.vehicle?.base??wheelbase);
     for(let i=0;i<4;i++){
-      const offset=rotors.track[i>>1]*(i%2?-1:1);
+      const offset=(st.vehicle?.axles?.[i>>1].half??rotors.track[i>>1])*(i%2?-1:1);
       angles[i]=Math.atan(Math.tan(i<2?delta:rearDelta)/(1-curvature*offset));
     }
   }
@@ -318,7 +321,7 @@ const Handling=(()=>{
     if(!grade){st.hillTime=0;return 0;}
     const pull=mass*g*grade/Math.hypot(1,grade);
     const direction=st.sel==='D'?1:st.sel==='R'?-1:0;
-    const available=rotors.pedal*.5*((st.fluidBrakeA??1)+(st.fluidBrakeB??1))*
+    const available=rotors.pedal*(st.vehicle?.brakes??1)*.5*((st.fluidBrakeA??1)+(st.fluidBrakeB??1))*
       Math.min(...st.brakes.map(b=>b.fade*b.fluidFactor));
     const canHold=Math.min(available*.32,mass*g*(st.grip??1))>=Math.abs(pull);
     const ready=st.hillOn!==false&&st.on&&speed<.26&&direction*grade>.018&&
@@ -333,6 +336,9 @@ const Handling=(()=>{
     const wheelbase=st.vehicle?.base??2.975,height=st.vehicle?.cg??.56;
     const rear=(st.vehicle?.rear??1.525)-(st.payloadMoment||0)/mass,front=wheelbase-rear;
     const inertia=(st.vehicle?.yaw??4300)+payload*1.62;
+    const axles=st.vehicle?.axles;
+    const trackF=axles?.[0].half??rotors.track[0],trackR=axles?.[1].half??rotors.track[1];
+    const bias=st.vehicle?.bias??rotors.bias;
     const speed=Math.hypot(u,v), fast=ramp(speed,12,27);
     prepBrakes(st,dt,speed);
     if(st.free){
@@ -385,10 +391,19 @@ const Handling=(()=>{
     const counter=clamp(-side*st.steer,0,1);
     const active=side&&u>5-1.6*slick&&st.road&&st.brk<.42;
     const pulling=active&&lever;
-    const throttle=ramp(st.thr,.08,.54);
-    const hold=active&&!handbrake&&slide>.08&&throttle>0&&counter<.81;
+    // Estimate how much of the rear contact budget the driveline
+    // requests. No engine-assisted slide on a disconnected rear axle.
+    const shafts=st.mechanics?.axles;
+    const unavailable=st.missing|st.jammed;
+    const left=unavailable&4?0:1-(shafts?.[2]||0),right=unavailable&8?0:1-(shafts?.[3]||0);
+    const connected=(1-(st.mechanics?.shaft||0))*(st.lockMode===1?Math.min(left,right):.5*(left+right));
+    const rearShare=st.fwd?0:st.rwd?1:clamp((st.mode===2&&st.thr>.75?.75:.6)+(st.axleBias||0),.36,.86);
+    const rearGrip=Math.max(.1,(st.gripRear??st.grip??1)*(st.tyreR??1));
+    const torqueUse=drive*connected*rearShare/(mass*g*rearGrip*front/wheelbase);
+    const throttle=ramp(st.thr,.08,.54)*ramp(torqueUse,.04,.68);
+    const hold=active&&!st.fwd&&!handbrake&&slide>.08&&throttle>0&&counter<.81;
     st.catchTime=pulling?.48:Math.max(0,(st.catchTime||0)-dt);
-    const catching=active&&st.catchTime>0&&!hold&&counter<.55;
+    const catching=active&&connected>0&&!st.fwd&&st.catchTime>0&&!hold&&counter<.55;
     const goal=pulling?1:catching?slide:hold?throttle*(1-ramp(counter,.43,.81)):0;
     const unwind=active?(3.3-1.85*slick)*(1+counter*1.8):8;
     slide=blend(slide,goal,1-Math.exp(-dt*(pulling?12:hold?3.5:unwind)));
@@ -410,7 +425,7 @@ const Handling=(()=>{
     st.rearAngle=rearDelta;
     roadAngles(st,delta,rearDelta);
     const cos=Math.cos(delta),sin=Math.sin(delta),cr=Math.cos(rearDelta),sr=Math.sin(rearDelta);
-    const mode=modes[st.mode],split=st.fwd?0:st.rwd?1:blend(clamp((st.mode===2&&st.thr>.75?.75:.6)+(st.axleBias||0),.36,.86),.9,slide);
+    const mode=modes[st.mode],split=st.fwd||st.rwd?rearShare:blend(rearShare,.9,slide);
     // Axles can straddle a patch of polished ice. Grip falls quickly and
     // builds back gradually, keeping ABS and traction control independent.
     const targetF=(st.gripFront??st.grip)*.98*Math.max(.025,st.tyreF??1),targetR=(st.gripRear??st.grip)*.98*Math.max(.025,st.tyreR??1);
@@ -450,7 +465,7 @@ const Handling=(()=>{
       const den=Math.max(3,Math.abs(u)),sign=clamp(u/3,-1,1);
       const alphaF=sign*delta-Math.atan2(v+front*r,den);
       const alphaR=sign*rearDelta-Math.atan2(v-rear*r,den);
-      const relaxation=1-Math.exp(-h*den/(.31+slick*.42));
+      const relaxation=1-Math.exp(-h*den/((st.vehicle?.relax??.31)+slick*.42));
       af=blend(af,alphaF,relaxation);
       ar=blend(ar,alphaR,relaxation);
 
@@ -458,10 +473,10 @@ const Handling=(()=>{
       // differ during a transient). Keep the normal loads positive.
       const zF=clamp(mass*(g*rear-ax*height)/wheelbase,.18*mass*g,.82*mass*g);
       const zR=mass*g-zF;
-      const transfer=mass*Math.abs(ay)*height/1.69;
+      const transfer=mass*Math.abs(ay)*height/(trackF+trackR);
       const limF=cornerGrip*muF*zF*(1-.22*Math.min(.5,transfer*.55/zF)**2);
       const limR=cornerGrip*1.055*muR*zR*(1-.22*Math.min(.5,transfer*.45/zR)**2);
-      const latF=tyre(af,15.4-3.1*slick),latR=tyre(ar,20.5-6.5*slick,1.28);
+      const latF=tyre(af,(15.4-3.1*slick)*(axles?.[0].corner??1)),latR=tyre(ar,(20.5-6.5*slick)*(axles?.[1].corner??1),1.28);
       const beta=Math.atan2(v,den);
       const assist=st.dscOn&&!handbrake&&u>4&&slide<.08;
       const saturation=ramp(Math.abs(af),.068,.145);
@@ -495,7 +510,8 @@ const Handling=(()=>{
       }
       // Allocate pressure using the live axle loads. Retain mechanical
       // bias when ABS is disabled or a speed sensor has failed.
-      st.brakeBias=st.ebd?clamp(zF/(zF+zR)+.035,.43,.74):rotors.bias;
+      // EBD trims the nominal bias toward the live axle loads.
+      st.brakeBias=st.ebd?clamp(zF/(zF+zR)+.035+.32*(bias-rotors.bias),.43,.74):bias;
       // Reserve lateral grip for actual cornering demand. A small wheel
       // correction at parking speed must not shed a third of the brakes.
       const curve=speed*speed*Math.abs(Math.tan(delta)-Math.tan(rearDelta))/wheelbase;
@@ -522,23 +538,26 @@ const Handling=(()=>{
         if(Math.abs(moment)>320&&st.on&&st.brk<.35){
           // Outside front for excess yaw, inside rear for understeer.
           const index=(Math.abs(r)>Math.abs(target)?0:2)+(moment<0?1:0);
-          const b=st.brakes[index],arm=rotors.track[index>>1];
+          const b=st.brakes[index],arm=index<2?trackF:trackR;
           const circuit=(index===0||index===3?st.fluidBrakeA:st.fluidBrakeB)??1;
           if(b.sensor&&!b.locked&&b.load>0){
             const available=Math.max(0,.38*b.capacity-b.force);
             const force=b.stabilityForce=Math.min(available,Math.abs(moment)*.24)*b.fade*circuit*b.fluidFactor;
             b.force+=force;b.torque=b.force*b.radius;
             b.work+=force*travel;
-            b.pressure+=force/(rotors.pedal*.5*(index<2?rotors.bias:1-rotors.bias));
+            b.pressure+=force/(rotors.pedal*(st.vehicle?.brakes??1)*.5*(index<2?bias:1-bias));
             selectiveYaw=Math.sign(moment)*force*arm;
           }
         }
       }
       const dir=Math.abs(u)>.12?Math.sign(u):0;
-      const powerSlide=Math.max(!st.dscOn?.22*ramp(st.thr,.7,1):0,slide*(.13+.16*throttle));
+      // A FWD car can rotate on the handbrake, but front torque
+      // cannot keep the rear spinning once it is released.
+      const rearPower=st.fwd?0:st.rwd?1.15:1;
+      const powerSlide=rearPower*Math.max(!st.dscOn?.22*throttle*ramp(st.thr,.7,1):0,slide*(.13+.16*throttle));
       // Progressively break rear grip under power, especially with traction
       // control off. The remaining friction circle still limits both axes.
-      const lost=slick*ramp(Math.abs(af),.02,.105)*(.1+throttle*(st.tcOn?.08:.29))+
+      const lost=slick*ramp(Math.abs(af),.02,.105)*(.1+rearPower*throttle*(st.tcOn?.08:.29))+
         rearLoose*ramp(Math.abs(ar),.015,.08)*.17;
       const tc=st.tcOn&&!handbrake&&slide<.08;
       const scrub=fxR>0&&!tc&&u>4?ramp(Math.abs(ar),.025,.21)*(.82+.13*slick):0;
@@ -596,7 +615,7 @@ const Handling=(()=>{
       // Split friction during braking, acceleration and one-sided water
       // drag. No random yaw kicks when crossing a material boundary.
       const waterYaw=dir*((st.waterPull||0)+(st.snowPull||0));
-      const contactYaw=.838*(fr.fx-fl.fx)+.851*(rr.fx-rl.fx);
+      const contactYaw=trackF*(fr.fx-fl.fx)+trackR*(rr.fx-rl.fx);
       // The controller already requested this portion of the yaw moment.
       moment+=clamp(waterYaw+contactYaw-selectiveYaw,-6200,6200)*(st.dscOn?.43:1)*ramp(speed,0,1);
       // Integrate the force, then rotate the velocity into the new body

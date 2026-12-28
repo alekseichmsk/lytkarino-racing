@@ -13,7 +13,10 @@ def smoke(browser, origin, output):
     errors = []
     page.on("pageerror", lambda e: (errors.append(str(e)), print(e, flush=True)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-    page.goto(origin + "?shop&gq=low&chase&telemetry", wait_until="domcontentloaded")
+    page.add_init_script("""localStorage.setItem("x5gfxset",JSON.stringify({
+        preset:'low',dres:0,gv:5,grade:0,cap:1,mir:0
+    }))""")
+    page.goto(origin + "?shop&gq=low&chase&telemetry&rain=1&notraffic", wait_until="domcontentloaded")
     run, wait = page.evaluate, page.wait_for_function
     wait("window.__shop?.active && __XM.ok && window.__fleetShapes?.length && __ST.brakes")
 
@@ -48,7 +51,13 @@ def smoke(browser, origin, output):
     photo("engine")
     tap("buy-engine", "buy-engine", "motor", "l0", "t5", "save")
     require("!!JSON.parse(localStorage.getItem('lytkarino.x5.condition.v1')).garage.world")
-    tap("t4", "car-4", "car-4")
+    tap("t4")
+    require("""document.querySelectorAll('#serviceList button[data-a^="car-"]').length===5 &&
+        ['205 / 205 мм','245 / 265 мм','Сзади барабаны','Диски и рекуперация'].every(
+         text=>document.querySelector('#serviceList').innerText.includes(text))""")
+    require("serviceList.scrollWidth<=serviceList.clientWidth+1")
+    photo("profiles")
+    tap("car-4", "car-4")
     wait("__ST.vehicle?.ev && __ST.mass===1810 && __G.body.getObjectByName('Электрокар')?.visible")
     require("__shop.shop.cash===36300 && !__ST.brakes[1].wear && !__XM.root.parent.visible")
     photo("electric")
@@ -57,12 +66,14 @@ def smoke(browser, origin, output):
     require("""[...document.querySelectorAll('#workshop nav button,#workshop aside header button')].every(b=>{
       const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1
     })""")
+    require("serviceList.scrollWidth<=serviceList.clientWidth+1")
     photo("portrait")
     tap("close")
     page.keyboard.press("Enter")
     wait("__ST.on && __ST.vehicle.ev")
     page.keyboard.down("w")
     wait("Math.abs(__ST.v)>1 && __ST.charge<1")
+    require("__WX.w===1 && __ST.casings[0].width===225/275 && __ST.casings[2].width===235/275")
     page.keyboard.up("w")
     page.keyboard.down("s")
     wait("Math.abs(__ST.v)<.1")

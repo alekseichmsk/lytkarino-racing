@@ -108,7 +108,8 @@ const WinterService=(()=>{
       if(!cells.size||st.free)return;
       const s=Math.sin(st.h),c=Math.cos(st.h);
       for(let i=0;i<4;i++){
-        const l=i<2?1.45:-1.525,y=(i%2?-1:1)*(i<2?.838:.851);
+        const axle=st.vehicle?.axles?.[i>>1];
+        const l=axle?.arm??(i<2?1.45:-1.525),y=(i%2?-1:1)*(axle?.half??(i<2?.838:.851));
         const x=st.x+l*s+y*c,z=st.z+l*c-y*s;
         const t=cell(x,z);
         if(!t||road.roof?.(x,z))continue;

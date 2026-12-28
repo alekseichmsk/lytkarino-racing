@@ -78,3 +78,24 @@ test('rolling speed stays independent from converter and tyre flare, including t
   assert.ok(rpm(11,12)<6600);
   assert.equal(s.v,0);s.on=false;assert.equal(rpm(17,4),0);
 });
+
+test('road probes, tyres and staggered stock widths follow the selected car through a switch',()=>{
+ const specs=load('workshop','Workshop.cars'),Touring=load('touring','Touring');
+ const s=Object.assign(state(),{road:true,x:18,z:-2,h:.6,v:22});
+ const tyres=Tyres.create(),mech=Touring.vehicle(s,{...Touring.presets});
+ for(const spec of [...specs,specs[0]]){
+  s.vehicle=spec.shape<0?null:spec;s.mass=spec.mass;
+  mech.step(1/60,s.v,2,tyres.wheels);
+  const points=[];
+  weather.contact(s,2,[1,.75],Math.sin(s.h),Math.cos(s.h),2,()=>1,null,(x,z)=>{points.push([x,z]);return 0;});
+  tyres.update(s,2,1/60,()=>0,()=>1);
+  const w=tyres.wheels;
+  for(let i=0;i<4;i++){
+   const a=spec.axles[i>>1];
+   assert.equal(s.casings[i].width,a.mm/275);
+   assert.ok(Math.abs(Math.abs(w[i].offset)-a.half)<1e-8);
+   assert.ok(Math.hypot(points[i][0]-w[i].x,points[i][1]-w[i].z)<1e-8);
+  }
+  assert.ok(Math.abs(w[0].axle-w[2].axle-spec.base)<1e-8);
+ }
+});

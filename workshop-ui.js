@@ -75,6 +75,9 @@ const WorkshopUI=(()=>{
      const own=shop.owned&(1<<j),active=shop.current===j;
      html+=button('car-'+j,(confirm==='car-'+j?'Купить · ':'')+v.name,active?'За рулём':own?'Выбрать':rub(v.price),
       active||!!shop.lift||!!window.__PLY?.foot||!own&&shop.cash<v.price,active)+line(v.power,v.mass+' кг');
+     const [front,rear]=v.axles;
+     html+=line('Штатные шины, перед / зад',front.mm+' / '+rear.mm+' мм')+
+      line('Тормоза',v.drums?'Сзади барабаны':v.ev?'Диски и рекуперация':'Дисковые');
     });
    }else{
     html+='<article>Ручное сохранение запоминает положение машины, время суток, погоду, состояние и установленные детали. Баланс и покупки хранятся отдельно в этом браузере.</article>';

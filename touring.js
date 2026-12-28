@@ -44,7 +44,9 @@ const Touring=(()=>{
     // redistributes load within one axle and does no work in heave.
     for(let i=0;i<4;i++){
      const a=wheels[i],hub=s.hubs?.[i];
-     a.x=(i%2?-1:1)*.84+(hub?.dx||0);a.z=(i<2?1.59:-1.38)+(hub?.dz||0);
+     const axle=car?.axles?.[i>>1];
+     a.x=(i%2?-1:1)*(axle?.half??(i<2?.838:.851))+(hub?.dx||0);
+     a.z=(axle?.arm??(i<2?1.45:-1.525))+(hub?.dz||0);
      a.stroke=a.y-(ride.y+ride.bank*a.x-ride.pitch*a.z)-(hub?.sag||0);
      a.closing=a.v-(vy+vb*a.x-vp*a.z);
     }
@@ -154,7 +156,7 @@ const Touring=(()=>{
    if(e.speed>15)s.slow=.74;
    if(e.speed>14&&Math.abs(x)>.52){
     const i=(z<0?2:0)+(x<0?1:0);
-    if(Math.abs(z-(i<2?1.59:-1.38))<.46||Math.abs(front)>.65){
+    if(Math.abs(z-(s.vehicle?.axles?.[i>>1].arm??(i<2?1.59:-1.38)))<.46||Math.abs(front)>.65){
       wheels[i].puncture=true;
       wheels[i].sidewall=sat(wheels[i].sidewall+(e.speed-11)/17);
       const b=s.brakes?.[i];
@@ -178,6 +180,7 @@ const Touring=(()=>{
    const rubber=s.rubber=c.rubber===6?(wx===4?2:wx===3?1:0):c.rubber;
    let drag=0,pull=0;
    const compoundTable=compounds[rubber]||compounds[0];
+   const packageGrip=s.competition?null:s.vehicle?.grip;
    const base=compoundTable[wx]*(1+c.size*(wx===0?.022:-.018));
    const damp=compoundTable[1]*(1-c.size*.018);
    const hits=s.kerbHits;
@@ -224,14 +227,22 @@ const Touring=(()=>{
     drag+=w.flat*1450;pull+=w.flat*side*(i<2?.038:.014);
     const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
     w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
-    w.tread=1-w.wear;w.width=s.competition?1:1+(c.size||0)*.08;
+    w.tread=1-w.wear;w.width=s.competition?1:(s.vehicle?.axles?.[i>>1].mm??275)/275*(1+(c.size||0)*.08);
     // Keep the selected tyres but blend their snow/ice advantage out
     // where the blade or salt has exposed hard, wet pavement.
     const exposed=wx===3?(s.clearedTyres?.[i]||0):wx===4?.68*(s.saltedTyres?.[i]||0):0;
     w.studs=Math.max(0,w.studs-dt*(rubber===2?v*(1+10*t.slip)*(wx<3?1:exposed)/120000:0));
     const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall;
     const compound=rubber===2&&wx===4?.75+.25*w.studs:rubber===5&&t.sf>=2?1.32:1;
-    const grip=(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
+    // Residual film still wets the tyres after the rain ends. Blend
+    // ploughed/salted contacts toward wet pavement independently.
+    let stock=1;
+    if(packageGrip){
+     const wet=sat(Math.max(s.moisture??(wx===1||wx===2?1:0),s.wheelWater?.[i]||0));
+     const dry=packageGrip[0],dampGrip=packageGrip[1];
+     stock=wx>=3?packageGrip[wx-1]*(1-exposed)+dampGrip*exposed:dry+(dampGrip-dry)*wet;
+    }
+    const grip=stock*(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;
@@ -240,7 +251,7 @@ const Touring=(()=>{
     // under load instead of generating a rolling tyre's drive and steering.
     if(t.jammed){
      const friction=3350*Math.min(1.45,w.load)*Math.min(1.1,s.grip??1);
-     jamDrag+=friction;jamYaw+=side*friction*(.84-(s.hubs?.[i]?.inset||0));
+     jamDrag+=friction;jamYaw+=side*friction*((s.vehicle?.axles?.[i>>1].half??.84)-(s.hubs?.[i]?.inset||0));
      return;
     }
     // Compression gains negative camber and a small amount of toe-in.

@@ -172,8 +172,12 @@ const Powertrain=(()=>{
       const torque=live?limit*st.thr*(1-d.wear)*(1+.055*((st.engineGrade??1)-1))*(1-.73*(st.modules?.motor?.wear||0))*(reverse?clip((7+v)/2):1):0;
       // Only recover on overrun, in the direction of travel. Friction
       // brakes and a held car cannot create charge.
+      // Hand off to the hydraulic circuit as pedal travel rises. A
+      // previous ABS release or rear lock forbids motor braking until
+      // free rolling returns. Never credit the battery for rejected force.
+      const recovery=st.abs||st.lock||((st.jammed|st.missing)&12)?0:clip(1-((st.brk||0)-.08)/.37);
       const regen=live&&!st.hb&&st.thr<.03&&st.charge<.999&&v*(reverse?-1:1)>0?
-        Math.min(1150,33500/Math.max(1,speed))*clip((speed-1)/5)*clip(st.grip??1):0;
+        recovery*Math.min(1150,33500/Math.max(1,speed))*clip((speed-1)/5)*clip(st.grip??1):0;
       const force=torque*ratio*.94-regen;
       Object.assign(st,{shift:0,g:0,clutch:1,slipRPM:0,crank:0,turbo:0,boost:0,extraBoost:0,engineNm:torque,
         driveRatio:9.14,rpm:omega*30/Math.PI,regenKW:regen*speed*.00078});

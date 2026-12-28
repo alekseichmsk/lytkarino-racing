@@ -140,7 +140,10 @@ const CityWeather=(()=>{
       st.waterPull+=.25*lift[i]*Math.sign(side);
       return traction*(1-depth*(.035+.59*hydro))*(1-mud*(.045+.04*level));
     }
-    const fl=tyre(1.45,.838),fr=tyre(1.45,-.838),rl=tyre(-1.525,.851),rr=tyre(-1.525,-.851);
+    const axles=st.vehicle?.axles;
+    const f=axles?.[0].arm??1.45,r=axles?.[1].arm??-1.525;
+    const a=axles?.[0].half??.838,b=axles?.[1].half??.851;
+    const fl=tyre(f,a),fr=tyre(f,-a),rl=tyre(r,b),rr=tyre(r,-b);
     st.splitF=fl-fr;st.splitR=rl-rr;
     st.gripFront=(fl+fr)*.5;st.gripRear=(rl+rr)*.5;
     st.grip=(st.gripFront+st.gripRear)*.5;

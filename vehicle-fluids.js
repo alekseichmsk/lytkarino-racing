@@ -202,8 +202,9 @@ const VehicleFluids=(()=>{
         const dx=p.x-st.x,dz=p.z-st.z;
         if(dx*dx+dz*dz>16)continue;
         const x=dx*c-dz*s,z=dx*s+dz*c;
-        const arm=z>0?1.45:-1.525;
-        const d=Math.hypot(Math.abs(x)-(z>0?.838:.851),(z-arm)/1.35);
+        const axle=st.vehicle?.axles?.[z>0?0:1];
+        const arm=axle?.arm??(z>0?1.45:-1.525);
+        const d=Math.hypot(Math.abs(x)-(axle?.half??(z>0?.838:.851)),(z-arm)/1.35);
         const k=1-.47*p.life*clip((p.radius*Math.sqrt(p.life)+.15-d)/.19);
         if(z>0){if(x>0)fl=Math.min(fl,k);else fr=Math.min(fr,k);}
         else if(x>0)rl=Math.min(rl,k);else rr=Math.min(rr,k);

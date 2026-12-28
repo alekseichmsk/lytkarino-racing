@@ -184,9 +184,10 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.match(ford.st.driveWarning,/Гидроудар/);
 });
 
-function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false,rut=0}={}){
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false,rut=0,spec}={}){
   const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber,treated});
   const {st,inputs}=car;
+  if(spec){st.vehicle=spec.shape<0?null:spec;st.charge=.7;}
   Object.assign(st,{absOn:abs,x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
   inputs.brk=brake;inputs.steer=turn;
   if(rut){
@@ -278,4 +279,52 @@ test('all personal vehicles accelerate, release and brake consistently across pr
     for(const r of results)assert.deepEqual(r,results[0]);
     console.log('profile',spec.name,...results[0].map(n=>n.toFixed(2)));
   }
+});
+
+test('five stock cars stop from 60 km/h on every surface with distinct wet and winter behaviour',()=>{
+  const cars=runInNewContext(read('workshop')+'\nWorkshop.cars');
+  const table=cars.map(spec=>{
+    const stops=[0,1,2,3,4].map(w=>roadStop(w,{spec}));
+    const d=stops.map(r=>r.distance);
+    console.log('60 km/h ABS',spec.name,d.map(x=>x.toFixed(2)).join(' '));
+    const locked=[0,1,2,3,4].map(w=>roadStop(w,{spec,abs:false}));
+    console.log('60 km/h no ABS',spec.name,locked.map(r=>r.distance.toFixed(2)).join(' '));
+    for(const [i,{st,ticks}] of stops.entries()){
+      assert.ok(locked[i].distance>d[i]&&locked[i].ticks<1800&&!locked[i].st.abs);
+      assert.ok(d[i]>(i?d[i-1]:12)&&d[i]<55&&ticks<1800);
+      assert.ok(Math.hypot(st.v,st.vl)<.1&&Math.abs(st.h-Math.PI)<.08);
+      assert.ok(st.brakes.every(b=>Number.isFinite(b.temperature)&&b.temperature>=-20));
+      assert.equal(st.rubber,[0,0,0,1,2][i]);
+    }
+    return d;
+  });
+  const [x5,sedan,cross,sport,ev]=table;
+  assert.ok(sport[0]<x5[0]&&x5[0]<sedan[0]&&sport[2]<cross[2]);
+  assert.ok(cross[3]<x5[3]&&cross[4]<sport[4]&&ev[1]>sport[1]);
+});
+
+test('wet handbrake release respects the driven axle, rear connection and throttle lift',()=>{
+  const cars=runInNewContext(read('workshop')+'\nWorkshop.cars');
+  function slide(spec,broken=false){
+    const {st:s,inputs:p,step}=rig({weather:1,wall:false,gas:0,tc:false});
+    Object.assign(s,{vehicle:spec.shape<0?null:spec,charge:.7,v:16.67,vz:16.67,g:3,rpm:2400});
+    let held;
+    for(let n=0;n<205;n++){
+      p.steer=n<21?.46:0;
+      p.hb=n>=6&&n<21?1:0;
+      p.gas=n>=21&&n<70?.64:0;
+      if(broken&&n===21)s.mechanics.shaft=1;
+      step(1/60);
+      if(n===20)assert.ok(Math.abs(s.beta)>.08);
+      if(n===69)held=Math.abs(s.beta);
+      for(const b of s.brakes)assert.ok(Math.hypot(b.fx,b.fy)<=b.capacity+1e-6);
+    }
+    assert.ok(Math.abs(s.beta)<.015&&Math.abs(s.r)<.025&&s.slide===0);
+    return held;
+  }
+  const result=cars.map(spec=>slide(spec));
+  console.log('wet slide, degrees',result.map(n=>(n*180/Math.PI).toFixed(2)).join(' '));
+  const [x5,sedan,cross,sport,ev]=result;
+  assert.ok(sedan<.07&&cross>sedan+.04&&x5>sedan+.04);
+  assert.ok(sport>x5+.07&&ev>cross+.07&&slide(cars[3],true)<sport*.6);
 });
