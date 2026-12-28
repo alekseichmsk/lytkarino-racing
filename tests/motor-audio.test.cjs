@@ -148,3 +148,31 @@ test('packed wheel paths attenuate the powder bed without creating new impacts',
  assert.equal(sources.length,n);
  wx.w=0;tick();assert.equal(bed.to.gain.value,0);
 });
+test('city bed uses distant traffic and tree cover with independent level, glass and tunnel damping',async()=>{
+ const {a,st,wx}=await fixture(true),w=tyres.create(),ch=a.channels;
+ const life={ear:st,heading:0,night:false,grove:{cover:.8,closest:{x:-4,z:5}}};
+ const cars=[{x:55,z:0,v:12,h:0}];
+ w.update(st,0,1/60,()=>0,()=>0);
+ const run=()=>a.update(st,w,true,1/60,a.ac.currentTime+=1/60,wx,cars,life);
+ run();
+ const day=ch.farRoad.g.value,glass=a.exterior.gain.value,dry=ch.wash.g.value;
+ assert.ok(day>0&&ch.leaves.g.value>0);
+ life.night=true;st.windowGap=1;run();
+ assert.ok(ch.farRoad.g.value<day&&a.exterior.gain.value>glass);
+ wx.w=1;run();assert.ok(ch.wash.g.value>dry);
+ st.tunnel=true;run();assert.ok(ch.city.gain.value<a.mix.city/4);
+ life.grove.cover=0;cars[0].v=0;run();
+ assert.equal(ch.farRoad.g.value+ch.leaves.g.value,0);
+ a.mix.city=0;run();assert.equal(ch.city.gain.value,0);
+});
+test('short air brake and footstep sounds do not fire every tick or while waiting',async()=>{
+ const {a,st,wx,sources}=await fixture(true),w=tyres.create();
+ const life={ear:st,heading:0,grove:{cover:0},walker:{phase:'wait',x:-2,z:2,speed:1.5}};
+ const cars=[{x:9,z:3,bus:1,wait:.05,v:0,h:0}];
+ w.update(st,0,1/60,()=>0,()=>0);
+ const run=()=>a.update(st,w,true,1/60,a.ac.currentTime+=1/60,wx,cars,life);
+ const n=sources.length;
+ run();run();assert.equal(sources.length,n+1);
+ life.walker.phase='cross';run();run();
+ assert.equal(sources.length,n+3);
+});

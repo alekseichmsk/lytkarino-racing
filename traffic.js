@@ -212,7 +212,10 @@ const CityTraffic=(()=>{
     function plan(a,st,t){
       const {x,z,sin,cos,e,next}=a;
       const remaining=e.len-a.s;
-      a.queued=false;
+      a.queued=false;a.yielding=false;
+      if(a.roadStop&&!(t<a.hazardUntil)){
+        a.indicator=2;a.target=0;a.passUntil=0;return;
+      }
       if(t<a.hazardUntil){
         a.target=0;a.indicator=2;a.passUntil=0;
         return;
@@ -224,6 +227,18 @@ const CityTraffic=(()=>{
       const signal=signalSpeed(x,z,a.h,t,a);
       if(a.police&&signal<Infinity)target=Math.min(target,9+signal);
       else target=Math.min(target,signal);
+      const p=sim.crossing;
+      if(p&&(p.phase==='wait'&&p.request||p.phase==='cross')){
+        const q=p.site,dx=q.x-x,dz=q.z-z;
+        const along=dx*sin+dz*cos,side=dx*cos-dz*sin;
+        const gap=along-nose(a)-2.75;
+        // Never brake in the middle of a zebra or for a parallel street.
+        if(along>nose(a)+1.4&&along<65&&Math.abs(side)<q.half+.6&&
+           Math.abs(sin*q.s+cos*q.c)>.84&&(gap>a.v*a.v/13-1||a.v<2)){
+          a.yielding=true;a.passUntil=0;
+          target=Math.min(target,Math.sqrt(Math.max(0,6*gap)),Math.max(0,gap*1.5));
+        }
+      }
       function follow(b,player){
         const dx=b.x-x,dz=b.z-z,dist=dx*sin+dz*cos;
         if(player&&a.police&&Math.abs(st.v)<1.5&&Math.abs(st.vl||0)<1.5){
@@ -231,7 +246,7 @@ const CityTraffic=(()=>{
           if(Math.abs(dx*cos-dz*sin)<7&&dist>=-3&&dist<64)
             target=Math.min(target,Math.sqrt(Math.max(0,14*(dist-7.5))));
         }
-        const wreck=!player&&t<b.hazardUntil;
+        const wreck=!player&&(t<b.hazardUntil||b.roadStop);
         if(dist<=0||dist>(a.police?58:wreck?42:27))return;
         const side=Math.abs(dx*cos-dz*sin);
         const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
@@ -241,7 +256,9 @@ const CityTraffic=(()=>{
           const speed=Math.max(0,b.v*dot);
           const gap=dist-nose(a)-(player?2.45:nose(b));
           const margin=(a.plow||a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
-          const safe=(gap-margin-(1-roadSpeed)*a.v*.42)*.82;
+          const closing=Math.max(0,a.v-speed);
+          const headway=.19+.065*(a.id%4)+.42*(1-roadSpeed);
+          const safe=(gap-margin-headway*a.v-.021*closing*closing)*.82;
           if(!player&&b.v<1&&gap<8)a.queued=true;
           if(a.police&&player){
             target=Math.min(target,Math.max(0,speed+(gap-2.8)*.9));
@@ -262,7 +279,7 @@ const CityTraffic=(()=>{
         target=0;if(a.wait>3)a.stopAt=t+20;
       }
       // A passing lane is available only on wide, straight approaches.
-      if(!a.bus&&!a.plow&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
+      if(!a.yielding&&!a.bus&&!a.plow&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
          cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&(b.v>2||t<b.hazardUntil))){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
@@ -358,6 +375,7 @@ const CityTraffic=(()=>{
         // A lighter vehicle can be pushed backwards. Brake that motion
         // before re-engaging drive, without teleporting to the previous road.
         if(a.v<0)a.v=Math.min(0,a.v+8*dt);
+        else if(a.roadStop&&!(t<a.hazardUntil))a.v=Math.max(0,a.v-3.45*dt);
         else a.v+=a.police?clamp(a.target-a.v,-9*dt,5.9*dt):clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
         const lane=a.lane||0;

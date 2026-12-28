@@ -994,6 +994,15 @@ PT('lane markings');// ---------- lane markings (decals), stop lines, manholes &
   if(r.w>=7){let t=t0+((3-ph)%9+9)%9;for(;t<t1;t+=9){const l=Math.min(3,t1-t);if(l>.3)quad(a[0]+ux*t,a[1]+uz*t,ux,uz,l,.12);}}// dashed centre
   [1,-1].forEach(sd=>{const o=(r.w/2-.35)*sd;quad(a[0]+ux*t0+nx*o,a[1]+uz*t0+nz*o,ux,uz,t1-t0,.12);});// edge lines
   ph=(ph+L)%9;}});
+ // Share the weather-aware lane material. Individual transparent textures
+ // previously disappeared at shallow angles and ignored snow cover.
+ for(const [x,z,h,w] of C.cr){
+  const ux=Math.sin(h),uz=Math.cos(h),n=Math.max(4,Math.round(w)),stride=w/n;
+  for(let i=0;i<n;i++){
+   const offset=(i+.5)*stride-w/2;
+   quad(x-1.6*ux+offset*uz,z-1.6*uz-offset*ux,ux,uz,3.2,stride*.48);
+  }
+ }
  // stop lines at traffic lights: on each approaching major road, right half
  for(const L of LIGHTS)for(const h of L.heads){
    const {ux,uz,w,line}=h;
@@ -1022,9 +1031,6 @@ junc.forEach(J=>{if(LIGHTS.some(l=>Math.hypot(l.x-J.p[0],l.z-J.p[1])<30))return;
  sign2('main',J.p[0]-s*(o+6)+c*o,J.p[1]-c*(o+6)-s*o,J.ang);sign2('give',J.p[0]+c*(o+6)-s*o,J.p[1]-s*(o+6)-c*o,J.ang+Math.PI/2);});
 C.cr.forEach(q=>{const s=Math.sin(q[2]),c=Math.cos(q[2]),o=q[3]/2+1.2;sign2('ped',q[0]+c*o-s*2,q[1]-s*o-c*2,q[2]);sign2('ped',q[0]-c*o+s*2,q[1]+s*o+c*2,q[2]+Math.PI);});
 // (old flat sign plates replaced by the GOST sign system below)
-// zebra crossings
-{const zt=new THREE.CanvasTexture(cv(256,64,(g)=>{g.clearRect(0,0,256,64);g.fillStyle='rgba(245,245,240,.95)';for(let x=8;x<256;x+=32)g.fillRect(x,0,16,64);}));
- C.cr.forEach(q=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(q[3],3.2),new THREE.MeshLambertMaterial({map:zt,transparent:true,depthWrite:false}));m.geometry.rotateX(-Math.PI/2);m.position.set(q[0],.085,q[1]);m.rotation.y=q[2];m.renderOrder=2;m.material.polygonOffset=true;m.material.polygonOffsetFactor=-3;S.add(m);});}
 // ---------- GOST R 52290 road signs: OSM city limits + one-way ways, derived 2.1/2.4 at junctions, 5.19.1/5.19.2 at zebras, 5.16 + 3.27 at bus stops,
 // 3.24 speed limits, 1.23 children near schools/kindergartens, 6.4 parking. Right side, plate bottom ~1.9 m, off the carriageway.
 // One atlas, instanced: poles + retroreflective fronts (brighten when headlight direction ~ view direction) + grey galvanised backs = 3 draw calls.
@@ -1787,7 +1793,9 @@ let best=null,bl=1e9;major.forEach(r=>{for(let i=0;i<r.p.length-1;i++){const a=r
 const h0=Math.atan2(best[1][0]-best[0][0],best[1][1]-best[0][1]),off=1.6;
 const winterStart=new URLSearchParams(Q).has('winterdrive')&&!demo&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
 const nightStart=new URLSearchParams(Q).has('nightdrive')&&!winterStart&&!demo&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
-const DEMO0=demo||winterStart||nightStart||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
+const streetStart=new URLSearchParams(Q).has('streets')&&!demo&&!winterStart&&!nightStart&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
+const DEMO0=demo||streetStart||winterStart||nightStart||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
+if(streetStart)Object.assign(st,{x:173,z:-129.6,h:Math.PI/2});
 const start=JSON.parse(JSON.stringify(st));
 // road lookup grid (for grip)
 // per-surface physics: [grip dry, grip wet, rolling-resistance factor, soft-ground drag factor, bump amplitude m] for asphalt, plitka, gravel, dirt, grass
@@ -1891,6 +1899,7 @@ addEventListener('keydown',e=>{K[e.code]=1;if(e.code=='Backspace'&&!e.repeat){re
 addEventListener('keyup',e=>K[e.code]=0);
 const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0,clutch:0,shiftRequest:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
 function resetToRoad(){
+ cityLife.reset();cityClock.reset();
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();
  Object.assign(st,JSON.parse(JSON.stringify(start)));
  st.drove=false;st.roadGrade=0;if(st.transmission===2)st.sel='N';
@@ -2079,7 +2088,7 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420,ma
   geo.attributes.position.needsUpdate=geo.attributes.aA.needsUpdate=geo.attributes.aS.needsUpdate=true;mat.uniforms.uC.value.setScalar(tod==2?.35:.82);};}
 // ---------- engine sound (WebAudio) ----------
 let AU=null;
-const soundMix={engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
+const soundMix={city:.8,engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
 try{
  const saved=JSON.parse(localStorage.getItem('x5sound'));
  for(const k of Object.keys(soundMix))if(saved&&Number.isFinite(saved[k]))soundMix[k]=Math.max(0,Math.min(1,saved[k]));
@@ -2101,7 +2110,14 @@ function audioUpd(dt){
  const listener=window.__PLY?.cam||chaseCam,dx=listener.position.x-st.x,dz=listener.position.z-st.z;
  st.listenerYaw=inside?0:Math.atan2(dx,dz)-st.h;
  st.listenerDistance=inside?0:Math.hypot(dx,dz);
- AU.update(st,tyres,inside,dt,AU.ac.currentTime,WX,traffic.cars);
+ const ear=inside?st:listener.position;
+ if(!cityLife.grove||TNOW>=cityLife.scan){
+  cityLife.grove=CityLife.grove(COLX,ear.x,ear.z);cityLife.scan=TNOW+.45;
+ }
+ cityLife.ear=ear;
+ cityLife.heading=inside?st.h+lookY:Math.atan2(-listener.matrixWorld.elements[8],-listener.matrixWorld.elements[10]);
+ cityLife.night=tod===2;
+ AU.update(st,tyres,inside,dt,AU.ac.currentTime,WX,traffic.cars,cityLife);
 }
 document.addEventListener('visibilitychange',()=>{
  if(!AU)return;
@@ -2218,20 +2234,32 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  window.__rideMotion?.step(st,dt,tour.mech.ride);
  window.__vehicleLog?.tick(dt);
 }
-let TNOW=0;function updAI(dt){TNOW+=dt;updLights(TNOW);
- const density=trafficReady&&!trial.active&&!DYNO&&!Q.includes('notraffic')?trafficOptions[trafficSetting()]:0;
- traffic.pursuit=!!tour.c.pursuit;
- traffic.winter=WX.w>=3?WX.w:0;
- traffic.tick(st,dt,TNOW,DRS.level,S.fog.far,density*(tour.c.rush?1.3:1),CityWeather.speed[WX.w]*(tour.c.rush?.61:1),reportImpact);
+let TNOW=0;function updAI(dt){
+ cityClock.advance(dt,cityStep);
+ updLights(TNOW);
  pursuitHud();patrolAudio(AU,patrol.state,TNOW,!chase,soundMix.siren);
- ped.forEach((p,i)=>{const L=p.o.c[p.o.c.length-1];p.s+=p.d*p.v*dt;if(p.s>L-1||p.s<1)p.d*=-1;const q=at(p.o.r,p.o.c,p.s,p.side),t=performance.now()/300+i;
+ pb.visible=ph.visible=pl.visible=!PED.ready&&!/[?&]noped/.test(Q)&&!trial.active;
+ if(!pb.visible)return;
+ ped.forEach((p,i)=>{const L=p.o.c[p.o.c.length-1];p.s+=p.d*p.v*dt;if(p.s>L-1||p.s<1)p.d*=-1;const q=at(p.o.r,p.o.c,p.s,p.side),t=TNOW*3.33+i;
   M.makeRotationY(q[2]+(p.d<0?Math.PI:0)).setPosition(q[0],Math.abs(Math.sin(t))*.05,q[1]);pb.setMatrixAt(i,M);ph.setMatrixAt(i,M);pl.setMatrixAt(i,M);});
  pb.instanceMatrix.needsUpdate=ph.instanceMatrix.needsUpdate=pl.instanceMatrix.needsUpdate=true;}
+const cityClock=SimulationClock.create();
+const cityLife=window.__cityLife=CityLife.create(C.cr,LIGHTS);
+function cityStep(dt){
+ TNOW+=dt;
+ const free=!trial.active&&!DYNO&&!demo&&!TST&&!window.__bay?.active;
+ const density=trafficReady&&!trial.active&&!DYNO&&!Q.includes('notraffic')?trafficOptions[trafficSetting()]:0;
+ cityLife.tick(st,traffic.cars,PED.list,dt,TNOW,free,tod===2);
+ traffic.pursuit=!!tour.c.pursuit;
+ traffic.winter=WX.w>=3?WX.w:0;
+ traffic.crossing=cityLife.walker;
+ traffic.tick(st,dt,TNOW,DRS.level,S.fog.far,density*(tour.c.rush?1.3:1),CityWeather.speed[WX.w]*(tour.c.rush?.61:1),reportImpact);
+}
 if(/ff=(\d+)/.test(Q)){const n=+/ff=(\d+)/.exec(Q)[1];for(let i=0;i<n;i++){step(1/60);{const k=st.v*3.6;window.__m=window.__m||{};[100,200,250,280].forEach(x=>{if(k>=x-.05&&!window.__m[x]){window.__m[x]=(i/60).toFixed(2);console.log('REACH',x,'kmh at',window.__m[x],'s');}});if(i%600==0)console.log('T',(i/60).toFixed(0),'kmh',k.toFixed(1),'g',st.g+1);if((DRIFT||HBT)&&i%30==0)console.log('D t',(i/60).toFixed(1),'kmh',k.toFixed(0),'beta',((st.beta||0)*57.3).toFixed(1),'yaw',st.r.toFixed(2),'slip',(st.slip||0).toFixed(2),'spin',(st.spin||0).toFixed(2),'steer',st.steer.toFixed(2),'rpm',st.rpm|0,'epb',st.epb,'held',st.held,'thr',st.thr.toFixed(2),'sel',st.sel,'on',st.on);}}}
 let LK=null;{const m=/view=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?(?:,([\d.]+))?/.exec(Q);if(m){const a=+(m[3]||0.8),k=+(m[4]||1.6);LK=[+m[1],+m[2],Math.cos(a)*k,Math.sin(a)*k,k];}}{const m=/lm=([^&]+)/.exec(Q);if(m){const n=decodeURIComponent(m[1]),b=C.b.find(b=>b.n&&b.n.includes(n));if(b){let cx=0,cz=0;b.p.forEach(q=>{cx+=q[0];cz+=q[1];});cx/=b.p.length;cz/=b.p.length;const ang=+(/ang=([-\d.]+)/.exec(Q)||[0,0.6])[1];LK=[cx,cz,Math.cos(ang),Math.sin(ang)];}}}
 let last=performance.now(),fr=0,cabinGear='';
 const physicsClock=SimulationClock.create();
-document.addEventListener('visibilitychange',()=>{physicsClock.reset();last=performance.now();});
+document.addEventListener('visibilitychange',()=>{cityClock.reset();physicsClock.reset();last=performance.now();});
 // static-transform freezer: top-level leaf meshes that never move skip per-frame matrix compose; any later move is detected same frame and applied
 const FRZ={a:[],snap:[],cand:new Map(),t:0};window.__FRZ=FRZ;
 function frzTick(){const A=FRZ.a,P=FRZ.snap;for(let i=0,j=0;i<A.length;i++,j+=7){const o=A[i],p=o.position,q=o.quaternion,c=o.scale;if(p.x!==P[j]||p.y!==P[j+1]||p.z!==P[j+2]||q.y!==P[j+3]||q.x!==P[j+4]||q.w!==P[j+5]||c.x!==P[j+6]||c.y!==c.x||c.z!==c.x||q.z!==o.userData.__fzq){o.updateMatrix();P[j]=p.x;P[j+1]=p.y;P[j+2]=p.z;P[j+3]=q.y;P[j+4]=q.x;P[j+5]=q.w;P[j+6]=c.x;o.userData.__fzq=q.z;}}
@@ -2672,6 +2700,17 @@ const PED={list:[],parts:[],blood:[],kills:0,ready:false};window.__PED=PED;
   for(const p of PED.list){if(p.dead){if(p.mx&&p.g.parent)p.mx.update(dt);p.respawn-=dt;if(p.respawn<=0&&Math.hypot(p.wx-st.x,p.wz-st.z)>60){S.remove(p.g);PED.parts=PED.parts.filter(o=>{if(o.own===p){S.remove(o.m);return false;}return true;});mk(p);place(p);}continue;}
    if(!p.q){if(Math.random()<.01)place(p);continue;}
    const rx=p.g.position.x-st.x,rz=p.g.position.z-st.z,dd=Math.hypot(rx,rz);
+   if(p.onCrossing&&!p.crossing){p.onCrossing=false;play(p,'Walk',.2);}
+   if(p.crossing){
+    p.onCrossing=true;
+    const w=p.crossing;
+    play(p,w.phase==='wait'?'Idle':w.hurry?'Run':'Walk',.18);
+    p.g.position.set(w.x,.12,w.z);p.g.rotation.y=w.heading;
+    p.g.visible=true;p.sk.castShadow=dd<30;p.mx.update(dt);
+    const dx=w.x-st.x,dz=w.z-st.z,lx=dx*cc-dz*ch,lz=dx*ch+dz*cc;
+    if(!trial.active&&spd>2.2&&Math.abs(lx)<1.15&&Math.abs(lz)<2.6)hit(p,spd,ch*Math.sign(st.v)+lx*.15*cc,cc*Math.sign(st.v)-lx*.15*ch);
+    continue;
+   }
    // behaviour: walk / stand idle / talk / sit (rare), flee runs
    p.stT-=dt;if(p.stT<=0&&p.flee<=0){if(p.st==='walk'){const r=Math.random();p.st=r<.45?'idle':r<.85?'talk':'sit';p.stT=p.st==='sit'?12+Math.random()*20:4+Math.random()*8;play(p,p.st==='idle'?'Idle':p.st==='talk'?'Talk':'Sit',.4);}else{p.st='walk';p.stT=8+Math.random()*25;play(p,'Walk',.4);}}
    const moving=p.st==='walk'||p.flee>0;
@@ -3302,7 +3341,7 @@ setTimeout(gsetApply,0);
   };
  });
  const volumes=document.createElement('div');volumes.id='driveMix';ring.appendChild(volumes);
- for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода']]){
+ for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода'],['city','Город']]){
   const label=document.createElement('label');label.className='driveVolume';
   const input=document.createElement('input'),value=document.createElement('span');
   input.type='range';input.min=0;input.max=100;input.step=5;
@@ -3337,6 +3376,7 @@ setTimeout(gsetApply,0);
 // free drive stops the car before spawning ordinary traffic around it.
 let previousDestination;
 function trialStop(){
+ cityLife.reset();cityClock.reset();
  physicsClock.reset();
  pack.roadStep(0,0,st,traffic.cars);
  WX.air?.reset();
@@ -3701,7 +3741,7 @@ function parkPose({x,z,h,tod:hour}){
  }
  clearDrivingInput();Impacts.reset(st);tyres.reset();
  Object.assign(st,{x,z,h,r:0,v:0,vl:0,vx:0,vz:0,steer:0,thr:0,brk:0,epb:true,on:false,crank:0,cruise:0,drove:false});
- setGear(st.manual?'N':'P');rideMotion.reset();return true;
+ setGear(st.manual?'N':'P');rideMotion.reset();cityLife.reset();return true;
 }
 window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,car,XM,trial,tour,
  fit,slot:garageSlot,service:engineService,repair:repairCar,canvasMode,stains:fluidStains,storage:()=>localStorage,
@@ -3712,7 +3752,7 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
   return false;
  },clearDrivingInput,setChase,chasing:()=>chase,setGear,shapes:()=>window.__fleetShapes,
  ready:id=>id===0||!canvasMode&&!!window.__fleetShapes?.[Workshop.cars[id].shape],
- preview:new URLSearchParams(Q).has('shop'),autoResume:!winterStart&&!nightStart&&!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
+ preview:new URLSearchParams(Q).has('shop'),autoResume:!streetStart&&!winterStart&&!nightStart&&!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'),rideMotion);
 if(canvasMode)R.bind({C,lights:LIGHTS,traffic,pack,trial,parked:PCAR.L,lamps,st,WX,car,cam,dispC,tour,PED,

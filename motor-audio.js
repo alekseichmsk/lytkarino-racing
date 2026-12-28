@@ -192,10 +192,75 @@ const MotorAudio=(()=>{
       src.buffer=noise;src.connect(f);src.start(t,rand()*.8,dur+.015);
       src.onended=()=>{src.disconnect();f.disconnect();g.disconnect();};
     }
-    const mix={engine:1,tyres:1,turbo:1,wipers:1,weather:1};
+    // The street bed shares the cabin filter. Three continuous noise voices
+    // and short, rate-limited transients, independent of the nearest engine.
+    const city=gain(exterior),farRoad=layer(city,'bandpass',205,.85);
+    function spatial(){
+      const bus=ac.createStereoPanner?.();
+      if(bus)bus.connect(city);
+      return bus||city;
+    }
+    const park=spatial(),street=spatial();
+    const leaves=layer(park,'bandpass',1350,.68),wash=layer(city,'bandpass',580,.69);
+    let nextBird=1.7,nextFoot=0,nextAir=0;
+    const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    function pan(bus,source,life,set){
+      if(!bus.pan||!source)return;
+      const dx=source.x-life.ear.x,dz=source.z-life.ear.z;
+      set(bus.pan,(dz*Math.sin(life.heading)-dx*Math.cos(life.heading))/Math.max(1,Math.hypot(dx,dz)),.13);
+    }
+    function chirp(t,volume){
+      const voice=ac.createOscillator(),amp=gain(park),hz=2160+rand()*960;
+      voice.connect(amp);
+      voice.frequency.setValueAtTime(hz,t);
+      voice.frequency.exponentialRampToValueAtTime(hz*1.31,t+.037);
+      voice.frequency.exponentialRampToValueAtTime(hz*.91,t+.119);
+      amp.gain.setValueAtTime(0,t);
+      amp.gain.linearRampToValueAtTime(volume,t+.016);
+      amp.gain.exponentialRampToValueAtTime(.0001,t+.125);
+      voice.onended=()=>{voice.disconnect();amp.disconnect();};
+      voice.start(t);voice.stop(t+.135);
+    }
+    function ambience(life,cars,wx,st,t,set){
+      set(city.gain,life?mix.city*(st.tunnel?.23:1):0,.09);
+      if(!life||!mix.city)return;
+      const {ear,night,grove,walker}=life;
+      const snow=wx.w>=3,rain=wx.w===1||wx.w===2;
+      const wind=clamp(Math.hypot(st.windX||0,st.windZ||0)/10);
+      const cover=grove.cover*(snow?.25:1)*(wx.exposure??1);
+      const gust=.78+.15*Math.sin(clock*.75)+.07*Math.sin(clock*1.91);
+      set(leaves.g,cover*gust*(.028+wind*.091),.38);
+      set(leaves.f,930+wind*740,.4);pan(park,grove.closest,life,set);
+      if(!night&&!rain&&!snow&&cover>.09&&clock>=nextBird){
+        chirp(t,.014*cover);
+        if(rand()<.6)chirp(t+.16,.009*cover);
+        nextBird=clock+4+rand()*9;
+      }
+      let moving=0;
+      for(const a of cars){
+        const d=distance(a,ear);
+        moving+=clamp((d-14)/20)*clamp(1-d/170)*clamp(a.v/10);
+        if(a.bus&&d<32&&a.wait>0&&a.wait<.15&&clock>=nextAir){
+          pan(street,a,life,set);burst(2250,.73,.57,.22*(1-d/32),street,t);nextAir=clock+3;
+        }
+      }
+      const bed=Math.sqrt(clamp(moving/4))*(night?.64:1)*(snow?.68:1);
+      set(farRoad.g,bed*.145,.52);set(wash.g,bed*(rain?.064:.031),.34);
+      if(walker&&walker.phase!=='wait'&&clock>=nextFoot){
+        const d=distance(walker,ear);
+        if(d<17){
+          pan(street,walker,life,set);
+          const vol=.19*(1-d/17)**2;
+          burst(snow?440:235,1.3,.14,vol,street,t);
+          burst(rain?1650:snow?790:970,.85,.085,vol*.43,street,t+.029);
+        }
+        nextFoot=clock+(walker.hurry?.32:.69)/walker.speed;
+      }
+    }
+    const mix={city:.8,engine:1,tyres:1,turbo:1,wipers:1,weather:1};
     const state={ac,LP,ready,burst,splash,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{other,gearbox,finalDrive,chassis,trim,rubbing,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{city,farRoad,leaves,wash,other,gearbox,finalDrive,chassis,trim,rubbing,echo,windshield,bonnet,roof,gale,leak}};
     let sprayAt=-1,dropIn=0,pressure=0,vent=0,lastPit=0;
     function splash(depth,speed,frozen,t=ac.currentTime){
       if(t<sprayAt||speed<1.5)return;
@@ -207,7 +272,7 @@ const MotorAudio=(()=>{
     let lastGear=-1,cut=0,blip=0,loaded=false,crackles=0,popIn=0,bits=0,running=false;
     let clock=0;
     const values=new Map();
-    function update(st,wheels,inside,dt,t=ac.currentTime,wx={},traffic=[]){
+    function update(st,wheels,inside,dt,t=ac.currentTime,wx={},traffic=[],life=null){
       const set=(param,v,s=.045)=>{
         if(values.get(param)===v)return;
         param.setTargetAtTime(v,t,s);values.set(param,v);
@@ -217,6 +282,7 @@ const MotorAudio=(()=>{
       const rpm=on?Math.max(260,st.rpm):0;
       const rev=smooth(730,6450,rpm),sport=st.mode*.5;
       clock+=dt;
+      ambience(life,traffic,wx,st,t,set);
       set(motor.gain,mix.engine*(inside?.73:Math.min(1,8/Math.max(1,st.listenerDistance||1))),.08);
       set(motorRoom.gain,inside?.44:1,.09);
       const gap=clamp(Math.max(st.windowGap||0,st.doorGap||0,st.brokenWindow||0));
