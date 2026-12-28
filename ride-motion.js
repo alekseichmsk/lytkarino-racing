@@ -64,12 +64,18 @@ const RideMotion=(()=>{
    const vibration=idle*Math.sin(engine)+harsh*Math.sin(road);
    turn+=(forward*clamp(s.r||0,1.25)-turn)*(1-Math.exp(-dt*8));
    slip+=(forward*clamp(s.beta||0,.74)-slip)*(1-Math.exp(-dt*6));
-   lens+=(smooth((speed-5)/40)-lens)*(1-Math.exp(-dt*3.3));
+   // Most of the change should be visible at ordinary road speeds.
+   // A small upper band keeps the high-speed approach gradual.
+   const widen=.73*smooth((speed-3)/29)+.27*smooth((speed-24)/30);
+   lens+=(widen-lens)*(1-Math.exp(-dt*(widen>lens?3.8:2.8)));
    pose.x=clamp(gain*x,.046);
    pose.z=clamp(gain*z,.059);
    pose.y=clamp(gain*(y+vibration+Math.min(0,z)*.29),.032);
-   pose.pitch=clamp(gain*(.49*z-.31*(ride?.pitch||0)),.047);
-   pose.roll=clamp(gain*(-.54*x-.21*(ride?.bank||0)),.044);
+   // The head lags the start and release of chassis roll/dive.
+   const nod=grounded?clamp((s.pitchRate||0)*.019,.008):0;
+   const tilt=grounded?clamp((s.bankRate||0)*.021,.011):0;
+   pose.pitch=clamp(gain*(.49*z-.31*(ride?.pitch||0)-nod),.047);
+   pose.roll=clamp(gain*(-.54*x-.21*(ride?.bank||0)-tilt),.044);
    pose.yaw=clamp(gain*(.32*slip+.115*turn),.30);
    pose.boom=clamp(gain*(.58*slip-.085*turn),.46);
    pose.rise=clamp(gain*(.56*(ride?.y||0)+1.6*y),.09);

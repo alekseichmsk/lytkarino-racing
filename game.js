@@ -1708,7 +1708,12 @@ const viewMotion=rideMotion.pose;
 XM.wheel=DrivingWheel.create();
 function bodyTick(dt){lightTick();const delta=st.frontAngle||0;
  // Both model copies have the same axis in car space. The hands use this exact pose.
- const wheelInput=st.slide>.08?Math.max(-1,Math.min(1,delta/Math.max(.15,st.lastDelta))):st.steer;
+ const wheelInput=Math.max(-1,Math.min(1,delta/Math.max(.04,st.lastDelta||.63)));
+ // Only the displayed rim moves with the road. Never accumulate this in touch input.
+ const rim=swAng-Math.max(-8,Math.min(8,850*((st.rackKick||0)+(st.rutSteer||0))));
+ if(window.__swg&&swTick.angle!==rim){
+  window.__swg.setAttribute('transform','rotate('+rim.toFixed(1)+')');swTick.angle=rim;
+ }
  XM.wheel.update(window.__PLY?.dbgSteer??wheelInput,dt);
  swr.rotation.z=XM.wheel.angle;
  if(XM.sw){
@@ -1967,7 +1972,11 @@ if(mobile||Q.includes('touch')){const tc=document.getElementById('tc');tc.classL
   lv.addEventListener('touchend',le);lv.addEventListener('touchcancel',le);onInputReset(release);}
 }
 updGsel();{const m=/swa=(-?\d+)/.exec(Q);if(m){swAng=+m[1];swHeld=true;}}
-function swTick(dt){if(!swHeld)swAng*=Math.exp(-dt*(10+Math.min(10,Handling.groundSpeed(st)*.35)));if(Math.abs(swAng)<.3&&!swHeld)swAng=0;T.steer=Handling.touchSteer(swAng,Handling.groundSpeed(st));if(window.__swg&&swTick.angle!==swAng){window.__swg.setAttribute('transform','rotate('+swAng.toFixed(1)+')');swTick.angle=swAng;}}
+function swTick(dt){
+ if(!swHeld)swAng*=Math.exp(-dt*(10+Math.min(10,Handling.groundSpeed(st)*.35)));
+ if(Math.abs(swAng)<.3&&!swHeld)swAng=0;
+ T.steer=Handling.touchSteer(swAng,Handling.groundSpeed(st));
+}
 // ---------- wheel particles: dust puffs + dirt clods (sprite atlas), grass clippings, instanced low-poly gravel stones that bounce & settle, water spray in rain ----------
 // emission = speed x (1 + slip) x surface; pooled; counts scaled by preset; procedural textures
 const tyres=Tyres.create();
@@ -2274,7 +2283,7 @@ function cityStep(dt){
 }
 if(/ff=(\d+)/.test(Q)){const n=+/ff=(\d+)/.exec(Q)[1];for(let i=0;i<n;i++){step(1/60);{const k=st.v*3.6;window.__m=window.__m||{};[100,200,250,280].forEach(x=>{if(k>=x-.05&&!window.__m[x]){window.__m[x]=(i/60).toFixed(2);console.log('REACH',x,'kmh at',window.__m[x],'s');}});if(i%600==0)console.log('T',(i/60).toFixed(0),'kmh',k.toFixed(1),'g',st.g+1);if((DRIFT||HBT)&&i%30==0)console.log('D t',(i/60).toFixed(1),'kmh',k.toFixed(0),'beta',((st.beta||0)*57.3).toFixed(1),'yaw',st.r.toFixed(2),'slip',(st.slip||0).toFixed(2),'spin',(st.spin||0).toFixed(2),'steer',st.steer.toFixed(2),'rpm',st.rpm|0,'epb',st.epb,'held',st.held,'thr',st.thr.toFixed(2),'sel',st.sel,'on',st.on);}}}
 let LK=null;{const m=/view=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?(?:,([\d.]+))?/.exec(Q);if(m){const a=+(m[3]||0.8),k=+(m[4]||1.6);LK=[+m[1],+m[2],Math.cos(a)*k,Math.sin(a)*k,k];}}{const m=/lm=([^&]+)/.exec(Q);if(m){const n=decodeURIComponent(m[1]),b=C.b.find(b=>b.n&&b.n.includes(n));if(b){let cx=0,cz=0;b.p.forEach(q=>{cx+=q[0];cz+=q[1];});cx/=b.p.length;cz/=b.p.length;const ang=+(/ang=([-\d.]+)/.exec(Q)||[0,0.6])[1];LK=[cx,cz,Math.cos(ang),Math.sin(ang)];}}}
-let last=performance.now(),fr=0,cabinGear='';
+let last=performance.now(),fr=0,cabinGear='',cabinNext=0,cabinV=0;
 const physicsClock=SimulationClock.create();
 document.addEventListener('visibilitychange',()=>{cityClock.reset();physicsClock.reset();last=performance.now();});
 // static-transform freezer: top-level leaf meshes that never move skip per-frame matrix compose; any later move is detected same frame and applied
@@ -2353,8 +2362,10 @@ function frame(t){
  // A sandboxed iframe may explicitly disallow controller access.
  if(!frame.padDenied){
   // Optional standard haptics, rate limited and never required for input.
-  const pad=window.__drivingPad,feedback=Math.max(st.absPulse||0,st.wheelVibration||0,Math.abs(st.rutSteer||0)*115);
-  if(tour.c.feedback&&feedback>.22&&t>(frame.rumble||0)&&pad?.vibrationActuator?.playEffect){
+  const pad=window.__drivingPad,feedback=Math.max(st.absPulse||0,st.wheelVibration||0,
+    Math.abs(st.rutSteer||0)*115,Math.abs(st.rackKick||0)*145,
+    .61*(st.frontSlide||0),.48*(st.rearSlide||0));
+  if(!trial.paused&&!window.__bay?.active&&!window.__shop?.active&&tour.c.feedback&&feedback>.22&&t>(frame.rumble||0)&&pad?.vibrationActuator?.playEffect){
    frame.rumble=t+120;
    try{pad.vibrationActuator.playEffect('dual-rumble',{duration:75,weakMagnitude:Math.min(.6,feedback*.55),strongMagnitude:Math.min(.5,feedback*.25)})?.catch(()=>{});}catch{}
   }
@@ -2389,9 +2400,18 @@ function frame(t){
  const fv=baseFov+(lookBack?0:viewMotion.lens*4.2+viewMotion.pull);
  if(Math.abs(cam.fov-fv)>.02||(fv===baseFov&&cam.fov!==fv)){cam.fov=fv;cam.updateProjectionMatrix();}
  sun.position.set(st.x-80,tod===1?36:67,st.z-60);sun.target.position.set(st.x,0,st.z);
- if((fr++%(mobile?8:6)==0||cabinGear!==Powertrain.label(st))&&!chase){
-  cabinGear=Powertrain.label(st);drawDisp(Handling.groundSpeed(st),st.steer);
- }PF.m(3);// 7.5-10 Hz
+ fr++;
+ // Keep the canvas budget independent of frame rate. Redraw immediately
+ // on return to the cabin, a shift, stopping or a large speed change.
+ if(chase)cabinNext=0;
+ else{
+  const speed=Handling.groundSpeed(st),gear=Powertrain.label(st);
+  if(t>=cabinNext||gear!==cabinGear||Math.abs(speed-cabinV)>=1||(speed<.14)!==(cabinV<.14)){
+   cabinNext=t+(mobile?120:95);cabinV=speed;cabinGear=gear;
+   drawDisp(speed,st.steer);
+  }
+ }
+ PF.m(3);
  if(LK||topv)R.shadowMap.needsUpdate=true;if(LK){if(LK.c!==TREECH.length||window.__TG!==LK.tg){LK.tg=window.__TG;LK.c=TREECH.length;TREECH.forEach(g=>{const c=g.userData.c;g.visible=!window.__TG&&Math.hypot(c[0]-LK[0],c[1]-LK[1])<300*(g.userData.r||1);});}topCam.position.set(LK[0]+LK[2]*45,LK[4]<1?12:30,LK[1]+LK[3]*45);topCam.lookAt(LK[0],LK[4]<1?3:6,LK[1]);R.render(S,topCam);}else if(topv){const far=Q.includes("city");topCam.position.set(far?0:st.x-200,far?5200:300,far?2600:st.z+250);topCam.lookAt(far?0:st.x,0,far?-300:st.z);R.render(S,topCam);}else{__waterTick(dt);if(window.__recull){window.__recull=0;cullN=0;}if((cullN++)%15==0){for(const cell of cityCells.values())cell.visible=false;const R2=topv?4000:Math.min(S.fog.far+55,(mobile?260:340)*Math.max(.5,GSET.dist));TREECH.forEach(g=>{const c=g.userData.c;{const d=Math.hypot(c[0]-st.x,c[1]-st.z);g.visible=d<R2*(g.userData.r||1)*(IMP.ready&&g.userData.L&&IMP.mat[g.userData.k]&&g.userData.k!='bush'?1.3:1);if(g.visible&&g.userData.k&&IMP.ready&&IMP.mat[g.userData.k]&&g.userData.L){const im=PHV||d-(g.userData.rad||120)>GSET.imp*(1-.09*DRS.level)*(GSET.dist<1?Math.max(.6,GSET.dist):GSET.dist>=3?1.3:1);if(g.userData.im!==im){g.userData.im=im;if(im&&!g.userData.ip)IMP.attach(g);g.children.forEach(m=>{m.visible=!im;});}IMP.set(g,!!(g.visible&&g.userData.im));}else if(g.userData.ipr)IMP.set(g,false);_mwf(g);if(g.visible&&g.userData.k){const T=TT[g.userData.k],hi=d<(PCMAX?240:170)*(1-.09*DRS.level);if(g.userData.hi!==hi){g.userData.hi=hi;g.children.forEach(m=>{if(m.userData.ci!==undefined)m.geometry=hi?m.userData.hiG:m.userData.loG;if(!T.ns)m.castShadow=hi;});}}}});FURNCH.forEach(o=>{const c=o.userData.c;o.visible=Math.hypot(c[0]-st.x,c[1]-st.z)<(topv?4000:(o.userData.cd0?o.userData.cd0*GSET.dist:o.userData.cd||(mobile?170:PCMAX?345:240))*(1-.085*DRS.level));_mwf(o);});SMALL.forEach(o=>{const c=o.userData.c;o.visible=Math.hypot(c[0]-st.x,c[1]-st.z)<(topv?4000:280*Math.min(2,Math.max(.5,GSET.dist)));_mwf(o);});}if(cullN%15==1)CHUNKS.forEach(m=>{const c=m.geometry.boundingSphere.center;m.visible=Math.hypot(c.x-st.x,c.z-st.z)-m.geometry.boundingSphere.radius<(topv?3000:S.fog.far+60);_mwf(m);});if(cullN%15===1&&ground.userData.lod)ground.userData.lod(st.x,st.z,S.fog.far);
  PF.m(4);drsTick(elapsed);if(window.__PED&&__PED.tick)__PED.tick(dt);PF.m(5);if(window.__AMB&&__AMB.tick){try{__AMB.tick(dt);}catch(e){if((__AMB.err=(__AMB.err||0)+1)<3)console.error("AMB tick",e.stack);}}if(window.__NAV){__NAV.tick(dt);if(__NAV.hud)__NAV.hud();if(__NAV.arrived>0)__NAV.arrived-=dt;const e=document.getElementById('adrHud');if(e&&(__NAV.on||__NAV.arrived>0))e.textContent=__NAV.txt();}PF.m(6);
  // Keep the solar and lamp masks available throughout dusk. Their strength

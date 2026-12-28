@@ -11,6 +11,8 @@ const Touring=(()=>{
   let roll=0,omega=0,air=0,dy=0,bag=0;
   function repair(){
    flight=elapsed=vy=vp=vb=flutter=0;
+   s.bodyBank=s.bodyPitch=s.bankRate=s.pitchRate=s.rackShock=0;
+   s.contactLoad.fill(1);
    s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.vy=ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
@@ -25,6 +27,15 @@ const Touring=(()=>{
    const count=Math.ceil(dt*240),h=dt/count;
    const damping=[.89,1,1.13][s.mode]??1;
    const viscous=damping*(1+.23*sat((5-(s.brakeAmbient??19))/25));
+   // Inertia about the sprung body, scaled from the reference X5.
+   // Luggage aft of the rear seats adds pitch inertia as well as sag.
+   const car=s.vehicle,mass=s.mass||car?.mass||2420,sprung=mass-212;
+   const base=car?.base??2.975,cg=car?.cg??.56;
+   const rollI=1420*sprung/2208*(.72+.28*(cg/.56)**2);
+   const pitchI=4500*sprung/2208*(base/2.975)**2+Math.abs(s.payloadMoment||0)*.65;
+   const barScale=Math.sqrt(car?.spring??1);
+   const rollDamping=(1950+650*sat(speed/30))*viscous*rollI/1420;
+   let shock=0;
    for(let j=0;j<count;j++){
     const free=flight>0||Math.cos(roll)<.86;
     let force=0,torque=0,bank=0;
@@ -39,7 +50,7 @@ const Touring=(()=>{
     for(let i=0;i<4;i+=2){
      const l=wheels[i],r=wheels[i+1];
      const link=free||(s.missing&(3<<i))?0:
-       (l.stroke-r.stroke)*(i===0?12100:9700)+(l.closing-r.closing)*510;
+       barScale*((l.stroke-r.stroke)*(i===0?12100:9700)+(l.closing-r.closing)*510);
      l.barN=link;r.barN=-link;
     }
     for(let i=0;i<4;i++){
@@ -78,16 +89,28 @@ const Touring=(()=>{
     }
     const az=free?0:(s.along||0),ax=free?0:(s.alat||0);
     // Brake dive is positive pitch. Roll stiffness now comes from the links.
-    const sprung=(s.mass||2420)-212;
+    // Rapid one-sided movement reaches the rack. Reject heave and
+    // slow body roll. Average over wheel substeps, including rebound.
+    if(!free&&!(s.missing&3)){
+     const rate=wheels[0].closing-wheels[1].closing;
+     shock+=Math.sign(rate)*sat((Math.abs(rate)-.16)/1.8)/count;
+    }
     vy+=h*((force-(sprung+212-(s.vehicle?.mass??2420))*9.81)/sprung+(free?9.81:0));
-    vp+=h*(torque-(s.payloadMoment||0)*9.81-sprung*.55*az-15400*ride.pitch)/4500;
-    vb+=h*(bank+sprung*.56*ax-1800*vb)/1420;
+    vp+=h*(torque-(s.payloadMoment||0)*9.81-sprung*cg*az-15400*ride.pitch)/pitchI;
+    vb+=h*(bank+sprung*cg*ax-rollDamping*vb)/rollI;
     ride.y=Math.min(.11,Math.max(-.12,ride.y+h*vy));
     ride.pitch=Math.max(-.073,Math.min(.073,ride.pitch+h*vp));
     ride.bank=Math.max(-.104,Math.min(.104,ride.bank+h*vb));
+    // Do not accumulate velocity against a travel limit.
+    if(ride.y===.11&&vy>0||ride.y===-.12&&vy<0)vy=0;
+    if(Math.abs(ride.pitch)===.073&&ride.pitch*vp>0)vp=0;
+    if(Math.abs(ride.bank)===.104&&ride.bank*vb>0)vb=0;
     if(free){vy=vp=vb=0;ride.y*=1-8*h;ride.pitch*=1-8*h;ride.bank*=1-8*h}
    }
    ride.vy=vy;
+   s.bodyBank=ride.bank;s.bodyPitch=ride.pitch;
+   s.bankRate=vb;s.pitchRate=vp;
+   s.rackShock=shock;
   }
   function launch(spin,lift){
    if(flight>0||Math.abs(roll)>.1)return;

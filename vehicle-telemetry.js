@@ -9,6 +9,8 @@ const VehicleTelemetry=(()=>{
    snowKg:s.snowMass||0,couplingNm:[s.couplingF||0,s.couplingR||0],faults:s.diagnose?.()||[],
    frameStats:s.frameStats?{...s.frameStats}:null,
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
+   bodyBankRad:s.bodyBank,bodyPitchRad:s.bodyPitch,bankRadSec:s.bankRate,pitchRadSec:s.pitchRate,
+   rackEffort:s.rackEffort,rackKickRad:s.rackKick,frontSlide:s.frontSlide,rearSlide:s.rearSlide,
    grade:s.roadGrade,hillHoldSec:s.hillTime,tcCut:s.tractionCut,understeer:s.understeer,oversteer:s.oversteer,
    tyreProfile:s.rubber,frontBrakeShare:s.brakeBias,booster:s.booster,bas:s.bas,ebd:s.ebd,rutSteerRad:s.rutSteer,vaporLock:s.vaporLock,masterPressure:s.masterPressure,shaftReactionNm:s.shaftReaction,drive:s.fwd?"FWD":s.rwd?"RWD":"AWD",yawRate:s.r,steer:s.steer,throttle:s.thr,brake:s.brk,rpm:s.rpm,gear:s.g+1,selector:s.sel,
    transmission:s.transmission,clutch:s.clutch,clutchPedal:s.clutchPedal,slipRPM:s.slipRPM,converterLock:s.converterLock,
@@ -30,7 +32,7 @@ const VehicleTelemetry=(()=>{
    wheels:tyres.wheels.map((w,i)=>{
     const b=s.brakes[i],a=s.casings[i];
     return {wheel:labels[i],cleared:s.clearedTyres?.[i]||0,brine:s.saltedTyres?.[i]||0,steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
-     slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
+     lateralBreakaway:b.breakaway,slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,
      brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};

@@ -36,7 +36,12 @@ const Handling=(()=>{
     const assist=st?.steeringAssist??1;
     const rate=(x*current<0?23:returning?18+(caster-6.3)*ramp(Math.abs(speed),2,18):mode.rack*(1-.085*fast))*
       (1-.42*(1-assist)*(1-fast));
-    return blend(current,x,1-Math.exp(-dt*rate));
+    // The aligning moment resists turn-in, helps recentring and fades
+    // past peak slip. Never filter out an intentional correction.
+    const effort=(st?.rackEffort||0)*fast;
+    const catchSlide=(st?.rearSlide||0)*ramp(speed,4,14);
+    const gain=x*current<0?1+.19*catchSlide:returning?1+.17*effort:1-.21*effort;
+    return blend(current,x,1-Math.exp(-dt*rate*gain));
   }
 
   // A rounded peak and gradual falloff. The wider rear axle builds cornering
@@ -54,12 +59,13 @@ const Handling=(()=>{
   const brakeEfficiency=t=>1-.82*ramp(t,350,670);
   function resetBrakes(st){
     st.roadAngles=null;st.shaftReaction=0;
+    st.rackEffort=st.rackKick=st.rackShock=st.frontSlide=st.rearSlide=0;
     st.rutSteer=st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
     st.brakeBias=rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
       temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,valveTime:0,relief:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
-      fx:0,fy:0,capacity:0,alpha:0,driveNm:0,reactionNm:0,
+      fx:0,fy:0,capacity:0,alpha:0,breakaway:0,driveNm:0,reactionNm:0,
       wear:0,discWear:0,wet:0,damage:0,seized:0,sensor:true,
       load:0,force:0,torque:0,pressure:0,work:0,abs:false,locked:false,fade:1
     }));
@@ -205,7 +211,7 @@ const Handling=(()=>{
     const parked=handbrake&&!front;
     const R=b.radius,I=b.inertia;
     if((st.missing|st.jammed)&(1<<i)){
-      b.omega=b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=0;
+      b.omega=b.fx=b.fy=b.driveNm=b.reactionNm=b.breakaway=b.alpha=0;
       return;
     }
     const bias=st.lockMode===1?0:(front?st.frontBias:st.rearBias)||0;
@@ -252,7 +258,17 @@ const Handling=(()=>{
     b.reactionNm=-b.fx*R;
     const sideForce=parked?-.78*y/Math.max(.35,Math.hypot(u,y)):
       local*latScale*(b.locked?.08:1);
-    b.fy=cap*sideForce*reserve(b.fx,cap);
+    // Lateral breakaway is local. Build it over tread travel, then
+    // reattach more slowly on a flooded or cold, slippery patch.
+    const hydro=clamp(st.hydro?.[i]||0,0,1);
+    const excess=ramp(Math.abs(b.alpha),front?.084:.094,front?.185:.205);
+    const target=excess*ramp(Math.abs(x),3,9);
+    // A locked wheel can slide sideways too. Do not reduce its already
+    // limited force twice, or remember a contact that has lifted clear.
+    const tau=target>b.breakaway?.036:.058+.082*st.slick+.095*hydro;
+    b.breakaway=cap?blend(b.breakaway,target,1-Math.exp(-h/tau)):0;
+    const retention=1-b.breakaway*(.042+.065*st.slick+.072*hydro);
+    b.fy=cap*sideForce*reserve(b.fx,cap)*(parked||b.locked?1:retention);
   }
   function roadAngles(st,delta,rearDelta){
     const angles=st.roadAngles??=new Array(4);
@@ -321,6 +337,8 @@ const Handling=(()=>{
     prepBrakes(st,dt,speed);
     if(st.free){
       st.hillTime=st.tractionCut=st.understeer=st.oversteer=0;
+      st.rackEffort=st.rackKick=st.frontSlide=st.rearSlide=st.rutSteer=0;
+      for(const b of st.brakes)b.breakaway=0;
       for(const b of st.brakes)b.omega=(b.omega??0)*Math.exp(-1.35*dt);
       brakeHeat(st);
       // Conserve world-space velocity through yaw. Only body contact
@@ -382,7 +400,10 @@ const Handling=(()=>{
     const groove=(st.tyreContacts?.[0]?.rut||0)-(st.tyreContacts?.[1]?.rut||0);
     const target=st.competition?0:clamp(groove*.47,-.005,.005)*ramp(speed,3,12);
     st.rutSteer=blend(st.rutSteer||0,target,1-Math.exp(-dt*10));
-    const delta=clamp(rackInput*lockAngle+st.rutSteer+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-stop,stop);
+    // A kick is a small road-wheel angle, not another driver input.
+    const kick=st.competition?0:(st.rackShock||0)*.007*ramp(speed,2,11)*Math.sign(u);
+    st.rackKick=speed<.5?0:blend(st.rackKick||0,kick,1-Math.exp(-dt*(kick?36:19)));
+    const delta=clamp(rackInput*lockAngle+st.rutSteer+st.rackKick+((st.pull||0)+(st.offset||0))*ramp(speed,0,6)+Math.max(slide,.53*caster)*catchAngle,-stop,stop);
     const rearDelta=delta*(speed<16.7?-.09*(1-speed/16.7):.04*ramp(speed,16.7,26.7));
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
@@ -422,7 +443,7 @@ const Handling=(()=>{
       if(canSettle&&u*u+v*v+(rear*r)**2<.13**2){
         u=v=r=ax=ay=af=ar=0;
         for(const b of st.brakes){
-          b.omega=null;b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=0;
+          b.omega=null;b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=b.breakaway=0;
         }
         break;
       }
@@ -605,6 +626,13 @@ const Handling=(()=>{
       const connected=d?(1-d.axles[j])*(j<2?1:1-d.shaft):1;
       st.shaftReaction+=connected*st.brakes[j].reactionNm;
     }
+    const [fl,fr,rl,rr]=st.brakes;
+    const moving=ramp(Math.hypot(u,v),2,9);
+    st.frontSlide=moving*Math.max(fl.breakaway,fr.breakaway);
+    st.rearSlide=moving*Math.max(rl.breakaway,rr.breakaway);
+    const trail=Math.abs(fl.fy*(1-.85*fl.breakaway)+fr.fy*(1-.85*fr.breakaway));
+    const effort=clamp(trail/(mass*g*.46),0,1)*moving;
+    st.rackEffort=moving?blend(st.rackEffort||0,effort,1-Math.exp(-dt*16)):0;
     st.afR=af;st.arR=ar;
     // Reverse gear limits drive torque in the gearbox. Never clamp a
     // backwards slide to the powered reversing limit.

@@ -22,6 +22,13 @@ def smoke(browser, origin, output, portrait=False):
     page.add_init_script("""localStorage.setItem("x5gfxset",JSON.stringify({
         preset:'low',dres:0,gv:5,grade:0,cap:1,mir:0
     }))""")
+    page.add_init_script("""{
+      const ctx=CanvasRenderingContext2D.prototype,fill=ctx.fillText;
+      ctx.fillText=function(value,x,y,...rest){
+        if((this.canvas.width===1200||this.canvas.width===2048)&&x===150&&y===118)window.clusterKmh=Number(value);
+        return fill.call(this,value,x,y,...rest);
+      };
+    }""")
     page.goto(origin+"?on&notraffic",wait_until="domcontentloaded")
     run,wait=page.evaluate,page.wait_for_function
     wait("""window.__G?.XM?.cabOk&&__G.XM.ready&&window.__WX?.ws&&__ST.brakes
@@ -45,6 +52,8 @@ def smoke(browser, origin, output, portrait=False):
         assert v>1 and a*sign>1 and z*sign>.005 and pitch*sign>0
         wait(f"Math.abs(__G.cam.position.z-({initial}+__rideMotion.pose.z))<.0001")
         assert run(f"Math.abs(__G.cam.fov-({base}+__rideMotion.pose.lens*4.2+__rideMotion.pose.pull))<.021")
+        wait("window.clusterKmh===Math.round(Math.hypot(__ST.v,__ST.vl)*3.6)")
+        print(name,"cluster km/h",run("clusterKmh"))
         page.screenshot(path=output/f"{name}-cabin.jpg",quality=90)
         page.locator("#bCam").tap()
         wait("__G.chase&&Math.abs(__G.chaseCam.fov-(60+7*__rideMotion.pose.lens))<.011")
@@ -56,6 +65,25 @@ def smoke(browser, origin, output, portrait=False):
         page.locator("#bCam").tap()
         wait("!__G.chase")
         assert run("[__ST.x,__ST.z,__rideMotion.pose.z]")==[x,position,z]
+    # Use the normal steering input after braking. The telemetry panel
+    # must show the same completed step in both viewport orientations.
+    run("driveSteps('KeyA',18)")
+    print('turn',run("[__ST.v,__ST.alat,__ST.bodyBank,__ST.rackEffort,__ST.frontSlide,__ST.rearSlide]"))
+    assert run("__ST.alat>1&&__ST.bodyBank>0&&__ST.rackEffort>0")
+    page.locator("#telemetry").tap()
+    panel=page.locator("#gaugePanel")
+    section=panel.locator("section").filter(has_text="Крен кузова")
+    section.scroll_into_view_if_needed()
+    assert run("""()=>{
+      const group=Array.from(document.querySelectorAll('#gaugePanel section'))
+          .find(n=>n.innerText.includes('Крен кузова'));
+      const values=Array.from(group.querySelectorAll('b'),e=>e.innerText);
+      return values.length===6&&values[0].includes('вправо')&&
+        values[3]===Math.round(__ST.rackEffort*100)+'%'&&
+        group.scrollWidth<=group.clientWidth+1;
+    }""")
+    page.screenshot(path=output/"turn.jpg",quality=90)
+    page.locator("#closeGauges").tap()
     page.locator("#bRing").tap()
     button=page.locator("#ring button").filter(has_text="Инерция")
     for label,key in [('Спорт','2'),('Мягкая','3'),('Выкл','0'),('Обычная','1')]:
