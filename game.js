@@ -477,11 +477,12 @@ const waterM=new THREE.MeshPhongMaterial({color:0x2f5566,specular:0x8fb4c8,shini
 window.__fordDepth=Powertrain.waterMap(C.w||[],window.RIVER||[]);
 window.__waterTick=dt=>{wN.offset.x+=dt*.004;wN.offset.y+=dt*.0025;};
 PT('trees & lamps (i');// ---------- trees & lamps (instanced) ----------
-const trees=[],lamps=[],rs=[];
+const trees=[],rs=[];
+let lamps;
 C.t.forEach(t=>trees.push(t));
 major.forEach(r=>{for(let i=0;i<r.p.length-1;i++){const a=r.p[i],b=r.p[i+1],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<1)continue;const nx=-dz/L,nz=dx/L,o=r.w/2+4.5;
  for(let s=4;s<L-3;s+=8){const x=a[0]+dx/L*s,z=a[1]+dz/L*s;[1,-1].forEach(sd=>{if(rnd()<.8){const tx=x+nx*sd*(o+rnd()*2),tz=z+nz*sd*(o+rnd()*2);if(!hit(tx,tz))trees.push([tx,tz]);}if(rnd()<.6){const tx=x+nx*sd*(o+5+rnd()*4),tz=z+nz*sd*(o+5+rnd()*4);if(!hit(tx,tz))trees.push([tx,tz]);}if(rnd()<.7){const q=s+rnd()*8,tx=a[0]+dx/L*q+nx*sd*(o-1.5),tz=a[1]+dz/L*q+nz*sd*(o-1.5);if(!hit(tx,tz))trees.push([tx,tz,'bush']);}});}
- for(let s=10;s<L-5;s+=32){const x=a[0]+dx/L*s+nx*(r.w/2+1.2),z=a[1]+dz/L*s+nz*(r.w/2+1.2);if(!hit(x,z))lamps.push([x,z,Math.atan2(-nx,-nz)]);}}});
+}});
 // greenery: OSM green areas by type + courtyards, generated lazily per 250 m chunk around the car (see GREEN stream below)
 const GSTR={idx:{},CH:250,revision:0};{
  const GR=C.gr||C.g.map(p=>['p',p]);const bb=p=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;p.forEach(q=>{x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);z0=Math.min(z0,q[1]);z1=Math.max(z1,q[1]);});return[x0,x1,z0,z1];};
@@ -548,7 +549,12 @@ let vegetation;
  vegetation=RacingScenery.vegetation(G,ASM,inPoly);
  const bad=vegetation.blocked;
  window.__treeBad=bad;const n0=trees.length;for(let i=trees.length-1;i>=0;i--)if(bad(trees[i][0],trees[i][1],trees[i][2]=='bush'?2:0))trees.splice(i,1);
- for(let i=lamps.length-1;i>=0;i--){const l=G[cell(lamps[i][0],lamps[i][1])];if(l&&l.some(o=>o.t===0&&segD(lamps[i][0],lamps[i][1],o.A,o.B)[0]<o.m-3.3))lamps.splice(i,1);}
+ // Check both road datasets before accepting a pole. A blocked base
+ // can still be moved along the curb instead of leaving a dark gap.
+ lamps=NightDrive.placeLamps(major,roads,(x,z)=>{
+  const near=G[cell(x,z)];
+  return hit(x,z)||near?.some(o=>o.t===0&&segD(x,z,o.A,o.B)[0]<o.m-3.3);
+ });
  console.log('TREES kept',trees.length,'removed',n0-trees.length,'violations',trees.filter(t=>bad(t[0],t[1])).length);}
 // varied trees: birch, spruce, linden, poplar (instanced per type)
 const barkB=tex(cv(32,128,(g,w,h)=>{g.fillStyle='#e9e6de';g.fillRect(0,0,w,h);g.fillStyle='#2a2a2a';for(let i=0;i<40;i++)g.fillRect(rnd()*w,rnd()*h,4+rnd()*10,1+rnd()*2);}));
@@ -928,6 +934,7 @@ if(PH.ph_pion3)RacingGraphics.patch(PH.ph_pion3,'pioneer-address',sh=>{
    }`);
 });
 const pole=new THREE.InstancedMesh(new THREE.CylinderGeometry(.07,.1,7,6).translate(0,3.5,0),new THREE.MeshLambertMaterial({color:0x55585c}),lamps.length);
+const streetHeadOff=new THREE.Color(0x959da3),streetHeadOn=new THREE.Color(0xffedc2),streetHeadDark=new THREE.Color(0x222631);
 const head=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.15,1.6).translate(0,7,.7),new THREE.MeshBasicMaterial({color:0x959da3}),lamps.length);
 lamps.forEach((l,i)=>{M.makeRotationY(l[2]).setPosition(l[0],0,l[1]);pole.setMatrixAt(i,M);head.setMatrixAt(i,M);});pole.castShadow=true;pole.layers.enable(4);head.layers.enable(4);S.add(pole,head);
 PT('junctions,');// ---------- junctions, curbs/sidewalks, traffic lights, signs, crossings, bus stops ----------
@@ -2425,6 +2432,9 @@ function frame(t){
  lanterns.visible=sunlight>0&&!tour.outage;
  if(lanterns.visible)lanterns.material.uniforms.viewportHeight.value=R.domElement.height;
  if(SKY.tick)SKY.tick(Math.min(dt,.05));if(skySample)blendSky();EXH.tick(Math.min(dt,.05));SGN.tick(Math.min(dt,.05));COLX.tick(Math.min(dt,.05));fluidStains.render(dt,WX.w);WPT.tick(Math.min(dt,.05));window.__CURB&&__CURB.tick(dt);featTick(dt);weatherTick(dt);
+ const supply=street.U.streetLamps.value;
+ head.material.color.copy(streetHeadOff).lerp(streetHeadDark,Math.min(1,sunlight)).lerp(streetHeadOn,supply);
+ if(window.__entLamp)__entLamp.emissiveIntensity=tour.outage?0:.05+1.55*supply;
  nightCity?.tick(dt,st,sunlight,WX.w>=3?0:window.__ROADU.uWetA.value,street.U.streetLamps.value,DRS.level,
    !chase&&!window.__PLY?.foot&&!window.__shop?.active&&!window.__bay?.active,window.__fleetShapes,WX.ws?.material.uniforms);
  postTick(dt);audioUpd(dt);uiTick();bodyTick(dt);tour.tick(dt);fxTick(dt);if(R.shadowMap.enabled&&(shF++%((PCMAX?1:GSET.shadow>=3?2:3)+DRS.level)==0))R.shadowMap.needsUpdate=true;PF.m(7);if(window.__PLY&&__PLY.tick)__PLY.tick(dt);if(!/nofrz/.test(Q))frzTick();ibsTick();PF.m(8);
@@ -2515,7 +2525,7 @@ function applyTod(){const t=TOD[tod];if(typeof ambApply=='function')ambApply();i
  hemi.intensity=t.hemi;
  hemi.color.setHex([0xe4f2ff,0xb4ccff,0x91b8ff][tod]);
  hemi.groundColor.setHex([0x817d60,0x937466,0x555d74][tod]);
-}head.material.color.setHex(tod===2?0xffedc2:tod===1?0xffdaa0:0x959da3);
+}
  lightsUpd();{const bt=document.getElementById('bTod');bt.innerHTML=ICO('tod')+'<i>'+t.n+'</i>';}try{if(WX.L)weatherApply();}catch(e){}}
 // light switch: 0 Off/DRL, 1 Auto, 2 Low, 3 High (+ flash-to-pass, auto high beam in Auto)
 const HB={lm:+((/[?&]beam=(\d)/.exec(Q)||[0,1])[1]),hi:false,flash:false,latch:false,gT:0};
@@ -2940,7 +2950,7 @@ const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
 if(!canvasMode){
- WX.air=RoadAir.create(THREE,S,mobile,roads,street.U);
+ WX.air=RoadAir.create(THREE,S,mobile,roads,street.U,nightCity?.nearby);
  driveFx.transient.push(WX.air.trails);
 }
 const snowbanks=Snowbanks.create(THREE,S,mobile,roads,window.__CURB,street.U,trees,vegetation.blocked,vegetation.grass);
@@ -3118,6 +3128,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  pits.tick(st,WX.w,0,WX.rainLevel??w,street.U.powderDepth.value);
  traces.render();
  winterScene.tick(WX.w,WX.t,st,traffic.cars,DRS.level,R.domElement.height,GSET.rain);
+ street.U.rainFlux.value=WX.w<3?Math.min(1,strength*.5):0;
  WX.air?.render(WX.w,st,tour.c.mist,DRS.level);
  // The passing squall also softens the sunset, including at the lowest budget.
  if(snowing&&SKY.U)SKY.U.uW.value.w=.6+.32*(st.blizzard||0);

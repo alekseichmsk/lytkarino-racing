@@ -52,6 +52,18 @@ def smoke(browser, origin, output, portrait=False):
 
     print(run("[__G.R.getContext().getParameter(7938),__ST.nightDrive,__WX.w,__WX.wm,__G.chase,__ST.on]"))
     assert run("__ST.nightDrive&&__WX.w===1&&__WX.wm===4&&__G.chase&&__ST.on")
+    run("""()=>{
+      window.shaft=__SC.getObjectByName('Street light scattering');
+      window.haze=__SC.getObjectByName('Road mist');
+      window.outageDesc=Object.getOwnPropertyDescriptor(__tour,'outage');
+    }""")
+    wait("shaft.visible&&haze.visible&&shaft.geometry.instanceCount>0")
+    print("rain mist",run("[haze.material.uniforms.density.value,shaft.geometry.instanceCount]"))
+    assert run("shaft.geometry.instanceCount<=36&&shaft.material.uniforms.streetLamps.value===1")
+    run("Object.defineProperty(__tour,'outage',{configurable:true,get:()=>true})")
+    wait("!shaft.visible&&shaft.material.uniforms.streetLamps.value===0&&haze.visible")
+    run("Object.defineProperty(__tour,'outage',outageDesc)")
+    wait("shaft.visible&&shaft.material.uniforms.streetLamps.value===1")
     photo('chase')
     print(run("""()=>{
       const s=__ST;
@@ -76,6 +88,7 @@ def smoke(browser, origin, output, portrait=False):
     wait("__ST.nightDrive&&!__ST.winterDrive&&__WX.w===1")
     menu("Ночной город")
     wait("!__ST.nightDrive&&__WX.w===0&&__WX.wm===0&&!nr.count")
+    wait("!shaft.visible&&shaft.material.uniforms.streetLamps.value===0")
     menu("Ночной город")
     page.keyboard.press("y")
     wait("!__ST.nightDrive&&__WX.w===2")

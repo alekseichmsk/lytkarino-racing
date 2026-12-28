@@ -625,7 +625,7 @@ const RacingGraphics = (() => {
       panelSnow:{value:new THREE.Vector4()},panelIce:{value:new THREE.Vector4()},
       serviceMap:{value:null},serviceTile:{value:new THREE.Vector3()},
       powderMap:{value:null},powderTile:{value:new THREE.Vector3()},powderDepth:{value:0},
-      winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
+      winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},rainFlux:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
       beamStrength:{value:0},highBeam:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
@@ -826,7 +826,7 @@ const RacingGraphics = (() => {
             uniform sampler2D cityBlock;
             uniform sampler2D waterImage;
             uniform mat4 waterVP;
-            uniform float waterMix,rainClock;
+            uniform float waterMix,rainClock,rainFlux;
             uniform vec4 beamPose;
             uniform float beamStrength;uniform vec4 lampHealth;
           ` : ''}
@@ -894,14 +894,14 @@ const RacingGraphics = (() => {
               float grit = clamp((aRough-.77)*3.7,-.52,.52);
               vec2 ripple = vec2(an-.5,grit);
               // Rain rings disturb only the close, deep puddles.
-              if(aPud>.15 && dot(viewRay,viewRay)<625. && winter<.5){
+              if(rainFlux>.001 && aPud>.15 && dot(viewRay,viewRay)<625. && winter<.5){
                 vec2 cell=streetCoord*2.35;
                 vec3 r=texture2D(uNzA,(floor(cell)+.5)/64.).rgb;
                 vec2 d=fract(cell)-.5-(r.xy-.5)*.49;
                 float age=fract(r.z+rainClock*(.86+.44*r.y));
                 float crest=length(d)-age*.29;
                 float ring=(1.-smoothstep(.0,.032,abs(crest)))*(1.-age)*aPud;
-                ripple+=d*ring*5.;
+                ripple+=d*ring*(6.*rainFlux);
               }
               vec2 lo = tileUV+(slope*(2.7+grit*2.1)+ripple*.95)/160.;
               vec2 hi = tileUV+(slope*(6.9+grit*6.2)+ripple*1.28)/160.;
@@ -912,18 +912,22 @@ const RacingGraphics = (() => {
               vec2 lowEdge = abs(lo-.5);
               low *= 1.-smoothstep(.37,.499,max(lowEdge.x,lowEdge.y));
               float film = uWetA*(.38+.62*grazing*grazing)*(.51+1.06*aPud-.36*grit);
+              // Wind-ruffled puddles lose definition before their film dries.
+              float disturbance=rainFlux*(.08+.18*aPud);
+              film*=1.-.38*disturbance;
               float cover = max(low.r,high.r*reach);
               vec3 wash = citySky*(1.-.85*cover)*vec3(.62,.78,.96);
               float windows = low.g*.67+high.g*.52*reach;
               float glint = high.b*2.35*reach+low.b*.93;
-              vec3 shine = vec3(1.,.55,.215)*streetLamps*(windows+glint);
+              vec3 glassTone=mix(vec3(1.,.58,.29),vec3(.48,.67,1.),smoothstep(.42,.64,an));
+              vec3 shine=streetLamps*(glassTone*windows+vec3(1.,.55,.215)*glint);
               float detail=0.;
               if(waterMix>.0){
                 vec4 clip=waterVP*vec4(streetCoord.x,.07,streetCoord.y,1.);
                 vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
                 vec2 border=abs(uv-.5);
                 detail=(1.-smoothstep(.42,.5,max(border.x,border.y)))*step(.0,clip.w);
-                float blur=clamp(.74-aPud*.72+grit*.47,.065,.84);
+                float blur=clamp(.69-aPud*.72+grit*.47+disturbance,.055,.89);
                 vec2 warp=ripple*vec2(.012,.054)*blur;
                 vec3 reflected=texture2D(waterImage,uv+warp,blur*1.45).rgb;
                 wash=mix(wash,reflected*1.14,detail);
@@ -962,7 +966,7 @@ const RacingGraphics = (() => {
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     const material = new THREE.ShaderMaterial({
       transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-      uniforms:{ streetLamps:U.streetLamps, viewportHeight:{value:1} },
+      uniforms:{ streetLamps:U.streetLamps, rainFlux:U.rainFlux, viewportHeight:{value:1} },
       vertexShader:`
         uniform float viewportHeight;
         varying float strength;
@@ -974,13 +978,15 @@ const RacingGraphics = (() => {
           if(strength<=0.)gl_Position=vec4(2.,2.,2.,1.);
         }`,
       fragmentShader:`
-        uniform float streetLamps;
+        uniform float streetLamps,rainFlux;
         varying float strength;
         void main(){
           vec2 p=gl_PointCoord-.5;
           float d=dot(p,p);
           float glow=.105*exp(-12.*d)+.34*exp(-38.*d)+1.35*exp(-320.*d);
           glow+=.18*exp(-abs(p.x)*6.-abs(p.y)*104.);
+          glow+=rainFlux*(.15*exp(-15.*d)+.32*exp(-47.*d));
+          glow*=1.-smoothstep(.165,.25,d);
           gl_FragColor=vec4(1.,.705,.35,glow*strength*streetLamps);
         }`
     });

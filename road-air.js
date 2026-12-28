@@ -112,7 +112,7 @@ const RoadAir=(()=>{
     }
     return {step,pool,reset,get live(){return live;}};
   }
-  function create(T,scene,mobile,road,U){
+  function create(T,scene,mobile,road,U,nearby){
     const dust=powder(mobile,road);
     const uniforms={
       roofPose:U.roofPose,roofSize:U.roofSize,beam:U.beamPose,power:U.beamStrength,
@@ -191,6 +191,70 @@ const RoadAir=(()=>{
         gl_FragColor=vec4(colour,alpha);
         #include <encodings_fragment>
       }`,4);
+    // Integrate shafts on a few vertical sections through each nearby light.
+    // Each section is depth-tested against cars, walls and foliage. The apex
+    // shares the bulb coordinates with the road glint and the cabin lighting.
+    const shafts=quad(),limit=mobile?12:24,sections=mobile?3:5;
+    const source=new T.InstancedBufferAttribute(new Float32Array(limit*sections*4),4);
+    shafts.setAttribute('bulb',source.setUsage(T.DynamicDrawUsage));
+    const beams=batch('Street light scattering',shafts,`
+      attribute vec4 bulb;
+      varying vec3 world;
+      varying vec3 local;
+      varying float amount;
+      void main(){
+        vec2 normal=normalize(cameraPosition.xz-bulb.xy+vec2(.0001));
+        vec2 side=vec2(-normal.y,normal.x);
+        float down=6.81*(1.-uv.y);
+        float radius=.43+down*.84;
+        vec2 offset=vec2(position.x*2.,bulb.z);
+        world=vec3(bulb.x,6.89-down,bulb.y);
+        world.xz+=radius*(offset.x*side+offset.y*normal);
+        local=vec3(offset,down);
+        amount=bulb.w;
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,CityWeather.coverShader+`
+      uniform sampler2D noiseMap;
+      uniform vec2 drift;
+      uniform float streetLamps;
+      varying vec3 world,local;
+      varying float amount;
+      void main(){
+        float r2=dot(local.xy,local.xy);
+        if(r2>=1.||sheltered(world))discard;
+        float profile=(1.-smoothstep(.0,1.,r2))*(.48+exp(-5.*r2));
+        float falloff=(1.-smoothstep(4.7,6.81,local.z))/(1.+.51*local.z);
+        float fog=texture2D(noiseMap,(world.xz-.39*drift)/24.+world.y*vec2(.021,.044)).g;
+        float scatter=profile*falloff*amount*streetLamps*(.48+fog);
+        gl_FragColor=vec4(1.,.68,.34,scatter);
+      }`,5);
+    beams.material.blending=T.AdditiveBlending;
+    const nearest=new Array(limit),ranges=new Float32Array(limit);
+    function lamps(s,level,opacity){
+      beams.visible=false;shafts.instanceCount=0;
+      if(!nearby||level>=3||opacity<=.001||!U.streetLamps.value)return;
+      const budget=limit>>level,count=level===0?sections:3;
+      const max=level===0?62:45;
+      let n=0;
+      for(const lamp of nearby(s.x,s.z)){
+        const d=(lamp.x-s.x)**2+(lamp.z-s.z)**2;
+        if(d>=max*max||(n===budget&&d>=ranges[n-1])||road.roof?.(lamp.x,lamp.z))continue;
+        let j=Math.min(n,budget-1);
+        while(j&&ranges[j-1]>d){
+          ranges[j]=ranges[j-1];nearest[j]=nearest[j-1];j--;
+        }
+        nearest[j]=lamp;ranges[j]=d;n=Math.min(budget,n+1);
+      }
+      let k=0;
+      for(let i=0;i<n;i++){
+        const p=nearest[i],fade=clamp((max-Math.sqrt(ranges[i]))/16);
+        for(let j=0;j<count;j++){
+          source.setXYZW(k++,p.x,p.z,(2*j+1)/count-1,opacity*fade/count);
+        }
+      }
+      shafts.instanceCount=k;beams.visible=k>0;
+      if(k)source.needsUpdate=true;
+    }
     const center=new T.InstancedBufferAttribute(new Float32Array(dust.pool.length*4),4);
     const param=new T.InstancedBufferAttribute(new Float32Array(dust.pool.length*3),3);
     sprites.setAttribute('cloud',center.setUsage(T.DynamicDrawUsage));
@@ -225,12 +289,18 @@ const RoadAir=(()=>{
     function render(w,s,manual,level){
       const snow=w===3,storm=snow?s.blizzard||0:0;
       const base=snow?(.048+.115*storm)*(s.flurry??1):0;
-      uniforms.density.value=Math.max(manual?.19:0,base);
+      const rain=w<3?clamp((s.rainfall??w)/2):0;
+      // Clear nights keep just the existing lens halos. Drizzle is mostly
+      // visible in direct light, a downpour also reduces forward contrast.
+      const wetAir=rain*(.034+.05*rain);
+      uniforms.density.value=Math.max(manual?.19:0,base,wetAir);
+      lamps(s,level,Math.min(.84,uniforms.density.value*4.4+.39*rain));
       uniforms.gust.value=storm;
       uniforms.drift.value.set(s.driftX||0,s.driftZ||0);
       const n=(mobile?[8,7,5,4,0]:[13,11,8,6,0])[Math.min(4,level)];
       mist.visible=n>0&&uniforms.density.value>.001;
-      layers.instanceCount=uniforms.slices.value=n;
+      const lightRain=rain>0&&!manual;
+      layers.instanceCount=uniforms.slices.value=lightRain?Math.min(n,mobile?4:7):n;
       trails.visible=snow&&level<4&&dust.live>0;
       if(!trails.visible)return;
       let i=0;
@@ -242,7 +312,7 @@ const RoadAir=(()=>{
       }
       sprites.instanceCount=i;center.needsUpdate=param.needsUpdate=true;
     }
-    return {step:dust.step,render,mist,trails,reset:dust.reset};
+    return {step:dust.step,render,mist,beams,trails,reset:dust.reset};
   }
   return {create,powder};
 })();

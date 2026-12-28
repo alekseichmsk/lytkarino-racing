@@ -106,3 +106,44 @@ test('the closest strong sources follow replay traffic, turn off in chase and re
  tick(.05,s,2,.7,1,0,false,null,glass);
  assert.ok(!pole.w&&!head.w);
 });
+
+test('short map segments keep continuous spacing and cables stay on one curb',()=>{
+ const line=p=>N.placeLamps([{p,w:8}],roadFree,clear);
+ const roadFree={covers:()=>false};
+ const whole=line([[0,0],[120,0]]);
+ const split=line(Array.from({length:25},(_,i)=>[i*5,0]));
+ assert.deepEqual(whole,split);
+ assert.equal(split.length,7);
+ assert.ok(split.some(([,z])=>z>0)&&split.some(([,z])=>z<0));
+ for(const [,z,h] of split)assert.ok(z*Math.cos(h)<0);
+ assert.equal(N.placeLamps([{p:[[0,0],[120,0]],w:8}],roadFree,()=>true).length,0);
+});
+test('city lamp bases clear the full road network including intersections and overlapping ways',()=>{
+ const map={window:{}};
+ runInNewContext(src('data'),map);
+ const R=runInNewContext(src('roads')+'\nRoadSpace');
+ const ways=map.window.CITY.r,asphalt=R.index(ways);
+ const lights=N.placeLamps(ways,asphalt,clear);
+ assert.ok(lights.length>200);
+ const seen=new Set();
+ for(const [x,z] of lights){
+  assert.ok(!asphalt.covers(x,z,.45));
+  const key=x+','+z;
+  assert.ok(!seen.has(key));seen.add(key);
+ }
+ const lenina=lights.filter(([x,z])=>x>=160&&x<=285&&Math.abs(z+132)<7);
+ assert.ok(lenina.some(([,z])=>z<-135)&&lenina.some(([,z])=>z>-129));
+ console.log('lamp candidates',lights.length,'on Lenina test stretch',lenina.length);
+});
+test('streaks shorten at the edge of cover, retain the mirror point and fade with the film',()=>{
+ const normal=setup([] ,[[0,36,0]]);
+ const limit=N.bounce(1.35,6.89)*36.85+1;
+ const clipped=setup([],[[0,36,0]],{...road,roof:(x,z)=>z>limit&&z<20});
+ normal.draw();clipped.draw();
+ const m=new T.Matrix4(),other=new T.Matrix4();
+ normal.streak.getMatrixAt(0,m);clipped.streak.getMatrixAt(0,other);
+ assert.equal(other.elements[14],m.elements[14]);
+ assert.ok(other.elements[10]<m.elements[10]);
+ normal.draw(.23);normal.streak.getMatrixAt(0,other);
+ assert.ok(other.elements[10]<m.elements[10]);
+});

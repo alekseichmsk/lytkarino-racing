@@ -79,3 +79,26 @@ test('fog uses shared lamp uniforms, world drift and separate quality budgets in
  air.render(0,s,false,0);assert.ok(!air.mist.visible&&!air.trails.visible);
  air.render(0,s,true,0);assert.ok(air.mist.visible&&!air.trails.visible);
 });
+test('rain shafts follow the nearest bulbs, fade with the storm, respect roofs and release on blackout',()=>{
+ const scene=new T.Scene();scene.fog=new T.Fog(0x6677aa,22,180);
+ const U={streetLamps:{value:1},cityFill:{value:.2}};
+ const lamps=Array.from({length:42},(_,i)=>({x:42-i,z:0}));
+ const air=RoadAir.create(T,scene,true,{roof:x=>x===1},U,()=>lamps);
+ const mesh=air.beams,g=mesh.geometry,bulb=g.attributes.bulb;
+ const s={x:0,z:0,rainfall:1};
+ air.render(1,s,false,0);
+ assert.ok(mesh.visible&&air.mist.visible);
+ assert.equal(g.instanceCount,36);assert.equal(bulb.getX(0),2);
+ assert.equal(mesh.material.uniforms.streetLamps,U.streetLamps);
+ const rain=bulb.getW(0);
+ s.rainfall=2;air.render(2,s,false,0);
+ assert.ok(bulb.getW(0)>rain);
+ air.render(2,s,false,2);assert.equal(g.instanceCount,9);
+ air.render(2,s,false,3);assert.ok(!mesh.visible);
+ U.streetLamps.value=0;air.render(2,s,false,0);
+ assert.ok(!mesh.visible&&g.instanceCount===0&&air.mist.visible);
+ U.streetLamps.value=1;s.rainfall=0;air.render(0,s,false,0);
+ assert.ok(!mesh.visible&&!air.mist.visible);
+ air.render(0,s,true,0);assert.ok(mesh.visible);
+ s.x=300;air.render(0,s,true,0);assert.ok(!mesh.visible);
+});

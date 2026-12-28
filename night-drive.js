@@ -4,6 +4,45 @@ const NightDrive=(()=>{
   const sat=x=>Math.min(1,Math.max(0,x));
   const smooth=x=>{const t=sat(x);return t*t*(3-2*t);};
   const gridKey=(x,z)=>x*65536+z;
+  // Carry the spacing through bends. Restarting at every vertex left
+  // whole blocks dark on OSM ways made up of short segments.
+  function placeLamps(ways,road,hit){
+    const lamps=[],cells=new Map();
+    function crowded(x,z){
+      const a=Math.floor(x/16),b=Math.floor(z/16);
+      for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
+        const group=cells.get(gridKey(i,j));
+        if(group)for(const p of group)if((x-p[0])**2+(z-p[1])**2<144)return true;
+      }
+      return false;
+    }
+    for(const {p,w} of ways){
+      if(w<6)continue;
+      // Keep each curb in order so that overhead cables never zigzag.
+      for(const side of w>=8?[1,-1]:[1]){
+        let next=side>0?9:27;
+        for(let i=1;i<p.length;i++){
+          const [x,z]=p[i-1],dx=p[i][0]-x,dz=p[i][1]-z,len=Math.hypot(dx,dz);
+          if(!len)continue;
+          const nx=-dz*side/len,nz=dx*side/len;
+          for(;next<len;next+=w>=8?36:32){
+            for(const offset of [0,3,-3,6,-6]){
+              const along=next+offset;
+              if(along<0||along>len)continue;
+              const X=x+dx*along/len+nx*(w/2+1.45),Z=z+dz*along/len+nz*(w/2+1.45);
+              if(road.covers(X,Z,.45)||hit(X,Z)||crowded(X,Z))continue;
+              const light=[X,Z,Math.atan2(-nx,-nz)];
+              const key=gridKey(Math.floor(X/16),Math.floor(Z/16));
+              if(!cells.has(key))cells.set(key,[]);
+              cells.get(key).push(light);lamps.push(light);break;
+            }
+          }
+          next-=len;
+        }
+      }
+    }
+    return lamps;
+  }
   function streetGrid(lamps){
     const cells=new Map();
     for(const [x,z,h] of lamps){
@@ -138,8 +177,17 @@ const NightDrive=(()=>{
       const t=bounce(eye.y,y);
       const X=eye.x+dx*t,Z=eye.z+dz*t;
       if(!road.covers(X,Z,-.09)||road.roof?.(X,Z))return;
-      const length=Math.min(pole?13:8,dist*.43)*(1+.33*wet);
-      const width=(pole?.84:.45)+.012*dist;
+      let length=Math.min(pole?13:8,dist*.43)*(.68+.72*wet);
+      // Keep the mirror point fixed as the car approaches the kerb.
+      const width=(pole?.91:.45)+.012*dist;
+      const ux=dx/dist,uz=dz/dist;
+      for(let i=1;i<=4;i++){
+        const step=length*i/8;
+        const ax=X+ux*step,az=Z+uz*step,bx=X-ux*step,bz=Z-uz*step;
+        if(!road.covers(ax,az,-.12)||!road.covers(bx,bz,-.12)||road.roof?.(ax,az)||road.roof?.(bx,bz)){
+          length*=i/5;break;
+        }
+      }
       mat.makeRotationY(Math.atan2(dx,dz)).scale(size.set(width,1,length)).setPosition(X,.086,Z);
       rgb.setHex(colour);
       add(streak,gain*wet*(1-smooth((dist-28)/34)));
@@ -201,7 +249,7 @@ const NightDrive=(()=>{
         else head.w=0;
       }
     }
-    return {tick,draw,glow,streak};
+    return {tick,draw,glow,streak,nearby};
   }
-  return {streetGrid,bounce,facing,sample,cabin,create};
+  return {placeLamps,streetGrid,bounce,facing,sample,cabin,create};
 })();
