@@ -995,51 +995,74 @@ const RacingGraphics = (() => {
     return m;
   }
 
-  // The same quad carries dry light spill and longer reflections on wet roads.
-  function tailPool(car,U) {
-    function imprint(wet){
-      return new THREE.CanvasTexture(stamp(128,g=>{
-        let seed=57;
-        const rand=()=> (seed=seed*16807%2147483647)/2147483647;
-        for(const x of [42,86]){
-          g.save();
-          g.translate(x,wet?78:64);
-          g.scale(wet?.52:1,wet?1.58:1);
-          const grad=g.createRadialGradient(0,0,0,0,0,31);
-          grad.addColorStop(0,'#ff240e');
-          grad.addColorStop(.46,'rgba(242,16,5,.42)');
-          grad.addColorStop(1,'rgba(230,13,4,0)');
-          g.fillStyle=grad;
-          g.fillRect(-32,-32,64,64);
-          g.restore();
-        }
-        if(wet){
-          g.globalCompositeOperation='destination-out';
-          for(let i=0;i<1800;i++){
-            g.fillStyle='rgba(0,0,0,'+rand()*.6+')';
-            g.fillRect(rand()*128,rand()*128,1+rand()*7,1);
-          }
-        }
-      }));
-    }
-    const dry=imprint(false),wet=imprint(true);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(4,7).rotateX(-Math.PI/2),
-      new THREE.MeshBasicMaterial({map:dry,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
-    m.visible=false;
-    m.material.onBeforeCompile=sh=>{
-      sh.uniforms.lampHealth=U?.lampHealth||{value:new THREE.Vector4(1,1,1,1)};
-      sh.fragmentShader='uniform vec4 lampHealth;\n'+sh.fragmentShader.replace('#include <output_fragment>',
-        'outgoingLight*=mix(lampHealth.w,lampHealth.z,smoothstep(.43,.57,vUv.x));\n#include <output_fragment>');
+  // The closest edge of the receiver is behind the bumper in car space.
+  // The two lights have independent mirror points and damage masks.
+  function tailPool(car,U){
+    const lens=new THREE.Vector3();
+    const uniforms={
+      lens:{value:lens},lampHealth:U.lampHealth,lamps:{value:null},
+      film:{value:0},ambient:{value:0}
     };
-    m.userData.cabM=true;
-    m.position.set(0,.09,-2.85);
-    m.renderOrder=4;
-    car.add(m);
-    return function update(visible,rain,intensity,ride=0){
-      m.position.y=.09-ride;
-      m.visible=visible;
-      m.material.map=rain?wet:dry;
-      m.material.opacity=intensity*(rain?1.56:1);
+    const mat=new THREE.ShaderMaterial({
+      uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+      vertexShader:`
+        uniform vec3 lens;
+        varying vec2 ground,asphalt,leftSpot,rightSpot;
+        varying float facing;
+        void main(){
+          vec3 eye=cameraPosition-modelMatrix[3].xyz;
+          vec2 viewer=vec2(dot(eye,modelMatrix[0].xyz),-dot(eye,modelMatrix[2].xyz));
+          float k=lens.y/(max(.1,eye.y)+lens.y);
+          leftSpot=mix(vec2(lens.x,lens.z),viewer,k);
+          rightSpot=mix(vec2(-lens.x,lens.z),viewer,k);
+          facing=smoothstep(.05,.78,viewer.y/max(.1,length(viewer)));
+          vec4 world=modelMatrix*vec4(position,1.);
+          ground=vec2(position.x,-position.z);
+          asphalt=world.xz;
+          gl_Position=projectionMatrix*viewMatrix*world;
+        }`,
+      fragmentShader:`
+        uniform vec4 lampHealth,lamps;
+        uniform float ambient,film;
+        uniform vec3 lens;
+        varying vec2 ground,asphalt,leftSpot,rightSpot;
+        varying float facing;
+        float glow(vec2 spot,float x,float grain){
+          vec2 d=(ground-vec2(x,.56))/vec2(.37,.58);
+          float spill=.067*lamps.w*exp(-dot(d,d)*1.55);
+          vec2 q=(ground-spot)/vec2(.155+.065*film,.39+.6*film);
+          q.x+=(grain-.5)*.58;
+          float streak=exp(-dot(q,q)*1.45)*(.27+.98*grain);
+          return spill+film*facing*streak*(.054*lamps.z+.27*lamps.w);
+        }
+        void main(){
+          vec2 cell=floor(asphalt*48.);
+          float grain=fract(52.982*fract(dot(cell,vec2(.06711,.005837))));
+          float k=lampHealth.z*glow(leftSpot,lens.x,grain)
+                 +lampHealth.w*glow(rightSpot,-lens.x,grain);
+          float fade=smoothstep(.0,.29,ground.y)*(1.-smoothstep(2.32,3.3,ground.y))
+                    *(1.-smoothstep(1.42,2.,abs(ground.x)));
+          gl_FragColor=vec4(1.,.055,.024,k*fade*ambient);
+        }`
+    });
+    const geometry=new THREE.PlaneGeometry(4,3.3).rotateX(-Math.PI/2).translate(0,0,-1.65);
+    const mesh=new THREE.Mesh(geometry,mat);
+    mesh.name='Rear lamp reflections';mesh.visible=false;
+    mesh.userData.cabM=true;mesh.renderOrder=4;
+    car.add(mesh);
+    return function update(visible,lamps,film,ambient,ride,shape){
+      // X5 dimensions are measured from the mesh in bmw.js. Imported
+      // vehicles expose their own tail lens centres and body bounds.
+      const rear=shape?.userData.lenses?.[1];
+      const edge=(shape?.boundingBox?.min.z??-2.46)-.06;
+      mesh.position.set(0,.089-ride,edge);
+      lens.set(rear?.x??.728,(rear?.y??1.107)-mesh.position.y,edge-(rear?.z??-2.278));
+      uniforms.lamps.value=lamps;
+      uniforms.film.value=Math.min(1,Math.max(0,film));
+      uniforms.ambient.value=ambient;
+      const health=U.lampHealth.value;
+      mesh.visible=!!(visible&&ambient>0&&(health.z||health.w)
+        &&(lamps.w||lamps.z*uniforms.film.value));
     };
   }
 

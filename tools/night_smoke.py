@@ -65,6 +65,34 @@ def smoke(browser, origin, output, portrait=False):
     run("Object.defineProperty(__tour,'outage',outageDesc)")
     wait("shaft.visible&&shaft.material.uniforms.streetLamps.value===1")
     photo('chase')
+    # Freeze motion only. The real lighting, shaders and cameras continue to run.
+    run("""()=>{
+      window.pool=__G.car.getObjectByName('Rear lamp reflections');
+      window.rear=pool.material.uniforms;
+      window.brakeState={};
+      for(const key of ['moisture','brk','held','hillTime','hb','brokenLamps','roofCover'])
+        brakeState[key]=__ST[key];
+      window.__PHYHOLD=true;
+      Object.assign(__ST,{moisture:1,brk:1,held:false,hillTime:0,hb:false,brokenLamps:0,roofCover:0});
+    }""")
+    wait("pool.visible&&rear.lamps.value.w===1&&rear.film.value===.74")
+    assert run("""()=>{
+      pool.geometry.computeBoundingBox();
+      return pool.position.z+pool.geometry.boundingBox.max.z< -2.46 &&
+        rear.lamps.value===__G.XM.L.lamps.value;
+    }""")
+    photo('wet-brakes')
+    run("__ST.brokenLamps=4")
+    wait("pool.visible&&rear.lampHealth.value.z===0&&rear.lampHealth.value.w===1")
+    run("__ST.brokenLamps=12")
+    wait("!pool.visible&&rear.lampHealth.value.w===0")
+    run("__ST.brokenLamps=0;__ST.moisture=0")
+    wait("pool.visible&&rear.film.value===0")
+    photo('dry-brakes')
+    run("__ST.brk=0")
+    wait("!pool.visible&&rear.lamps.value.w===0")
+    run("Object.assign(__ST,brakeState);window.__PHYHOLD=false")
+    print("rear lights, wet/dry and damage OK",flush=True)
     print(run("""()=>{
       const s=__ST;
       window.nl=__SC.getObjectByName('Traffic lens glow');
@@ -76,7 +104,7 @@ def smoke(browser, origin, output, portrait=False):
     wait("nl.count===4 && nr.count>0")
     photo('passing')
     page.locator("#bCam").tap()
-    wait("!__G.chase && nl.count===4 && __WX.ws.material.uniforms.trafficSource.value.w>0")
+    wait("!__G.chase && !pool.visible && nl.count===4 && __WX.ws.material.uniforms.trafficSource.value.w>0")
     print(run("__WX.ws.material.uniforms.trafficSource.value.toArray()"))
     photo("inside")
     run("__traffic.playback=null")

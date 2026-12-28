@@ -75,16 +75,44 @@ test('real shadow maps disable the sun projection and brake glow reuses one mesh
   const car=new THREE.Group();
   const contact=graphics.contact(car,street.U);
   assert.equal(contact.material.uniforms.streetSun.value,0);
-  const update=graphics.tailPool(car);
-  const mesh=car.children[1],dry=mesh.material.map;
-  update(true,1,.25);
-  const wet=mesh.material.map;
-  assert.notEqual(wet,dry);
-  assert.ok(mesh.visible && mesh.material.opacity>.25);
-  update(true,0,.25);
-  assert.equal(mesh.material.map,dry);
-  update(false,2,0);
-  assert.equal(mesh.material.map,wet);
-  assert.equal(mesh.visible,false);
-  assert.equal(car.children.length,2);
+  const update=graphics.tailPool(car,street.U);
+  const mesh=car.children[1],geometry=mesh.geometry,lamps=new THREE.Vector4(1,1,1.02,0);
+  const u=mesh.material.uniforms;
+  update(true,lamps,0,1,.07);
+  assert.equal(mesh.visible,false); // no dry-road neon with only the tail lamps
+  update(true,lamps,.74,1,.07);
+  assert.ok(mesh.visible);
+  assert.equal(u.film.value,.74);assert.equal(u.lamps.value,lamps);
+  assert.equal(u.lampHealth,street.U.lampHealth);
+  lamps.set(0,0,2.05,1);
+  update(true,lamps,0,1,.07);
+  assert.ok(mesh.visible);assert.equal(u.film.value,0);
+  update(false,lamps,1,1,.07);assert.ok(!mesh.visible);
+  street.U.lampHealth.value.set(1,1,1,0);
+  update(true,lamps,1,1,.07);assert.ok(mesh.visible);
+  street.U.lampHealth.value.set(1,1,0,0);
+  update(true,lamps,1,1,.07);assert.ok(!mesh.visible);
+  assert.equal(mesh.geometry,geometry);assert.equal(car.children.length,2);
+});
+
+test('every rear reflection vertex stays behind the bumper and on the road as ride height changes',()=>{
+  const {graphics,street}=setup();
+  const car=new THREE.Group(),update=graphics.tailPool(car,street.U);
+  const mesh=car.children[0],lamps=new THREE.Vector4(1,1,2.05,1);
+  const compact={boundingBox:{min:{z:-2.14}},userData:{lenses:[null,new THREE.Vector3(.503,.76,-2.051)]}};
+  for(const [shape,bumper,x,z] of [[undefined,-2.46,.728,-2.278],[compact,-2.14,.503,-2.051]]){
+    for(const ride of [0,.07,.14]){
+      car.position.y=ride;
+      update(true,lamps,.85,1,ride,shape);
+      const lens=mesh.material.uniforms.lens.value;
+      assert.equal(lens.x,x);
+      assert.ok(Math.abs(mesh.position.z-lens.z-z)<1e-5);
+      const vertices=mesh.geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++){
+        const v=new THREE.Vector3().fromBufferAttribute(vertices,i).add(mesh.position);
+        assert.ok(v.z<bumper-.05);
+        assert.ok(Math.abs(v.y+ride-.089)<1e-5);
+      }
+    }
+  }
 });

@@ -1705,8 +1705,10 @@ function lightTick(){
  street.U.highBeam.value=HB.hi?1:0;
  street.U.beamStrength.value=lights&&!st.dark?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
  const L=XM.L;if(!XM.ok||!L)return;const indOn2=indOn||LTQ.ih,brk=st.brk>.1||st.held||st.hillTime>0||st.hb||LTQ.brk,tail=lights||tod==2,iL=(st.haz||st.ind===-1)&&indOn2,iR=(st.haz||st.ind===1)&&indOn2,rev=st.sel==='R',night=tod==2?1:tod==1?.6:.25;
- rearGlow(chase&&(brk||tail)&&(tod!==0||WX.w>0),WX.w===3?0:WX.w===4?1:WX.w,(brk?.68:.24)*Math.min(1,night+WX.w*.25),rideHeight);
  BMW.updateLights(L,st.on&&!st.dark,lights&&!st.dark,HB.hi&&!st.dark,tail,brk,iL,iR,rev);
+ const film=st.roofCover||WX.w===3?0:window.__ROADU.uWetA.value;
+ const shape=st.vehicle?window.__fleetShapes?.[st.vehicle.shape]:null;
+ rearGlow(chase&&!st.free,L.lamps.value,film,night,rideHeight,shape);
 }
 let rideSetting;
 try{rideSetting=localStorage.getItem('x5gfx');}catch{}
