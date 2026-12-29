@@ -10,7 +10,7 @@ const {Workshop,Handling:H,CarCare:C,VehicleFluids:F,VehicleSave:Slot,EngineServ
  ['graphics','frame-meter','handling','tyres','touring','weather','car-care','vehicle-fluids','vehicle-save','engine-service',
  'powertrain','damage','impacts','snowpack','workshop','service-view'].map(read).join('\n')+
  '\n({Workshop,Handling,CarCare,VehicleFluids,VehicleSave,EngineService,Tyres,Touring,Powertrain,CarDamage,Impacts,RacingGraphics,FrameMeter,Snowpack,ServiceView})',env);
-function garage(){
+function garage(options={},workshopOptions={}){
  const s={x:14,z:24,h:0,v:0,vl:0,r:0,vx:0,vz:0,steer:0,thr:0,brk:0,road:true,sel:'P',on:false,brakeAmbient:19};
  const car=new T.Group(),body=new T.Group(),scene=new T.Scene();car.add(body);scene.add(car);
  const wheels=Array.from({length:4},()=>({sp:new T.Group(),g:new T.Group()}));
@@ -18,13 +18,13 @@ function garage(){
  const finish=new T.Vector4(0,0,0,0),care=C.create(finish),fluids=F.create(s),service=E.create(s,care,fluids);
  const wx={w:0,wm:0,cyc:0,a:0,from:0},tyres=Y.create(),mech=V.vehicle(s,{...V.presets});
  const fx={records:[],damage,repair(){damage.repair();this.records=[];},restorePanels(a){this.records=a;}};
- const data=new Map(),storage=()=>({setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)});
+ const data=new Map(),storage=()=>({setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)??null});
  let shop;
  const repair=()=>{shop?.repaired();fx.repair();mech.repair();H.resetBrakes(s);P.reset(s);fluids.reset(true);care.repaired();service.repair();};
  repair();fluids.update(.1);care.engine(s,0,.1);care.climate(.1,s,wx,0,tyres.wheels,true);
- const slot=Slot.create({s,wx,fluids,care,fx,repair,finish,storage,pack:{body:{}},powertrain:P,service:E,weather:w=>wx.w=w,shop:()=>shop});
+ const slot=Slot.create({s,wx,fluids,care,fx,repair,finish,storage,pack:{body:{}},...options,powertrain:P,service:E,weather:w=>wx.w=w,shop:()=>shop});
  shop=Workshop.create({s,wx,care,fluids,fx,repair,service,slot,storage,tow:()=>true,
-  world:()=>({x:s.x,z:s.z,h:s.h,tod:1}),move:pose=>Object.assign(s,pose)});
+  world:()=>({x:s.x,z:s.z,h:s.h,tod:1}),move:pose=>Object.assign(s,pose),...workshopOptions});
  return {s,shop,care,wx,fluids,fx,slot,data,wheels,damage};
 }
 test('interleaved long frames reduce load, isolated stutter and tab suspension do not',()=>{
@@ -287,4 +287,61 @@ test('saved headlamp grime migrates as a pair and rejects missing or invalid sid
  delete saved.grime.lampR;assert.ok(!slot.valid(saved));
  delete saved.grime.lampL;assert.ok(slot.restore(saved));
  assert.equal(g.lampL,.5);assert.equal(g.lampR,.5);
+});
+test('auto resumes world and damaged car without refuelling, overwriting manual or rewinding on a car switch',()=>{
+ const field=Snowpack.field({}),pack={body:{},field,restoreField:field.restore};
+ const {s,wx,shop,slot,fluids}=garage({pack});
+ wx.w=3;wx.wm=4;s.brakes[0].damage=.4;
+ const {fuel,oil}=fluids.reservoirs;
+ fuel.level=12;oil.level=1;oil.hole=.27;
+ field.advance(12);field.stamp(14,24,.56,false,.85);
+ assert.ok(slot.save());s.x=15;s.brakes[0].damage=.6;assert.ok(shop.save());
+ field.clear();wx.w=0;wx.wm=0;s.x=1;fuel.level=50;oil.hole=0;
+ assert.ok(shop.resume());assert.equal(s.x,15);assert.equal(wx.w,3);assert.equal(wx.wm,4);
+ assert.ok(field.polish(14,24)>.5);assert.equal(s.brakes[0].damage,.6);
+ assert.equal(fuel.level,12);assert.equal(oil.level,1);assert.equal(oil.hole,.27);
+ assert.ok(!s.on&&s.epb);assert.ok(slot.load());assert.equal(s.x,14);assert.equal(s.brakes[0].damage,.4);
+ assert.ok(shop.select(1));s.x=23;wx.w=2;field.clear();assert.ok(shop.select(0));
+ assert.equal(s.x,23);assert.equal(wx.w,2);assert.equal(field.depth,0);assert.equal(oil.hole,.27);
+});
+test('bad trip cannot partially restore money, weather, vehicle or road and legacy saves still work',()=>{
+ const field=Snowpack.field({}),pack={body:{},field,restoreField:field.restore};
+ const {shop,slot,data,s,wx}=garage({pack});
+ wx.w=3;field.advance(10);assert.ok(shop.save()&&slot.save());
+ const key='lytkarino.workshop.v1',manual='lytkarino.x5.condition.v1',v=JSON.parse(data.get(key));
+ const m=JSON.parse(data.get(manual));
+ s.x=33;wx.w=1;field.advance(5);s.brakes[0].wear=.8;
+ const depth=field.depth;
+ v.wallet=50;v.trip.surface.snow.rows.push([1,2,0,0,0,999]);data.set(key,JSON.stringify(v));
+ assert.ok(!shop.resume());assert.equal(shop.cash,300000);
+ m.garage.surface.tracks=null;data.set(manual,JSON.stringify(m));assert.ok(!slot.load());
+ assert.equal(field.depth,depth);assert.equal(s.x,33);assert.equal(s.brakes[0].wear,.8);assert.equal(wx.w,1);
+ delete v.trip;data.set(key,JSON.stringify(v));assert.ok(!shop.resume());
+ delete v.version;data.set(key,JSON.stringify(v));assert.ok(shop.resume());
+ assert.equal(shop.cash,50);assert.equal(s.x,33);assert.equal(wx.w,1);
+ delete m.garage.surface;data.set(manual,JSON.stringify(m));assert.ok(slot.load());
+ assert.equal(s.x,14);assert.equal(wx.w,3);assert.equal(field.size,0);
+});
+test('backgrounding requires a stationary personal vehicle and preserves another tab’s newer data',()=>{
+ const {s,shop,data}=garage(),key='lytkarino.workshop.v1';
+ assert.ok(shop.backgroundSave());
+ const raw=data.get(key);
+ s.v=-2;assert.ok(!shop.backgroundSave());s.v=0;
+ s.vx=2;assert.ok(!shop.backgroundSave());s.vx=0;
+ shop.startTrial();assert.ok(!shop.backgroundSave());shop.endTrial();
+ assert.equal(data.get(key),raw);
+ data.set(key,'incomplete');assert.ok(!shop.resume()&&!shop.backgroundSave());
+ assert.equal(data.get(key),'incomplete');
+ data.set(key,raw);s.x=21;assert.ok(shop.backgroundSave());
+ assert.equal(JSON.parse(data.get(key)).trip.world.x,21);
+});
+test('garage waits for an owned car model and restores its trip in place if parking is blocked',()=>{
+ let available=true;
+ const {s,shop,wx}=garage({},{ready:id=>!id||available,move:()=>false});
+ assert.ok(shop.select(1));wx.w=2;s.brakes[2].wear=.24;assert.ok(shop.save());
+ available=false;s.x=22;wx.w=0;s.brakes[2].wear=.12;
+ assert.ok(!shop.resume()&&shop.pendingCar);
+ assert.equal(wx.w,0);assert.equal(s.brakes[2].wear,.12);
+ available=true;assert.ok(shop.resume()&&!shop.pendingCar);
+ assert.ok(s.parkSkipped);assert.equal(s.x,22);assert.equal(wx.w,2);assert.equal(s.brakes[2].wear,.24);
 });

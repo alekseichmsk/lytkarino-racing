@@ -151,9 +151,9 @@ const Workshop=(()=>{
    }
    wallet-=cost;return true;
   }
-  function snapshot(sim=true){
+  function snapshot(sim=true,includeService=false){
    parts.charge=s.charge??1;
-   return {id:current,parts:JSON.parse(JSON.stringify(parts)),...(sim?{sim:slot.snapshot()}:{}),
+   return {id:current,parts:JSON.parse(JSON.stringify(parts)),...(sim?{sim:slot.snapshot(includeService)}:{}),
     hubs:s.hubs.map(h=>h?{...h}:null),missing:s.missing||0,jammed:s.jammed||0};
   }
   const hubKeys='inset setback tie damper rim arm dx dz camber toe sag'.split(' ');
@@ -161,28 +161,65 @@ const Workshop=(()=>{
    return !!v&&int(v.id,cars.length-1)&&validParts(v.parts)&&slot.valid(v.sim)&&
     int(v.missing,15)&&int(v.jammed,15)&&arr(v.hubs,4,h=>h===null||hubKeys.every(k=>Number.isFinite(h[k])&&Math.abs(h[k])<=1));
   }
-  function restore(v,sim=true){
-   if(sim&&!slot.restore(v.sim))return false;
-   parts=v.parts;current=v.id;owned|=1<<current;
+  function restore(v,sim=true,parked=true){
+   if(sim&&!slot.restore(v.sim,parked))return false;
+   parts=JSON.parse(JSON.stringify(v.parts));current=v.id;owned|=1<<current;
    s.missing=v.missing;s.jammed=v.jammed;
-   for(let i=0;i<4;i++){s.hubs[i]=v.hubs[i];fx.damage.bends[i]=v.hubs[i]?.arm||0;}
+   for(let i=0;i<4;i++){s.hubs[i]=v.hubs[i]?{...v.hubs[i]}:null;fx.damage.bends[i]=v.hubs[i]?.arm||0;}
    fx.damage.syncWheels();bind();return true;
+  }
+  function trip(){
+   return {world:world(),marks:stains?.snapshot()??[],surface:slot.surface()};
+  }
+  function validTrip(v,weather,legacy=false){
+   const w=v?.world;
+   return [w?.x,w?.z,w?.h].every(n=>Number.isFinite(n)&&Math.abs(n)<100000)&&int(w.tod,2)&&
+    (w.beam===undefined||int(w.beam,3))&&(stains?stains.valid(v.marks):Array.isArray(v.marks)&&!v.marks.length)&&
+    (legacy&&v.surface===undefined||slot.validSurface(v.surface,w,weather));
+  }
+  function applyTrip(v){
+   stains?.restore(v.marks);
+   s.parkSkipped=move(v.world)===false;
+   // Parking clears the tyre and puddle buffers, so restore them last.
+   slot.applySurface(v.surface);
+  }
+  // A backgrounded tab may have an older trip than another open tab.
+  let lastRead=null,pendingCar=false;
+  function backgroundSave(){
+   if(s.free||trialBackup||lift||Math.hypot(s.v,s.vl)>.1||Math.hypot(s.vx,s.vz)>.1)return false;
+   try{
+    if(storage().getItem(key)!==lastRead)return false;
+   }catch{return false;}
+   return save();
   }
   function save(){
    if(s.competition||s.engineOut||off!==-1||!s.brakes||!s.mechanics)return false;
    try{
-    const car=snapshot();if(!good(car))return false;
-    bank[current]=car;storage().setItem(key,JSON.stringify({bank,owned,current,wallet,metres}));return true;
+    const car=snapshot(true,true),journey=trip();
+    if(!good(car)||!validTrip(journey,car.sim.weather))return false;
+    const next=bank.slice();next[current]=car;
+    const raw=JSON.stringify({version:2,trip:journey,bank:next,owned,current,wallet,metres});
+    storage().setItem(key,raw);
+    bank=next;lastRead=raw;pendingCar=false;return true;
    }catch{return false;}
   }
   function resume(){
    try{
-    const v=JSON.parse(storage().getItem(key)||'null');
-    if(!v||!int(v.current,cars.length-1)||!ready(v.current)||!int(v.owned,31)||!(v.owned&1)||!(v.owned&(1<<v.current))||
+    pendingCar=false;
+    const raw=storage().getItem(key),v=JSON.parse(raw||'null');
+    if(!v||!int(v.current,cars.length-1)||!int(v.owned,31)||!(v.owned&1)||!(v.owned&(1<<v.current))||
      !int(v.wallet,1e9)||!num(v.metres,100)||!v.bank?.[v.current]||
      !arr(v.bank,cars.length,(b,i)=>b===null?!(v.owned&(1<<i)):b.id===i&&good(b)))return false;
+    const legacy=v.version===undefined&&v.trip===undefined;
+    const car=v.bank[v.current];
+    if(!legacy&&(v.version!==2||!validTrip(v.trip,car.sim.weather)))return false;
+    if(!ready(v.current)){pendingCar=true;return false;}
+    if(!restore(car,true,legacy))return false;
     bank=v.bank;wallet=v.wallet;owned=v.owned;metres=v.metres;
-    return restore(bank[v.current]);
+    if(!legacy)applyTrip(v.trip);
+    else s.parkSkipped=false;
+    lastRead=raw;
+    return true;
    }catch{return false;}
   }
   function select(id){
@@ -252,14 +289,13 @@ const Workshop=(()=>{
    restore(v.car);if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {hit,step,save,resume,select,install,raise,wheel,motor,price,faults,repaired,removed,stow,startTrial,endTrial,
-   record:()=>({car:snapshot(false),world:world(),marks:stains?.snapshot()??[]}),
+  return {hit,step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,repaired,removed,stow,startTrial,endTrial,
+   record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;
-    return good({...v?.car,sim})&&(!stains||stains.valid(v.marks))&&ready(v.car.id)&&!!(owned&(1<<v.car.id))&&
-    [v.world?.x,v.world?.z,v.world?.h].every(n=>Number.isFinite(n)&&Math.abs(n)<100000)&&int(v.world.tod,2);
+    return good({...v?.car,sim})&&ready(v.car.id)&&!!(owned&(1<<v.car.id))&&validTrip(v,sim.weather,true);
    },
-   load(v){restore(v.car,false);stains?.restore(v.marks);s.parkSkipped=move(v.world)===false;},
+   load(v){restore(v.car,false);applyTrip(v);},
    get owned(){return owned;},get cash(){return wallet;},get current(){return current;},
    get lift(){return lift;},get off(){return off;},get cap(){return cap;},set cap(v){cap=!!v;}};
  }

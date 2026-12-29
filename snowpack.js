@@ -28,6 +28,48 @@ const Snowpack=(()=>{
       depth=.033+.105*(1-Math.exp(-time/54));
     }
     function clear(){time=depth=0;tiles.clear();}
+    // Nearest tiles only. Store remaining tenths of a second, so closing
+    // the browser neither fills a rut nor extends its lifetime.
+    const layers=['rut','rim','cut','polish'],limits=[380,210,660,240];
+    function snapshot(st){
+      const nearby=[];
+      for(const [id,t] of tiles){
+        const x=Math.round(id/65536),z=id-x*65536;
+        const d=((x+.5)*tileSize-st.x)**2+((z+.5)*tileSize-st.z)**2;
+        if(d<32**2)nearby.push({x,z,d,t});
+      }
+      const rows=[];
+      for(const {x,z,t} of nearby.sort((a,b)=>a.d-b.d)){
+        for(let i=0;i<area;i++){
+          if(layers.every(k=>t[k][i]<=time))continue;
+          const life=layers.map((k,n)=>Math.min(limits[n],Math.max(0,Math.round((t[k][i]-time)*10))));
+          if(life.some(Boolean))rows.push([x*side+i%side,z*side+Math.floor(i/side),...life]);
+          if(rows.length===4096)return {time,rows};
+        }
+      }
+      return {time,rows};
+    }
+    function valid(v){
+      if(!Number.isFinite(v?.time)||v.time<0||v.time>1e9||!Array.isArray(v.rows)||v.rows.length>4096)return false;
+      const used=new Set();
+      for(const row of v.rows){
+        if(!Array.isArray(row)||row.length!==6||!row.every(Number.isInteger))return false;
+        const [x,z,...life]=row,id=x+','+z;
+        if(Math.abs(x)>500000||Math.abs(z)>500000||used.has(id)||
+          life.some((n,i)=>n<0||n>limits[i]))return false;
+        used.add(id);
+      }
+      return true;
+    }
+    function restore(v){
+      clear();
+      if(!v)return;
+      if(v.time)advance(v.time);
+      for(const [x,z,...life] of v.rows){
+        const t=tile(Math.floor(x/side),Math.floor(z/side)),i=(x&15)+(z&15)*side;
+        layers.forEach((k,n)=>{t[k][i]=life[n]?time+life[n]/10:0;});
+      }
+    }
     // Store expiry times. A tile refills under snowfall even when off screen.
     function sample(x,z,bank=false){
       if(road.roof?.(x,z))return 0;
@@ -156,7 +198,7 @@ const Snowpack=(()=>{
         }
       }
     }
-    return {advance,clear,sample,stamp,trace,contact,write,get depth(){return depth},get size(){return tiles.size}};
+    return {advance,clear,snapshot,valid,restore,sample,polish,stamp,trace,contact,write,get depth(){return depth},get size(){return tiles.size}};
   }
 
   // Loose snow blows off first. A compressed layer adheres, and a thin
@@ -325,7 +367,7 @@ const Snowpack=(()=>{
     const crew=typeof WinterService!=='undefined'?WinterService.create(T,U,road,mobile):null;
     const service=crew?.field;
     const f=field(road,mobile?480:960,service),body={},parked={};
-    const poses=new WeakMap();
+    let poses=new WeakMap();
     let ground,chunks,season=0,push=0,scatter=0,urgent=false;
     const playerUniform=U.bodySnow.value;
     // Panel order is also used by the paint shader, garage and instruments.
@@ -522,7 +564,12 @@ const Snowpack=(()=>{
       for(const z of panels)z.loose=z.packed=z.snowCover=z.ice=0;
       updatePanels();
     }
-    return {tick,roadStep,contact,cleanBody,body,panels,bodyStep,field:f,service,get resistance(){return push}};
+    function restoreField(v){
+      f.restore(v);
+      poses=new WeakMap();push=scatter=0;urgent=true;
+      chunks?.tick(0,true);
+    }
+    return {restoreField,tick,roadStep,contact,cleanBody,body,panels,bodyStep,field:f,service,get resistance(){return push}};
   }
   // The legacy Zhiguli share geometry between car parks and traffic.
   // Static batches use a uniform, moving vehicles carry their own load.

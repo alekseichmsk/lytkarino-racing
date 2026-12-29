@@ -318,7 +318,30 @@ const Potholes=(()=>{
     function pool(x,z){
       return road.roof?.(x,z)?0:clamp(Math.max(liquid(x,z),rut(x,z)*fill.x-fill.y)/.036);
     }
-    return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze,displace,reset(){local.clear();for(const w of wakes)w.z=2;}};
+    function snapshot(){
+      return Array.from(local,([p,loss])=>[Math.floor(p.x/step),Math.floor(p.z/step),loss]);
+    }
+    function valid(rows){
+      if(!Array.isArray(rows)||rows.length>64)return false;
+      const used=new Set();
+      for(const row of rows){
+        if(!Array.isArray(row)||row.length!==3)return false;
+        const [x,z,loss]=row,id=x*65536+z;
+        if(!Number.isInteger(x)||!Number.isInteger(z)||Math.abs(x)>15000||Math.abs(z)>15000||
+          used.has(id)||!Number.isFinite(loss)||loss<0||loss>.67)return false;
+        used.add(id);
+      }
+      return true;
+    }
+    function restore(rows){
+      local.clear();
+      for(const w of wakes)w.z=2;
+      for(const [x,z,loss] of rows){
+        const p=holes.cell(x,z);
+        if(p)local.set(p,loss);
+      }
+    }
+    return {snapshot,valid,restore,advance,tick,wheel,layout:holes,fill,mesh,pool,glaze,displace,reset(){restore([]);}};
   }
   return {create,layout,profile};
 })();

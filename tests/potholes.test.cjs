@@ -109,3 +109,16 @@ test('displacement lowers one physical basin and its visible water, then refills
  assert.ok(w.pool>low&&w.pool>before*.97);
  pits.reset();pits.tick(p,2,0,2,0);assert.ok(draw.every(v=>!v));
 });
+test('trip restores displaced water per depression and rejects impossible loss',()=>{
+ const {pits,candidates:[p]}=fixture();
+ pits.tick(p,2,25,2,0);
+ const wheel={x:p.x,z:p.z,sf:0};
+ const read=()=>{pits.wheel(wheel);return wheel.pool;};
+ const full=read();
+ pits.displace(p.x,p.z,.32,17,1,0);
+ const low=read(),rows=JSON.parse(JSON.stringify(pits.snapshot()));
+ assert.ok(low<full&&pits.valid(rows));
+ pits.reset();assert.equal(read(),full);
+ pits.restore(rows);assert.equal(read(),low);
+ assert.ok(!pits.valid([...rows,rows[0]])&&!pits.valid([[1,1,.69]]));
+});

@@ -83,7 +83,7 @@ const WorkshopUI=(()=>{
       line('Тормоза',v.drums?'Сзади барабаны':v.ev?'Диски и рекуперация':'Дисковые');
     });
    }else{
-    html+='<article>Ручное сохранение запоминает положение машины, время суток, погоду, состояние и установленные детали. Баланс и покупки хранятся отдельно в этом браузере.</article>';
+    html+='<article>Здесь сохраняются машина, место, время суток, погода и следы рядом. Автосохранение срабатывает при выходе из мастерской и при сворачивании игры на стоянке в свободной езде. Ручной слот не меняет баланс и покупки.</article>';
     html+=button('save','Сохранить поездку','',!!shop.lift)+button('load','Загрузить поездку','',!!shop.lift||!!window.__PLY?.foot);
     html+=button('resume','Вернуться к автосохранению','',!!shop.lift||!!window.__PLY?.foot);
    }
@@ -154,7 +154,7 @@ const WorkshopUI=(()=>{
    }else if(['save','load','resume'].includes(a)){
     let ok=false;
     try{ok=a==='resume'?shop.resume():a==='save'?shop.save()&&slot.save():slot.load();}catch{}
-    say(ok?a==='save'?'Поездка сохранена':a==='load'&&s.parkSkipped?'Восстановлено здесь · Сохранённое место занято':'Состояние восстановлено':'Нет доступного сохранения');
+    say(ok?a==='save'?'Поездка сохранена':s.parkSkipped?'Восстановлено здесь · Сохранённое место занято':'Состояние восстановлено':a==='save'?'Не удалось записать поездку в браузере':'Нет доступного сохранения');
    }
    show(/^t\d$/.test(a));
   }
@@ -174,11 +174,32 @@ const WorkshopUI=(()=>{
   stage.onpointerup=stage.onpointercancel=()=>drag=null;
   stage.onwheel=e=>{e.preventDefault();view?.zoom(Math.sign(e.deltaY)*.45);};
   if(canvasMode){el('footer').hidden=true;stage.textContent='Сервис · 2D';}
+  function freeDrive(){
+   return env.autoResume&&!panel.open&&!trial.active&&!trial.paused&&!tour.playing&&!tour.paused&&tour.mode===0&&
+    !window.__PLY?.foot&&!window.__PLY?.seq&&!window.__bay?.active;
+  }
+  function background(){
+   if(attempted&&freeDrive())shop.backgroundSave();
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)background();});
+  addEventListener('pagehide',background);
+  function resumeDrive(){
+   if(!shop.resume())return;
+   if(shop.current)env.setChase(true);
+   if(s.parkSkipped)say('Место занято · Поездка восстановлена здесь');
+  }
+  let retryFleet=false;
   function frame(dt){
    if(!attempted&&window.__boot?.ready&&XM.ready&&s.brakes&&s.mechanics&&!document.getElementById('ldr')){
     attempted=true;
-    if(env.autoResume&&shop.resume()&&shop.current)env.setChase(true);
+    if(env.autoResume){
+     resumeDrive();
+     retryFleet=shop.pendingCar&&!canvasMode;
+    }
     if(preview){preview=false;open();}
+   }else if(retryFleet){
+    if(!freeDrive()||s.drove||s.on||!shop.pendingCar)retryFleet=false;
+    else if(window.__fleetShapes!==undefined){retryFleet=false;resumeDrive();}
    }
    if(panel.open&&flash>0&&(flash-=dt)<=0)status();
    return view?.frame(dt,panel.open?stage:null,i);

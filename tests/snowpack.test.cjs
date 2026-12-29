@@ -249,3 +249,24 @@ test('wet snow sticks to a moving roof and adds more resistance and mass',()=>{
  assert.ok(wet.snowMass>dry.snowMass&&wet.roofSnow>dry.roofSnow);
  assert.ok(wet.grip<dry.grip&&wet.snowDrag>dry.snowDrag&&wet.snowDepth===dry.snowDepth);
 });
+test('trip restores signed snow cells, polish and bank cuts and continues their expiry',()=>{
+ const {pack,player}=setup(),f=pack.field;
+ f.advance(30);f.stamp(-1,-2,.6,false,.83);f.stamp(-2,-1,.6,true);f.stamp(80,80,.6);
+ const v=JSON.parse(JSON.stringify(f.snapshot(player))),depth=f.depth,h=f.sample(-1,-2);
+ assert.ok(f.valid(v)&&v.rows.length>0&&v.rows.every(r=>Math.abs(r[0])<200));
+ pack.restoreField(null);assert.equal(f.depth,0);pack.restoreField(v);
+ assert.equal(f.depth,depth);assert.ok(Math.abs(f.sample(-1,-2)-h)<.001);
+ assert.ok(f.polish(-1,-2)>.7&&f.sample(-2,-1,true)>.9);
+ f.advance(67);assert.equal(f.sample(-1,-2),f.depth);assert.equal(f.sample(-2,-1,true),0);
+ assert.equal(f.polish(-1,-2),0);assert.equal(f.snapshot(player).rows.length,0);
+ assert.ok(!f.valid({...v,rows:[...v.rows,v.rows[0]]}));
+ assert.ok(!f.valid({...v,rows:[[0,0,381,0,0,0]]}));
+ assert.ok(!f.valid({...v,time:-.1}));
+});
+test('snow saves keep the closest 4096 active cells',()=>{
+ const f=Snow.field(road),s={x:0,z:0};
+ f.advance(10);f.stamp(0,0,10,true);
+ const v=f.snapshot(s);
+ assert.equal(v.rows.length,4096);assert.ok(f.valid(v));f.restore(v);
+ assert.ok(f.sample(0,0,true)>.9);
+});

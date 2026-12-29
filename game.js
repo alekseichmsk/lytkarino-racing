@@ -3818,7 +3818,7 @@ AMB.tick=dt=>{dt=Math.min(dt,.05)*FAST;tt+=dt;
 fit();
 // shared handles for player.js (on-foot mode, driver IK)
 window.__tourRoll=()=>reportImpact({speed:10,nx:Math.sin(st.h),nz:Math.cos(st.h),cx:0,cz:0,kind:'kerb'});
-const garageSlot=VehicleSave.create({s:st,shop:()=>window.__shop?.shop,service:EngineService,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
+const garageSlot=VehicleSave.create({s:st,shop:()=>window.__shop?.shop,service:EngineService,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,traces,finish:street.U.soiling.value,
  repair:repairCar,weather:setWeather,storage:()=>localStorage});
 const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{syncHeadlights:headPair.sync,audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
  stream:(x,z)=>{
@@ -3833,8 +3833,9 @@ window.__bay=EngineBay.create(THREE,{s:st,service:engineService,care,fluids,body
  clearDrivingInput,setChase,chasing:()=>chase,setGear,power:()=>{audioInit();engineToggle();},preview:new URLSearchParams(Q).has('hood')});
 // Read back a parked pose only in clear road space. Keep the current
 // position if a moving vehicle or a newly streamed obstruction occupies it.
-function parkPose({x,z,h,tod:hour}){
+function parkPose({x,z,h,tod:hour,beam}){
  if(hour!==undefined&&tod!==hour){tod=hour;applyTod();}
+ if(beam!==undefined)setLM(beam);
  if(!onRoad(x,z)||PCAR.L.some(a=>Math.hypot(a[0]-x,a[1]-z)<4.8)||traffic.cars.some(a=>Math.hypot(a.x-x,a.z-z)<5.4))return false;
  for(const side of [-.99,0,.99])for(const end of [-2.46,0,2.46]){
   if(hit(x+side*Math.cos(h)+end*Math.sin(h),z-side*Math.sin(h)+end*Math.cos(h)))return false;
@@ -3845,7 +3846,7 @@ function parkPose({x,z,h,tod:hour}){
 }
 window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,car,XM,trial,tour,
  fit,slot:garageSlot,service:engineService,repair:repairCar,canvasMode,stains:fluidStains,storage:()=>localStorage,
- lighting:{get lights(){return lights||tod===2;},get indOn(){return indOn;}},world:()=>({x:st.x,z:st.z,h:st.h,tod}),move:parkPose,tow:()=>{
+ lighting:{get lights(){return lights||tod===2;},get indOn(){return indOn;}},world:()=>({x:st.x,z:st.z,h:st.h,tod,beam:HB.lm}),move:parkPose,tow:()=>{
   for(const d of [0,6,12,18,24,30]){
    if(parkPose({x:start.x+d*Math.sin(start.h),z:start.z+d*Math.cos(start.h),h:start.h}))return true;
   }

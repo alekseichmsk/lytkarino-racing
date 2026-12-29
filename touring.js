@@ -672,7 +672,7 @@ const Touring=(()=>{
    button(tabs[1],'Сохранить авто',()=>slot(true));
    button(tabs[1],'Загрузить авто',()=>slot(false));
    const info=el('p','slotInfo',tabs[1]);
-   info.textContent='Один слот на этом устройстве. Сохраняются машина, погода и следы уборки рядом. Место остаётся прежним.';
+   info.textContent='Ручной слот в этом браузере запоминает машину, место, погоду и покрытие рядом. Если место занято, машина останется здесь.';
    function slot(saving){
     if(!XM.ready||!s.brakes||care.c.zones[0].temp==null){
      info.textContent='Дождитесь загрузки автомобиля.';return;

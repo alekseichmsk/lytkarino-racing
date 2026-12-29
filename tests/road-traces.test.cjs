@@ -164,3 +164,13 @@ test('fine mist builds on dry glass before the sensor requests a single wipe',()
  for(let i=0;i<120;i++)G.motor(wx,dt,0,false,65);
  assert.equal(wx.cyc+wx.a+wx.sprayDose,0);
 });
+test('saved traces refill at the original coordinates and never wrap to another parking place',()=>{
+ const {m,s,run}=setup();
+ run(32);
+ const rows=JSON.parse(JSON.stringify(m.snapshot(s))),wet=m.depth(s.x,0,.62);
+ assert.ok(rows.length&&wet<.4&&m.valid(rows,s));
+ assert.ok(!m.valid([...rows,rows[0]],s)&&!m.valid([[0,0,0,256,0,0]],s));
+ m.reset();m.restore(rows,s);assert.equal(m.depth(s.x,0,.62),wet);
+ m.step(s,[],[],pit,2,.3);assert.ok(m.depth(s.x,0,.62)>wet);
+ m.restore(rows,{...s,x:s.x+32});assert.equal(m.count,0);
+});

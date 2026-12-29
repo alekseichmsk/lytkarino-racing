@@ -8,15 +8,15 @@ const VehicleSave=(()=>{
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='auxC damperC packC temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
  const spills='level hole x z';
- function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage,shop}){
+ function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,traces,finish,repair,weather,storage,shop}){
   const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
     lensIce:0,mirrorIce:0,salt:0,insideWater:0});
   const snowRow=z=>[z?.loose??0,z?.packed??0,z?.ice??0];
-  function capture(){
+  function capture(includeService=false){
    const c=care.c;
    const kit=equipment();
    for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
-   return {version:2,kit,service:[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
+   return {version:2,kit,service:includeService&&pack.service&&wx.w>=3?pack.service.snapshot(s):[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     environment:{snowMode:wx.snowMode||0,slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),grime:{...c.grime},zones:c.zones.map(z=>({...z})),
@@ -83,8 +83,7 @@ const VehicleSave=(()=>{
     between(v.care.direction,0,2)&&between(v.care.setpoint,16,28);
   }
   function save(){
-   const data=capture();
-   if(pack.service&&wx.w>=3)data.service=pack.service.snapshot(s);
+   const data=capture(true);
    if(!valid(data))return false;
    const garage=shop?.();
    if(garage){
@@ -103,6 +102,7 @@ const VehicleSave=(()=>{
    }
    if(!restore(data))return false;
    if(garage)shop().load(garage);
+   else applySurface();
    return true;
   }
   function restore(data,parked=false){
@@ -180,7 +180,24 @@ const VehicleSave=(()=>{
    fx.restorePanels(data.hits);s.dark=data.dark;
    return true;
   }
-  return {save,load,valid,snapshot:()=>JSON.parse(JSON.stringify(capture())),restore:v=>restore(JSON.parse(JSON.stringify(v)),true)};
+  // The world belongs to a trip, never to each parked car in the bank.
+  function surface(){
+   return {snow:wx.w===3?pack.field?.snapshot(s)??null:null,
+    tracks:traces?.snapshot(s)??[],puddles:pits?.snapshot?.()??[]};
+  }
+  function validSurface(v,world,w){
+   return !!v&&(w===3&&pack.field?pack.field.valid(v.snow):v.snow===null)&&
+    (traces?traces.valid(v.tracks,world):Array.isArray(v.tracks)&&!v.tracks.length)&&
+    (pits?.valid?pits.valid(v.puddles):Array.isArray(v.puddles)&&!v.puddles.length);
+  }
+  function applySurface(v){
+   pack.restoreField?.(v?.snow);
+   traces?.restore(v?.tracks??[],s);
+   pits?.restore?.(v?.puddles??[]);
+  }
+  return {save,load,valid,surface,validSurface,applySurface,
+   snapshot:includeService=>JSON.parse(JSON.stringify(capture(includeService))),
+   restore:(v,parked=true)=>restore(JSON.parse(JSON.stringify(v)),parked)};
  }
  return {create};
 })();

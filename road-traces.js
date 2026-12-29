@@ -14,12 +14,41 @@ const RoadTraces=(()=>{
   const flights=[],clouds=Array.from({length:48},()=>({life:0}));
   let cursor=0,mist=0;
   let elapsed=0,dirty=false,hit=0,bias=0,grit=0,epoch=0;
-  const api={step,reset,sample,depth,consume,render,texture,tile,
+  const api={step,reset,snapshot,valid,restore,sample,depth,consume,render,texture,tile,
    get mistCount(){return clouds.filter(q=>q.life>0).length},get count(){return active.size},get airborne(){return flights.length}};
   function reset(){
    active.clear();data.fill(0);dirty=true;epoch++;
    hit=bias=grit=elapsed=flights.length=mist=cursor=0;
    for(const q of clouds)q.life=0;
+  }
+  function snapshot(st){
+   const dist=a=>(a.i-scale*st.x)**2+(a.j-scale*st.z)**2;
+   return [...active.values()].filter(a=>Math.abs(a.i-scale*st.x)<=125&&Math.abs(a.j-scale*st.z)<=125)
+    .sort((a,b)=>dist(a)-dist(b)).slice(0,2048).map(({i,j})=>{
+     const k=index(i,j);
+     return [i,j,data[k],data[k+1],data[k+2],data[k+3]];
+    });
+  }
+  function valid(rows,world){
+   if(!Array.isArray(rows)||rows.length>2048)return false;
+   const used=new Set();
+   for(const row of rows){
+    if(!Array.isArray(row)||row.length!==6||!row.every(Number.isInteger))return false;
+    const [i,j,...channels]=row,k=index(i,j);
+    if(Math.abs(i-scale*world.x)>125||Math.abs(j-scale*world.z)>125||
+      used.has(k)||channels.some(n=>n<0||n>255))return false;
+    used.add(k);
+   }
+   return true;
+  }
+  function restore(rows,st){
+   reset();tile.set(st.x,st.z,span);
+   for(const [i,j,...channels] of rows){
+    if(Math.abs(i-scale*st.x)>125||Math.abs(j-scale*st.z)>125)continue;
+    const k=index(i,j);
+    active.set(k,{i,j,mud:channels[1],rut:channels[3]});
+    data.set(channels,k);
+   }
   }
   function render(){
    if(dirty){texture.needsUpdate=true;dirty=false;}
