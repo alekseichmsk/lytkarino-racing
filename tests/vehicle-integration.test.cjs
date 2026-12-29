@@ -487,3 +487,17 @@ test('oil viscosity slows shifts and dampers warm while driving, not on idle',()
  b.s.v=0;a.run(35);b.run(35);
  assert.ok(a.c.damperC>b.c.damperC+5);
 });
+test('a telemetry sample maps the same fault list once and retains the original impact when repaired',()=>{
+ const {s,tyres,care,fluids,wx,step,tick}=rig();
+ tick(.1);W.contact(s,0,dry,0,1);step();
+ let count=0;
+ s.diagnose=()=>{count++;return s.brakes[0].sensor?[]:[{id:'fl.sensor',zones:['fl'],level:2,target:'caliper'}];};
+ s.damageMap=rows=>({fl:{count:rows.length,level:rows[0]?.level||0}});
+ s.lastHit={newFaults:['fl.sensor'],closing:15};s.brakes[0].sensor=false;
+ const log=L.create(s,tyres,care,fluids,wx,true);
+ log.tick(.1);s.brakes[0].sensor=true;s.lastHit=null;log.tick(.1);
+ const [first,second]=log.data();
+ assert.equal(count,2);assert.equal(first.damageMap.fl.level,2);
+ assert.equal(first.impact.newFaults[0],first.faults[0].id);
+ assert.equal(second.damageMap.fl.count,0);assert.equal(second.impact,null);
+});

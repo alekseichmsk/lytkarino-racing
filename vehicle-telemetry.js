@@ -3,10 +3,10 @@ const VehicleTelemetry=(()=>{
  'use strict';
  const labels=['ПЛ','ПП','ЗЛ','ЗП'];
  function frame(s,tyres,care,fluids,wx,t){
-  const c=care.c;
+  const c=care.c,faults=s.diagnose?.()||[];
   return {
    vehicle:s.vehicle?.name||'BMW X5',charge:s.vehicle?.ev?s.charge:null,regenKW:s.regenKW||0,
-   snowKg:s.snowMass||0,couplingNm:[s.couplingF||0,s.couplingR||0],faults:s.diagnose?.()||[],
+   snowKg:s.snowMass||0,couplingNm:[s.couplingF||0,s.couplingR||0],faults,damageMap:s.damageMap?.(faults),
    frameStats:s.frameStats?{...s.frameStats}:null,
    seconds:t,speedKmh:Math.hypot(s.v,s.vl)*3.6,massKg:s.mass,accel:s.along,lateral:s.alat,
    bodyBankRad:s.bodyBank,bodyPitchRad:s.bodyPitch,bankRadSec:s.bankRate,pitchRadSec:s.pitchRate,

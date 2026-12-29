@@ -47,3 +47,48 @@ body.inService > :not(#workshop,#gl,#ldr){visibility:hidden!important}
  #workshop section b{font-size:16px}
  #workshop section small,#workshop footer{font-size:12px}
 }
+
+/* The service camera stays mounted behind the schematic. */
+#workshop section{position:relative}
+#damageBoard:not([hidden]){
+ position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+ background:linear-gradient(#85caff08 1px,transparent 1px),linear-gradient(90deg,#85caff08 1px,transparent 1px),
+ radial-gradient(ellipse at center,#1a3346,#09131f 82%);background-size:24px 24px,24px 24px,100% 100%;
+ padding:max(12px,env(safe-area-inset-top)) 12px 12px max(12px,env(safe-area-inset-left))
+}
+#damageBoard .mapTitle,#workshop .mapHeading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#damageBoard .mapTitle{color:#a3bed0;font-size:13px;padding:0 5px}
+#damageBoard .mapTitle b{color:#f1f7ff;font-size:17px}
+#damageBoard .mapPlan{position:relative;width:min(100%,540px);height:min(100%,560px);place-self:center}
+#damageBoard svg{display:block;position:absolute;left:28%;top:1%;width:44%;height:98%}
+#workshop [data-level="0"]{--state:#82debc}
+#workshop [data-level="1"]{--state:#ffcc74}
+#workshop [data-level="2"]{--state:#ff8b85}
+#damageBoard [data-wheel]{stroke:var(--state)}
+#damageBoard button{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;
+ gap:6px;width:28%;min-height:44px;max-width:132px;padding:5px 2px;font-size:13px;font-weight:600;
+ background:#102333f5;border-color:#5a7487;color:#ecf7ff;box-shadow:0 4px 10px #030e1759}
+#damageBoard button span{color:var(--state);font-weight:700}
+#damageBoard button[data-level="2"]{background:#41242d;border-color:#c65e60}
+#damageBoard button[data-level="1"]{background:#3c3325;border-color:#b88d45}
+#damageBoard button[aria-pressed=true]{outline:2px solid #a3e1ff;outline-offset:2px}
+#damageBoard button:hover{filter:brightness(1.18)}
+#damageBoard .mapKey{display:flex;justify-content:center;gap:14px;color:#dbeaf4;font-size:12px}
+#damageBoard .mapKey span:before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;background:var(--state);border-radius:50%}
+#workshop .mapHeading{font-size:16px}
+#workshop .mapHeading button{min-height:34px;font-size:13px;padding:6px 10px}
+#workshop .mapReading{font-size:13px;color:#bed1de;padding:3px 0 6px;line-height:1.5}
+#serviceList .finding{color:#d8e5ed;background:#192934;border-color:var(--state);border-radius:0 7px 7px 0;padding:10px 12px;line-height:1.5}
+#serviceList .finding>div{color:var(--state);font-weight:600;font-size:12px}
+#serviceList .finding b{color:#fff;font-size:15px}
+#serviceList .finding button{display:block;width:100%;min-height:36px;margin-top:8px;background:#273f50;color:#b9e7ff;text-align:left;padding:6px 10px}
+#serviceList button.located{border-color:var(--blue);background:#16425e;opacity:1}
+@media(max-height:390px),(max-width:390px){
+ #damageBoard button{font-size:12px;gap:4px;min-height:39px}
+ #damageBoard .mapTitle b{font-size:15px}
+ #damageBoard .mapKey{gap:9px}
+}
+@media(max-height:330px) and (orientation:landscape){
+ #damageBoard .mapTitle span{display:none}
+ #damageBoard button{font-size:11px;gap:2px}
+}

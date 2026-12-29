@@ -165,15 +165,22 @@ const CarCare=(()=>{
    battery:1,oilTemp:null,gearTemp:null,electric:false,rearHeat:false,ac:false,recirc:false,summerWash:false,blower:3,direction:0,setpoint:22,
    auxC:null,packC:null,damperC:null,temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
-  function start(s,w){
+  function startingConditions(s,w){
    const air=ambientFor(s,w),temp=c.temperature??air;
    const cold=clamp(-temp/22),oil=clamp((12-(c.oilTemp??air))/36);
    const available=c.battery*(1-.34*clamp((5-(c.auxC??air))/28));
+   const ev=s.vehicle?.ev;
+   const weak=available*(ev?1:s.startPower??1)<(ev?.04:.08+.09*cold+.05*oil);
+   const blockedBy=weak?(!ev&&s.starterDrive<.15?'starter':'battery'):null;
+   return {temp,cold,oil,available,blockedBy};
+  }
+  function start(s,w){
    const ev=s.vehicle?.ev,diesel=s.vehicle?.diesel;
+   const {temp,cold,oil,available,blockedBy}=startingConditions(s,w);
    s.crank=s.startDuration=0;
    if(ev&&!(s.charge>0))return false;
-   if(available*(ev?1:s.startPower??1)<(ev?.04:.08+.09*cold+.05*oil)){
-    s.gearMessage=!ev&&s.starterDrive<.15?'Неисправен стартер':'Не хватает пускового тока · проверьте АКБ';
+   if(blockedBy){
+    s.gearMessage=blockedBy==='starter'?'Неисправен стартер':'Не хватает пускового тока · проверьте АКБ';
     s.shiftWarning=3;return false;
    }
    s.shiftWarning=0;
@@ -340,7 +347,7 @@ const CarCare=(()=>{
    Object.assign(c.equipment,{seatC:air,wheelC:air,mirrorC:air,lensC:air});
    for(const z of c.zones){z.temp=air;z.fog=z.water=z.inside=z.ice=0;}
   }
-  return {c,start,engine,spray,defrost,climate,road,cleanCar,parked,wash,stopBay,repaired(){c.battery=1;if(c.gearTemp>95)c.gearTemp=95;if(c.temperature>91)c.temperature=91;}};
+  return {c,start,startingConditions,engine,spray,defrost,climate,road,cleanCar,parked,wash,stopBay,repaired(){c.battery=1;if(c.gearTemp>95)c.gearTemp=95;if(c.temperature>91)c.temperature=91;}};
  }
  function inBay(x,z,yaw,speed){
   return Math.abs(x)<.44&&Math.abs(z)<.85&&Math.abs(Math.sin(yaw))<.23&&speed<.22;

@@ -98,7 +98,7 @@ const EngineBay=(()=>{
   function ensureModel(){
    if(!model&&!canvasMode)model=EngineModel.build(T,body);
   }
-  function open(){
+  function open(part){
    if(active())return false;
    const reason=blocked();if(reason){say(reason);return false;}
    preview=false;ensureModel();
@@ -117,7 +117,7 @@ const EngineBay=(()=>{
    originalView=chasing();setChase(true);
    progress=torn?1:0;opening=!torn;closing=false;
    messageTime=change=yaw=0;pitch=.99;down=null;
-   selected=ids.reduce((a,b)=>service.wear(b)>Math.max(.005,service.wear(a))?b:a,'motor');
+   selected=ids.includes(part)?part:ids.reduce((a,b)=>service.wear(b)>Math.max(.005,service.wear(a))?b:a,'motor');
    document.body.classList.add('inspecting');
    write(buttons.Close,torn?'К машине':'Закрыть капот');
    panel.showModal();refresh();list.scrollTop=0;

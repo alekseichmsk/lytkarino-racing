@@ -8,7 +8,7 @@ const env={performance:{now:()=>30}};
 const {Workshop,Handling:H,CarCare:C,VehicleFluids:F,VehicleSave:Slot,EngineService:E,Tyres:Y,
  Touring:V,Powertrain:P,CarDamage:D,Impacts:I,RacingGraphics:G,FrameMeter:M,Snowpack,ServiceView}=vm.runInNewContext(
  ['graphics','frame-meter','handling','tyres','touring','weather','car-care','vehicle-fluids','vehicle-save','engine-service',
- 'powertrain','damage','impacts','snowpack','workshop','service-view'].map(read).join('\n')+
+ 'powertrain','damage','impacts','snowpack','vehicle-diagnostics','workshop','service-view'].map(read).join('\n')+
  '\n({Workshop,Handling,CarCare,VehicleFluids,VehicleSave,EngineService,Tyres,Touring,Powertrain,CarDamage,Impacts,RacingGraphics,FrameMeter,Snowpack,ServiceView})',env);
 function garage(options={},workshopOptions={}){
  const s={x:14,z:24,h:0,v:0,vl:0,r:0,vx:0,vz:0,steer:0,thr:0,brk:0,road:true,sel:'P',on:false,brakeAmbient:19};
@@ -345,4 +345,105 @@ test('garage waits for an owned car model and restores its trip in place if park
  assert.equal(wx.w,0);assert.equal(s.brakes[2].wear,.12);
  available=true;assert.ok(shop.resume()&&!shop.pendingCar);
  assert.ok(s.parkSkipped);assert.equal(s.x,22);assert.equal(wx.w,2);assert.equal(s.brakes[2].wear,.24);
+});
+test('diagnostics map one hydraulic line to both affected corners and clear it independently',()=>{
+ const {s,shop,fluids}=garage();
+ assert.equal(shop.faults().length,0);
+ const a=fluids.reservoirs.brakeA;
+ a.hole=.33;a.level=.2;
+ s.brakes[1].sensor=false;s.brakes[1].seized=.4;
+ const list=shop.faults(),map=shop.damageMap(list);
+ assert.equal(list.filter(f=>f.id==='fluid.brakeA').length,1);
+ assert.equal(map.fl.level,2);assert.equal(map.rr.level,2);assert.equal(map.rl.level,0);
+ assert.equal(map.fr.count,2);
+ assert.ok(list.find(f=>f.id==='fr.sensor').result.includes('ABS'));
+ assert.ok(list.find(f=>f.id==='fr.seized').result.includes('подклинивает'));
+ assert.ok(shop.install('brakeA'));
+ assert.equal(shop.damageMap().fl.count,0);assert.equal(shop.damageMap().rr.count,0);
+ assert.equal(shop.damageMap().fr.count,2);
+ assert.ok(shop.raise(1)&&shop.wheel(1)&&shop.install('caliper',1));
+ assert.equal(shop.faults().length,0);
+ assert.equal(map.fl.count,1);
+});
+test('brake pad, disc and heat have separate diagnoses and only the selected part is repaired',()=>{
+ const {s,shop}=garage();
+ Object.assign(s.brakes[2],{wear:.96,discWear:.99,fluidC:224});
+ const rows=shop.faults();
+ assert.equal(rows.length,3);assert.equal(rows[0].level,2);
+ assert.ok(rows.every(f=>f.wheel===2));
+ assert.equal(rows.find(f=>f.id==='rl.heat').target,null);
+ assert.ok(shop.raise(1)&&shop.wheel(2)&&shop.install('disc',2));
+ assert.ok(shop.faults().some(f=>f.target==='pad'));
+ assert.ok(!shop.faults().some(f=>f.target==='disc'));
+});
+test('the diagnostic map uses actual equipment, charge, drivetrain and brake type',()=>{
+ const {shop,s,fluids}=garage();
+ assert.ok(shop.select(1));s.brakes[3].discWear=.92;
+ assert.match(shop.faults().find(f=>f.id==='rr.disc').cause,/барабана/);
+ const other=garage();
+ assert.ok(other.shop.select(4));other.s.charge=.02;
+ for(const id of ['fuel','oil','atf','steering'])other.fluids.reservoirs[id].level=0;
+ other.s.modules.turbo.wear=1;other.s.mechanics.clutchWear=1;
+ assert.equal(other.shop.faults().length,1);assert.equal(other.shop.faults()[0].id,'charge');
+ assert.equal(other.shop.damageMap().rear.level,1);
+ other.shop.cap=true;assert.ok(other.shop.install('fill'));
+ assert.equal(other.shop.faults().length,0);
+ fluids.reservoirs.fuel.level=0;
+ assert.equal(shop.faults().find(f=>f.id==='fluid.fuel').target,'fill');
+ fluids.reservoirs.fuel.hole=.2;
+ assert.equal(shop.faults().find(f=>f.id==='fluid.fuel').target,'fuel');
+});
+test('hydrolock, a damaged belt and a leaking circuit do not imply four module replacements',()=>{
+ const {s,shop,fluids}=garage();
+ s.mechanics.hydrolock=true;s.modules.belt.wear=.81;fluids.reservoirs.coolant.hole=.37;
+ const faults=shop.faults();
+ assert.equal(faults.length,3);assert.equal(faults[0].cause,'Гидроудар');
+ assert.equal(faults[0].target,'bay');
+ assert.match(faults.find(f=>f.id==='module.belt').result,/помпа/);
+ assert.ok(!faults.some(f=>f.id==='module.radiator'));
+ assert.ok(shop.install('coolant'));
+ assert.equal(shop.faults().length,2);assert.ok(s.mechanics.hydrolock);
+});
+test('lamps, exhaust, wipers and frozen glass remain distinguishable after body service',()=>{
+ const {s,shop,wx}=garage();
+ s.brokenLamps=9;s.aimR=.2;wx.stuck=true;wx.linkDamage=1;
+ shop.hit({cx:0,cz:-2,speed:12,height:.52});
+ assert.equal(shop.damageMap().rear.count,2);
+ assert.equal(shop.damageMap().front.count,2);
+ assert.ok(shop.install('body'));
+ assert.equal(shop.damageMap().front.count,0);
+ assert.equal(shop.damageMap().rear.count,1);
+ assert.ok(shop.install('blades'));assert.ok(shop.faults().some(f=>f.id==='wiperStop'&&!f.target));
+});
+test('last impact follows the active trip only and never contaminates a purchased car',()=>{
+ const {s,shop,slot}=garage();
+ s.lastHit={newFaults:['fl.sensor']};s.brakes[0].sensor=false;
+ shop.startTrial();s.lastHit={newFaults:[]};shop.endTrial();
+ assert.equal(s.lastHit.newFaults[0],'fl.sensor');
+ assert.ok(slot.save()&&slot.load());assert.equal(s.lastHit,null);assert.equal(shop.damageMap().fl.level,2);
+ s.lastHit={newFaults:[]};assert.ok(shop.select(1));assert.equal(s.lastHit,null);
+ assert.equal(shop.damageMap().fl.count,0);
+});
+test('diagnosing cold starting uses the same limit as cranking without draining the battery',()=>{
+ const {s,care,wx,shop}=garage();
+ Object.assign(care.c,{battery:.17,temperature:-18,auxC:-18,oilTemp:-18});
+ const battery=care.c.battery;
+ const faults=shop.faults();
+ assert.ok(faults.some(f=>f.id==='module.battery'&&f.level===2));
+ assert.equal(care.c.battery,battery);assert.equal(care.start(s,wx.w),false);
+ Object.assign(care.c,{temperature:18,auxC:18,oilTemp:18});
+ assert.ok(!shop.faults().some(f=>f.id==='module.battery'));
+ assert.ok(care.start(s,wx.w));
+ care.c.battery=1;s.starterDrive=s.startPower=0;
+ assert.ok(shop.faults().some(f=>f.id==='module.starter'&&f.level===2));
+ assert.equal(care.start(s,wx.w),false);
+});
+test('broken glass and a leaking hydraulic line remain independent of lamps and brake wear',()=>{
+ const {s,shop,fluids}=garage();assert.ok(shop.select(2));
+ s.brokenWindow=1;fluids.reservoirs.steering.hole=.1;
+ const rows=shop.faults();
+ assert.equal(rows.length,2);assert.equal(shop.damageMap().body.count,1);
+ assert.ok(rows.some(f=>f.id==='fluid.steering'&&f.target==='steering'));
+ assert.ok(shop.install('steering'));
+ assert.equal(shop.faults()[0].target,'body');
 });

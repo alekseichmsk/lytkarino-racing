@@ -57,7 +57,7 @@ const Workshop=(()=>{
   }
   function stow(){s.engineOut=false;lift=0;off=-1;cap=false;}
   function repaired(){
-   parts.exhaust=0;parts.fixed.fill(0);s.exhaustDamage=0;stow();
+   s.lastHit=null;parts.exhaust=0;parts.fixed.fill(0);s.exhaustDamage=0;stow();
   }
   function hit(e){
    const sn=Math.sin(s.h),cs=Math.cos(s.h),x=e.cx*cs-e.cz*sn,z=e.cx*sn+e.cz*cs;
@@ -163,6 +163,7 @@ const Workshop=(()=>{
   }
   function restore(v,sim=true,parked=true){
    if(sim&&!slot.restore(v.sim,parked))return false;
+   s.lastHit=null;
    parts=JSON.parse(JSON.stringify(v.parts));current=v.id;owned|=1<<current;
    s.missing=v.missing;s.jammed=v.jammed;
    for(let i=0;i<4;i++){s.hubs[i]=v.hubs[i]?{...v.hubs[i]}:null;fx.damage.bends[i]=v.hubs[i]?.arm||0;}
@@ -239,57 +240,22 @@ const Workshop=(()=>{
    wallet-=cost;save();return true;
   }
   function faults(){
-   const out=[],d=s.mechanics;
-   const add=(part,cause,result)=>out.push({part,cause,result});
-   if(s.engineOut)add('Двигатель','Снят','Пуск заблокирован');
-   if(s.vehicle?.ev&&s.charge<.1)add('Батарея','Мало энергии','Нужна зарядка');
-   for(const [id,r] of Object.entries(fluids.reservoirs)){
-    if(r.hole||r.level/r.cap<.18)add(fluidsText[id],r.hole?(r.level<=0?'Течь · пусто':r.rate>0?'Течь · '+(r.rate*1000).toFixed(1).replace('.',',')+' мл/с':'Повреждена магистраль'):'Низкий уровень',
-     ({coolant:'Риск перегрева',oil:'Износ двигателя',brakeA:'Ослабление тормозов',brakeB:'Ослабление тормозов',steering:'Тяжёлый руль',ac:'Слабое охлаждение',washer:'Нет омывания',fuel:'Остановка двигателя'})[id]||'Износ трансмиссии');
-   }
-   for(let i=0;i<4;i++){
-    const b=s.brakes[i],w=s.casings[i],h=s.hubs[i];
-    if(s.missing&(1<<i))add(names[i],'Колесо оторвано','Установите диск и шину');
-    if(s.jammed&(1<<i))add(names[i],'Ступица заклинила','Проверьте рычаг и тягу');
-    if(w.puncture||w.wear>.9)add(names[i],w.puncture?'Прокол':'Износ резины','Потеря сцепления');
-    if(b.seized||!b.sensor||b.damage)add(names[i],'Суппорт или датчик',b.seized?'Тормоз подклинивает':'Потеря эффективности');
-    if(Math.max(b.discWear,b.wear)>.85)add(names[i],b.wear>b.discWear?'Колодки':'Диск','Торможение слабее');
-    if(h?.arm||h?.damper||h?.rim)add(names[i],[h.arm&&'рычаг',h.damper&&'амортизатор',h.rim&&'диск'].filter(Boolean).join(', '),'Увод и вибрация');
-    if(d?.axles[i])add(names[i],'Привод','Потеря тяги');
-   }
-   if(d?.shaft||d?.wear>.6||d?.clutchWear>.6)add('Трансмиссия',d.shaft?'Кардан':d.wear>.6?'КПП':'Сцепление','Потеря тяги');
-   if(parts.exhaust)add('Выпуск','Пробой','Шум и потеря мощности');
-   if(s.frozenHandles)add('Уплотнители','Лёд','Нужна разморозка');
-   if(wx.linkDamage>=1||wx.bladeWear>.8)add('Дворники','Повреждение','Замените комплект');
-   if(fx.damaged){
-    const faces=['Спереди','Сзади','Слева','Справа'];
-    let dent=false;
-    if(s.crushMap)for(let f=0;f<4;f++){
-     let depth=0;
-     for(let j=36*f;j<36*f+36;j++)depth=Math.max(depth,s.crushMap[j]);
-     if(depth<.005)continue;
-     add('Кузов',faces[f]+' · смятие до '+Math.round(100*depth)+' см','Проверьте панели и свет');
-     dent=true;
-    }
-    if(!dent)add('Кузов','После удара','Проверьте панели и свет');
-   }
-   if(current&&EngineService.ids.some(id=>service.wear(id)>.25))add('Силовая установка','Износ узлов','Ремонт на подъёмнике');
-   if(!current)for(const id of EngineService.ids)if(service.wear(id)>.2)add(EngineService.catalog[id][0],'Износ '+Math.round(service.wear(id)*100)+'%','Проверьте под капотом');
-   return out;
+   return VehicleDiagnostics.inspect(s,wx,care,fluids,fx,cars[current],names,fluidsText);
   }
+  function damageMap(rows=faults()){return VehicleDiagnostics.map(rows);}
   bind();
   function startTrial(){
    if(trialBackup||!s.brakes||!s.mechanics)return;
    const car=snapshot();
-   if(good(car))trialBackup={car,marks:stains?.snapshot(),on:!!s.on};
+   if(good(car))trialBackup={car,lastHit:s.lastHit,marks:stains?.snapshot(),on:!!s.on};
   }
   function endTrial(){
    if(!trialBackup)return;
    const v=trialBackup;trialBackup=null;
-   restore(v.car);if(stains)stains.restore(v.marks);
+   restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {hit,step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,repaired,removed,stow,startTrial,endTrial,
+  return {hit,step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;
