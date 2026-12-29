@@ -2082,7 +2082,7 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     if(wheel.snowKick>.004&&kind===8)
      fanSpray(x,z,ws,wc,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40),dir,wheel.sideSpeed);
     if(AU&&(wheel.splash>.004||wheel.snowKick>.004))
-     AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8,AU.ac.currentTime,
+     AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8||wheel.snowKick>wheel.splash,AU.ac.currentTime,
        chase?side*Math.cos(st.listenerYaw||0):-side);
     wheel.snowKick=0;
     if(wheel.splash>.004&&sp>1.5&&kind!==8){
@@ -2153,7 +2153,7 @@ const EXH={};window.__EXH=EXH;{const N=({low:80,medium:150,high:260,ultra:420,ma
   geo.attributes.position.needsUpdate=geo.attributes.aA.needsUpdate=geo.attributes.aS.needsUpdate=true;mat.uniforms.uC.value.setScalar(tod==2?.35:.82);};}
 // ---------- engine sound (WebAudio) ----------
 let AU=null;
-const soundMix={city:.8,traffic:.85,wind:.85,engine:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
+const soundMix={city:.8,traffic:.85,wind:.85,engine:1,transmission:1,tyres:1,siren:.65,turbo:1,wipers:1,weather:1};
 try{
  const saved=JSON.parse(localStorage.getItem('x5sound'));
  for(const k of Object.keys(soundMix))if(saved&&Number.isFinite(saved[k]))soundMix[k]=Math.max(0,Math.min(1,saved[k]));
@@ -3447,7 +3447,7 @@ setTimeout(gsetApply,0);
   };
  });
  const volumes=document.createElement('div');volumes.id='driveMix';ring.appendChild(volumes);
- for(const [key,title] of [['engine','Двигатель'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода'],['city','Город'],['traffic','Поток'],['wind','Ветер']]){
+ for(const [key,title] of [['engine','Двигатель'],['transmission','Трансмиссия'],['tyres','Шины'],['siren','Сирена'],['turbo','Турбина'],['wipers','Дворники'],['weather','Погода'],['city','Город'],['traffic','Поток'],['wind','Ветер']]){
   const label=document.createElement('label');label.className='driveVolume';
   const input=document.createElement('input'),value=document.createElement('span');
   input.type='range';input.min=0;input.max=100;input.step=5;

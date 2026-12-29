@@ -11,7 +11,7 @@ from vehicle_smoke import LocalFiles
 
 def smoke(browser, origin):
     page=browser.new_page(viewport={"width":940,"height":440},has_touch=True,is_mobile=True)
-    page.set_default_timeout(150000)
+    page.set_default_timeout(240000)
     errors=[]
     page.on("pageerror",lambda err:errors.append(str(err)))
     page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
@@ -28,13 +28,15 @@ def smoke(browser, origin):
         &&__WX.t>.3&&!document.getElementById('ldr')""")
     print(run("[__G.R.getContext().getParameter(7938),__ST.on,__G.chase,__ST.engineShake]"))
     page.locator("#bRing").tap()
-    for name,key,value in [("Поток","traffic",40),("Ветер","wind",55)]:
+    for name,key,value in [("Трансмиссия","transmission",35),("Поток","traffic",40),("Ветер","wind",55)]:
         control=page.locator(f'#driveMix input[aria-label="{name}"]')
         control.scroll_into_view_if_needed()
         assert control.is_visible()
         control.evaluate("(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}",value)
         assert run(f"JSON.parse(localStorage.x5sound).{key}===cabinAudio.mix.{key}&&cabinAudio.mix.{key}==={value/100}")
     wait("cabinAudio.ac.state==='running'&&cabinAudio.channels.mount.g.value>0")
+    assert run("""Array.from(document.querySelectorAll('#driveMix label')).every(
+      el=>el.scrollWidth<=el.clientWidth+1)""")
     print("mixer OK")
     buttons=page.locator("#ring button")
     buttons.filter(has_text="Окно водителя").tap()
@@ -60,7 +62,7 @@ def render(browser, origin, wav):
         const a=MotorAudio.create(ac);
         await a.ready;
         if(!a.LP.every(l=>l.src))throw Error('missing engine samples');
-        if(isolated)Object.assign(a.mix,{engine:0,tyres:0,wind:0,turbo:0,city:0,weather:0,wipers:0});
+        if(isolated)Object.assign(a.mix,{engine:0,transmission:0,tyres:0,wind:0,turbo:0,city:0,weather:0,wipers:0});
         const st={v:15,vl:0,r:0,h:0,x:0,z:0,thr:.12,mode:1,on:true,brk:0,sel:'D',
           g:3,rpm:1530,windowGap:mode===1?1:0,engineNm:62};
         const w=Tyres.create(),wx={wm:0,a:0,cyc:0,drops:0,intT:0,w:0};
@@ -112,6 +114,7 @@ def main():
     parser.add_argument("--audio-only",action="store_true")
     parser.add_argument("--wav",type=Path)
     args=parser.parse_args()
+    ThreadingHTTPServer.request_queue_size=128
     with ThreadingHTTPServer(("127.0.0.1",0),LocalFiles) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:

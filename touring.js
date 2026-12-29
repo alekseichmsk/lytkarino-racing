@@ -607,9 +607,7 @@ const Touring=(()=>{
     document.querySelector('canvas')?.animate([{filter:'brightness(1.9)'},{filter:'brightness(1)'}],220);
     const audio=filmOptions.audio(),ac=audio?.ac;
     if(ac?.state==='running'){
-     const t=ac.currentTime+.65,b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),a=b.getChannelData(0);
-     for(let i=0;i<a.length;i++)a[i]=(Math.random()-.5)*(1-i/a.length)**2;
-     const src=ac.createBufferSource(),f=ac.createBiquadFilter();src.buffer=b;f.frequency.value=159;src.connect(f).connect(audio.weather);src.start(t);
+     audio.thunder(bolt.position.x,bolt.position.z,s,!chasing()&&!window.__PLY?.foot);
     }
    }
    bolt.visible=clock<flash;

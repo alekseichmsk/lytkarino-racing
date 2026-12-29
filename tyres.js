@@ -137,6 +137,7 @@ const Tyres=(()=>{
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
         set.extra+=w.spinSpeed*(st.rwd||st.fwd?.5:front?.18:.32);
+        if(!contact)continue;
         contacts[original]+=.25*(1-exposed);
         scrub[original]+=.25*w.slip*(1-exposed);
         if(exposed){

@@ -297,3 +297,79 @@ test('diesel ignition sound waits for glow plugs and the electric car skips it',
  assert.equal(count(),0);
  st.crank=1.5;tick();assert.equal(count(),1);tick();assert.equal(count(),1);
 });
+
+test('only the X5 opens the V8 sample bus, EV regeneration drives the inverter without combustion',async()=>{
+ const {st,a,tick}=await fixture(),ch=a.channels;
+ Object.assign(st,{v:11,rpm:2400,thr:.55,on:true});tick();
+ assert.ok(ch.bus.gain.value>0&&ch.pulses.gain.value>0);
+ for(const vehicle of [{nm:234,drive:2},{nm:440,drive:0,diesel:true},{nm:500,drive:1}]){
+  st.vehicle=vehicle;tick();
+  assert.equal(ch.bus.gain.value,0);
+  assert.ok(ch.pulses.gain.value>0);
+  assert.equal(ch.injectors.g.value>0,!!vehicle.diesel);
+ }
+ st.vehicle={nm:390,drive:1,ev:true};st.thr=0;tick();
+ assert.equal(ch.pulses.gain.value+ch.bus.gain.value+ch.injectors.g.value,0);
+ const coast=ch.inverter.g.value;st.regenKW=34;tick();
+ assert.ok(ch.inverter.g.value>coast&&ch.gearbox.g.value===0);
+ st.vehicle=null;tick();assert.ok(ch.bus.gain.value>0&&ch.inverter.g.value===0);
+});
+
+test('transmission follows loaded driven rims at rest, including rear drive and a disconnected axle',async()=>{
+ const {st,a,w}=await fixture(true,true),ch=a.channels;
+ Object.assign(st,{on:true,rwd:true,thr:.75,rpm:2600,clutch:.9,mechanics:{axles:[0,0,.6,0]}});
+ const run=()=>a.update(st,w,true,1/60,a.ac.currentTime+=1/60);
+ w.wheels[0].rim=14;run();assert.equal(ch.gearbox.g.value,0);
+ w.wheels[2].rim=12;run();
+ assert.ok(ch.gearbox.g.value>0&&ch.finalDrive.g.value>0&&ch.joint.g.value>0&&ch.jointBus.pan.value<0);
+ st.mechanics.axles[2]=1;run();assert.equal(ch.joint.g.value+ch.gearbox.g.value,0);
+ st.mechanics.axles[2]=.6;st.mechanics.shaft=1;run();assert.equal(ch.finalDrive.g.value,0);
+ st.mechanics.shaft=0;st.free=true;run();assert.equal(ch.joint.g.value+ch.gearbox.g.value,0);
+});
+
+test('slipping clutch responds to heat, release and neutral, mixer works independently of motor',async()=>{
+ const {st,a,tick}=await fixture(),ch=a.channels;
+ Object.assign(st,{on:true,manual:true,clutch:.45,thr:.78,slipRPM:1380,rpm:1700,v:4,mechanics:{clutchC:60,axles:[0,0,0,0]}});
+ tick();const cold=ch.clutch.g.value;assert.ok(cold>0);
+ st.mechanics.clutchC=250;tick();assert.ok(ch.clutch.g.value>cold);
+ st.clutch=0;tick();assert.equal(ch.clutch.g.value+ch.gearbox.g.value,0);
+ st.sel='N';st.clutch=1;tick();assert.equal(ch.clutch.g.value,0);
+ st.sel='D';a.mix.transmission=0;tick();
+ assert.equal(ch.transmission.gain.value,0);assert.ok(ch.bus.gain.value>0);
+ a.mix.transmission=1;st.listenerDistance=28;tick(false);
+ assert.equal(ch.transmission.gain.value,.25);assert.equal(ch.rubber.gain.value,.25);
+});
+
+test('snow ejection swells and fades smoothly without retriggering water hits or blocking the next splash',async()=>{
+ const {st,wx,tick,a,sources}=await fixture(true);
+ wx.w=3;st.snowDepth=.09;st.v=15;tick();
+ const n=sources.length,normal=a.channels.snow.g.value;
+ for(let i=0;i<30;i++){a.splash(.036,15,true,a.ac.currentTime,-1);tick()}
+ assert.equal(sources.length,n);
+ assert.ok(a.channels.snow.g.value>normal+.07);
+ a.splash(.036,15,false,a.ac.currentTime,-1);assert.equal(sources.length,n+2);
+ for(let i=0;i<90;i++)tick();
+ assert.ok(Math.abs(a.channels.snow.g.value-normal)<.001);
+});
+
+test('unloaded, missing and airborne tyres contribute no road noise, skid or stud clicks',async()=>{
+ const {st,w,tick,a}=await fixture(true);
+ Object.assign(st,{v:14,vl:5,studs:true});tick();
+ const full=a.channels.rolling.g.value;
+ w.wheels[0].weight=0;w.wheels[1].missing=true;tick();
+ assert.equal(w.contacts[0],.5);assert.equal(a.channels.rolling.g.value,full/2);
+ w.wheels[2].weight=w.wheels[3].weight=0;tick();
+ assert.equal(w.contacts[0]+w.scrub[0]+a.channels.studs.g.value+a.channels.rolling.g.value,0);
+ st.free=true;tick();assert.equal(a.channels.rolling.g.value,0);
+});
+
+test('thunder uses bolt travel time and the weather mixer, windows change the first crack',async()=>{
+ const {a,st,sources}=await fixture(true);
+ const n=sources.length;
+ a.thunder(0,343,st,true,2);
+ assert.equal(sources.length,n+3);assert.equal(sources[n].startTime,3);
+ assert.equal(sources[n].to.to.to,a.weather);
+ st.windowGap=1;a.thunder(0,59,st,true,4);
+ assert.equal(sources[n+3].startTime,4+59/343);
+ assert.ok(sources[n+3].to.frequency.value>sources[n].to.frequency.value);
+});

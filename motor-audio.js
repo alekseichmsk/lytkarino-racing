@@ -5,21 +5,21 @@ const MotorAudio=(()=>{
   'use strict';
   const clamp=x=>Math.max(0,Math.min(1,x));
   const smooth=(a,b,x)=>clamp((x-a)/(b-a));
-  function cycle(ac){
+  function cycle(ac,cyl){
     const re=new Float32Array(97),im=new Float32Array(97);
-    // Eight impulses in two crank revolutions. Small timing and pressure
-    // differences add half-orders without detuning the main firing tone.
-    const energy=[1,.66,.83,.54,.76,.97,.53,.72];
+    // One pulse per cylinder in two crank revolutions. Preserve the X5
+    // bank pattern, use separate synthetic fours and six for the garage.
+    const energy=cyl===4?[1,.79,.91,.75]:cyl===6?[1,.88,.97,.84,.93,.86]:[1,.66,.83,.54,.76,.97,.53,.72];
     for(let n=1;n<re.length;n++){
-      const shape=(n===8?1:n===16?.52:n%8===0?.29:1.16)/(1+(n/26)**1.4);
-      for(let j=0;j<8;j++){
-        const phase=n*(j*Math.PI/4+.009*Math.sin(j*5.3))+.12*n;
+      const shape=(n===cyl?1:n===2*cyl?.52:n%cyl===0?.29:1.16)/(1+(n/26)**1.4);
+      for(let j=0;j<cyl;j++){
+        const phase=n*(j*2*Math.PI/cyl+.009*Math.sin(j*5.3))+.12*n;
         re[n]+=shape*energy[j]*Math.cos(phase);
         im[n]+=shape*energy[j]*Math.sin(phase);
       }
     }
     // Keep a low exhaust order audible above the sampled upper register.
-    re[4]+=1.32;im[4]+=.83;re[6]+=.54;
+    re[cyl/2]+=1.32;im[cyl/2]+=.83;re[cyl-2]+=.54;
     return ac.createPeriodicWave(re,im);
   }
   // Match the model chosen by CityFleet. These firing orders are game
@@ -53,7 +53,7 @@ const MotorAudio=(()=>{
     compressor.threshold.value=-12;compressor.knee.value=9;compressor.ratio.value=5;
     compressor.attack.value=.003;compressor.release.value=.13;compressor.connect(ac.destination);
     const cab=filter(compressor,'lowpass',2400,.25);
-    const motor=gain(cab,1),rubber=gain(cab,1);
+    const motor=gain(cab),rubber=gain(cab);
     const exterior=gain(cab,1),dashboard=gain(compressor,1);
     const weather=gain(compressor),wipers=gain(compressor),turbo=gain(cab);
     const motorRoom=gain(cab);
@@ -65,7 +65,9 @@ const MotorAudio=(()=>{
     const exhaust=filter(motor,'lowpass',900,.65);
     const body=filter(exhaust,'peaking',165,.83);body.gain.value=3;
     const fire=ac.createOscillator(),pulses=gain(body);
-    fire.setPeriodicWave(cycle(ac));fire.frequency.value=6.67;fire.connect(pulses);fire.start();
+    const waves={4:cycle(ac,4),6:cycle(ac,6),8:cycle(ac,8)};
+    let cylinders=8;
+    fire.setPeriodicWave(waves[8]);fire.frequency.value=6.67;fire.connect(pulses);fire.start();
     // A quiet, early reflection on each side adds width without putting
     // the bass out of phase on a phone with a single speaker.
     const room=ac.createChannelMerger(2);room.connect(motorRoom);
@@ -75,7 +77,7 @@ const MotorAudio=(()=>{
       motor.connect(delay);delay.connect(reflection);reflection.connect(room,0,i);
     }
     const texture=filter(motor,'lowpass',1650,.5);
-    const bus=gain(texture,1);
+    const bus=gain(texture);
     const highpass=filter(bus,'highpass',42,.55);
     const LP=[['idle',750,1],['low',1400,1],['mid',2210,.95],['high',4350,.92]].map(([name,b,weight])=>{
       const g=gain(highpass);return {name,g,b,weight,src:null};
@@ -140,7 +142,12 @@ const MotorAudio=(()=>{
     const flutter=layer(sideAir||air,'lowpass',110,.94);
     const lift=tone(dashboard,154,'triangle'),mount=tone(motor,62);
     const inverter=tone(motor,360),injectors=layer(motor,'bandpass',1180,1.85);
-    const gearbox=tone(motor,150,'triangle'),finalDrive=tone(motor,72);
+    const transmission=gain(cab),gearbox=tone(transmission,150,'triangle'),finalDrive=tone(transmission,72);
+    const clutch=layer(transmission,'bandpass',330,1.25);
+    const jointBus=ac.createStereoPanner?.();
+    jointBus?.connect(transmission);
+    const joint=layer(jointBus||transmission,'bandpass',380,1.35);
+    let axlePhase=0;
     const chassis=layer(rubber,'bandpass',121,.89),trim=layer(dashboard,'bandpass',880,2.8);
     const rubbing=layer(hubBus||rubber,'bandpass',1250,3.8),leak=layer(engineBus||exterior,'highpass',2700,.82);
     const windshield=layer(weather,'bandpass',1320,.88),bonnet=layer(weather,'bandpass',340,1.3);
@@ -315,7 +322,7 @@ const MotorAudio=(()=>{
         set(slot.wash.f,390+680*rush+wet*810+near*260,.055);
       }
     }
-    const mix={city:.8,traffic:.85,wind:.85,engine:1,tyres:1,turbo:1,wipers:1,weather:1};
+    const mix={city:.8,traffic:.85,wind:.85,engine:1,transmission:1,tyres:1,turbo:1,wipers:1,weather:1};
     // Three fixed routes keep overlapping opposite-side transients in
     // place. They share the existing cabin filter and exterior mix.
     const collisionRoutes=[-.76,0,.76].map(value=>{
@@ -346,22 +353,39 @@ const MotorAudio=(()=>{
       }
       if(hard&&crush>.32)burst(770,7,.37,.21*level,bus,t+.12);
     }
-    const state={ac,LP,ready,burst,splash,collision,boost:0,mix,update,output:cab,
+    const state={ac,LP,ready,burst,splash,collision,thunder,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{fire,pulses,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
       const bus=value&&ac.createStereoPanner?.();
       if(!bus)return rubber;
       bus.pan.value=value;bus.connect(rubber);return bus;
     });
-    let dropIn=0,pressure=0,vent=0,lastPit=0;
+    let dropIn=0,pressure=0,vent=0,lastPit=0,snowPlume=0;
+    // The flash is visible immediately. Measure the delay from the bolt
+    // to the listener, then send one crack and two low tails to weather.
+    function thunder(x,z,st,inside,t=ac.currentTime){
+      const d=Math.hypot(x-st.x,z-st.z),arrival=t+d/343;
+      const level=clamp(64/Math.max(1,d))*(st.roofCover?.33:1);
+      const opening=inside?clamp(Math.max(st.windowGap||0,st.doorGap||0,st.brokenWindow||0)):1;
+      burst(420+460*opening,1,.34,level*(.08+.18*opening),weather,arrival);
+      burst(119,.71,1.34,level*.72,weather,arrival+.046);
+      burst(75,.75,1.85,level*.57,weather,arrival+.27);
+    }
     function splash(depth,speed,frozen,t=ac.currentTime,pan=0){
       const i=pan<-.25?0:pan>.25?2:1;
-      if(t<sprayAt[i]||speed<1.5)return;
+      if(speed<1.5)return;
+      // Snow ejected from a depression swells the continuous compression
+      // layer. Repeated hits must never restart sharp water transients.
+      if(frozen){
+        snowPlume=Math.max(snowPlume,clamp(depth/.045)*clamp(speed/13));
+        return;
+      }
+      if(t<sprayAt[i])return;
       sprayAt[i]=t+.085;
       const vol=clamp(depth/.032)*clamp(speed/13)*(i===1?1:.74);
-      burst(frozen?300:545,.85,.31,.72*vol,sides[i],t);
-      burst(frozen?850:2400,1.25,.44,.28*vol,sides[i],t+.019);
+      burst(545,.85,.31,.72*vol,sides[i],t);
+      burst(2400,1.25,.44,.28*vol,sides[i],t+.019);
     }
     let lastGear=-1,cut=0,blip=0,loaded=false,crackles=0,popIn=0,bits=0,running=false;
     let clock=0;
@@ -374,10 +398,19 @@ const MotorAudio=(()=>{
       const electric=st.vehicle?.ev,diesel=st.vehicle?.diesel;
       const on=!!st.on&&!electric&&!(st.crank>st.startDuration),throttle=on?st.thr:0,drive=st.sel==='D'||st.sel==='R';
       const rpm=on?Math.max(260,st.rpm):0;
+      const count=!st.vehicle?.nm&&!diesel?8:st.vehicle?.drive===1?6:4;
+      if(count!==cylinders){
+        cylinders=count;fire.setPeriodicWave(waves[count]);
+        pendingStart=null;
+        if(starter){starter.stop(t);starter=null;}
+        loaded=false;pressure=vent=state.boost=crackles=cut=blip=0;lastGear=-1;
+      }
       const rev=smooth(730,6450,rpm),sport=st.mode*.5;
       clock+=dt;
       ambience(life,traffic,wx,st,t,set);
-      set(motor.gain,mix.engine*(inside?.73:Math.min(1,8/Math.max(1,st.listenerDistance||1))),.08);
+      const proximity=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
+      set(motor.gain,mix.engine*(inside?.73:proximity),.08);
+      set(transmission.gain,mix.transmission*(inside?.79:proximity),.08);
       set(motorRoom.gain,inside?.44:1,.09);
       // The driver's window is on the left. A broken pane on the right
       // admits wind and passing traffic there, independently of head yaw.
@@ -389,18 +422,19 @@ const MotorAudio=(()=>{
       set(exterior.gain,.39+.61*outside,.092);
       const movingGlass=inside&&!(panes&1)?clamp(Math.abs(st.windowSpeed||0)/.71):0;
       set(lift.g,movingGlass*.014,.037);set(lift.f,st.windowSpeed<0?164:139,.05);
-      set(mount.f,Math.max(39,Math.min(175,rpm*(diesel?2:4)/60)),.045);
-      set(mount.g,on&&inside?.069*(st.engineShake||0):0,.045);
+      set(mount.f,Math.max(39,Math.min(175,rpm*count/120)),.045);
+      set(mount.g,on&&inside?mix.engine*.069*(st.engineShake||0):0,.045);
       set(echo.gain,st.tunnel?(.076+.092*outside):0,.085);
       set(dashboard.gain,inside?1:.19,.08);
-      set(turbo.gain,mix.turbo*(inside?.68:1),.07);
+      set(turbo.gain,mix.turbo*(inside?.68:proximity),.07);
       set(weather.gain,mix.weather,.09);
       set(wipers.gain,mix.wipers*(inside?1:.43),.06);
       set(body.gain,inside?4:1.6,.09);
-      set(rubber.gain,mix.tyres*(inside?.62+.24*gap:1),.08);
+      set(rubber.gain,mix.tyres*(inside?.62+.24*gap:proximity),.08);
       set(cab.frequency,inside?2220+rev*550+gap*7300:11200,.12);
       if(on&&!running&&st.crank>.1){
-        if(ignition)playStart(t);
+        if(count!==8)burst(diesel?167:213,1.18,diesel?.49:.32,diesel?.52:.39,motor,t);
+        else if(ignition)playStart(t);
         else{
           pendingStart=t;
           burst(1500,2,.22,.09,motor,t);burst(175,1.2,.25,.54,motor,t+.115);
@@ -412,6 +446,7 @@ const MotorAudio=(()=>{
         burst(128,1.3,.22,.24,motor,t);
       }
       if(on&&running&&drive&&lastGear>=0&&lastGear!==st.g){
+        burst(st.manual?277:182,1.22,.118,.1+.09*throttle,transmission,t);
         if(st.g>lastGear){
           cut=.117;burst(113,1.1,.145,.42*throttle,motor,t);
           if(st.mode&&throttle>.63)burst(475,1.7,.072,.14*sport,motor,t+.055);
@@ -446,24 +481,23 @@ const MotorAudio=(()=>{
       cut=Math.max(0,cut-dt);blip*=Math.exp(-dt*13);
       // One oscillator carries all firing orders. Higher pressure opens
       // the exhaust low-pass and raises the intake roar independently.
-      const bank=st.vehicle?.drive===1?.75:st.vehicle?.nm?.5:1;
-      set(fire.frequency,Math.max(2,pitch*bank/120),.019);
-      set(inverter.g,electric&&st.on?(.009+.027*st.thr+.0005*(st.regenKW||0))*smooth(0,8,wheels.speed):0,.045);
+      set(fire.frequency,Math.max(2,pitch/120),.019);
+      set(inverter.g,electric&&st.on?(.014+.046*st.thr+.00075*(st.regenKW||0))*smooth(0,8,wheels.speed):0,.045);
       set(inverter.f,230+Math.min(3900,(st.rpm||0)*.26),.023);
       set(injectors.g,diesel&&on?(.083+.14*load)*(1+.28*Math.sin(clock*49)):0,.024);
       set(injectors.f,710+980*rev,.049);
       const valve=.29+.27*sport+.46*load;
       const crank=starter&&st.crank>0?smooth(.66,0,st.crank)*.65:st.crank>.68?.46:1;
-      set(pulses.gain,on?crank*(.063+.096*load+.035*rev+.019*sport)*(cut>0?.58:1):0,.026);
+      set(pulses.gain,on?(count===8?1:diesel?2.32:2.15)*crank*(.063+.096*load+.035*rev+.019*sport)*(cut>0?.58:1):0,.026);
       set(exhaust.frequency,235+1400*(st.exhaustDamage||0)+(st.pipe||0)*390+2450*rev+valve*(270+620*load),.049);
       set(texture.frequency,(inside?680:1280)+2130*rev+2240*load,.061);
-      set(bus.gain,on?crank*(.49+.52*load+.11*rev+.058*(st.pipe||0))*(cut>0?.38:1):0,.029);
+      set(bus.gain,on&&count===8 ? .76*crank*(.49+.52*load+.11*rev+.058*(st.pipe||0))*(cut>0?.38:1):0,.029);
       let k=0;
       while(k<3&&pitch>LP[k+1].b)k++;
       const a=LP[k],b=LP[Math.min(3,k+1)],fade=a===b?0:smooth(a.b,b.b,pitch)*Math.PI*.5;
       for(const l of LP){
         const v=l===a?Math.cos(fade):l===b?Math.sin(fade):0;
-        set(l.g.gain,l.weight*v*(st.vehicle?.nm?.22:1),.041);
+        set(l.g.gain,l.weight*v,.041);
         if(l.src)set(l.src.playbackRate,Math.max(.4,Math.min(1.96,pitch/l.b)),.022);
       }
       set(intake.g,on?load*(.16+.188*rev):0);set(intake.f,225+rev*855);
@@ -479,9 +513,19 @@ const MotorAudio=(()=>{
         weight=rub;
         pan=rub*(left*(st.scrapeX||0)+front*(st.scrapeZ||0));
       }
-      const proximity=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
+      let rotation=0,driven=0,contact=0,damage=0,offset=0;
       for(let i=0;i<4;i++){
         const b=st.brakes?.[i],wheel=wheels.wheels[i];
+        if(!st.free&&!wheel.missing&&wheel.weight!==0){
+          contact+=.25;
+          const axle=st.mechanics?.axles?.[i]||0;
+          const connected=i<2?!st.rwd:!st.fwd&&!(st.mechanics?.shaft>=1);
+          if(connected&&axle<1){
+            rotation+=Math.abs(wheel.rim);driven++;
+            const wear=axle*clamp(Math.abs(wheel.rim)/4);
+            damage+=wear;offset+=wear*(i%2?-1:1);
+          }
+        }
         const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
         const bind=wheel.missing?1:wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
         const scrape=st.casings?.[i]?.rub||0;
@@ -492,22 +536,33 @@ const MotorAudio=(()=>{
       }
       const rollingContact=st.free?0:clamp(sp/4);
       const reverse=st.sel==='R',shaft=clamp(st.mechanics?.shaft||0);
-      const rotating=drive&&on?rollingContact:0;
-      const coupled=rotating*(st.clutch??1);
-      const gearRate=sp*(reverse?38:25/(1+.12*Math.max(0,st.g||0)));
+      // Tread speed (m/s), not body speed. Locked tyres do not spin the
+      // differential. An engaged axle can still spin against a barrier.
+      const axleSpeed=driven?rotation/driven:0,spin=clamp(axleSpeed/4);
+      const coupled=drive&&on?spin*(st.clutch??1):0;
+      const gearRate=axleSpeed*(reverse?38:25/(1+.12*Math.max(0,st.g||0)));
       set(gearbox.f,104+Math.min(2500,gearRate),.045);
-      set(gearbox.g,coupled*(reverse?.035:.006+.011*load)+rotating*.008*clamp(Math.abs(st.slipRPM||0)/800));
-      set(finalDrive.f,69+Math.min(1100,sp*14),.036);
-      set(finalDrive.g,rollingContact*(.005+.012*load+.031*shaft*(.6+.4*Math.sin(clock*sp*2.65))));
+      set(gearbox.g,coupled*(reverse?.035:.006+.011*load+.012*(st.mechanics?.wear||0)));
+      const slipRev=Math.abs(st.slipRPM||0),heat=clamp(((st.mechanics?.clutchC||0)-110)/160);
+      const friction=st.manual&&drive&&on&&driven?clamp(slipRev/1800)*load:0;
+      set(clutch.g,friction*(.139+.12*heat+.12*(st.mechanics?.clutchWear||0)),.05);
+      set(clutch.f,192+Math.min(660,slipRev*.17)+heat*170,.07);
+      axlePhase=(axlePhase+dt*axleSpeed/.377)%(2*Math.PI);
+      const strain=shaft<1&&!st.fwd?shaft:0;
+      set(finalDrive.f,69+Math.min(1100,axleSpeed*14),.036);
+      set(finalDrive.g,spin*(.005+.012*load+.031*strain*(.6+.4*Math.sin(axlePhase))));
+      set(joint.g,clamp(damage)*(.05+.15*load)*(.24+.76*Math.sin(axlePhase)**4),.024);
+      set(joint.f,285+Math.min(500,axleSpeed*13),.046);
+      if(jointBus)set(jointBus.pan,left*.72*offset/Math.max(.01,damage),.06);
       const shock=clamp(st.suspensionNoise||0),shake=clamp(st.rattle||0);
       set(chassis.g,st.free?0:shock*.27,.029);set(chassis.f,90+56*shock);
       set(trim.g,shake*(.18+.09*Math.cos(clock*35)),.025);set(trim.f,630+480*shake+113*Math.sin(clock*19));
-      set(rubbing.g,rollingContact*.26*clamp(st.archRub||0)*proximity,.025);
+      set(rubbing.g,rollingContact*.26*clamp(st.archRub||0),.025);
       set(rubbing.f,930+580*(st.wheelVibration||0)+sp*11);
       set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+clamp((st.acLeak||0)*14)*.16);
       if(hubBus)set(hubBus.pan,Math.max(-1,Math.min(1,.63*pan/Math.max(.05,weight))),.073);
       if(engineBus)set(engineBus.pan,front*.62,.073);
-      set(metal.g,rollingContact*rub*.32*proximity);
+      set(metal.g,rollingContact*rub*.32);
       set(metal.f,670+sp*18+rub*750+(st.scrapeMetal?410:-180)*(st.scrape||0));
       set(brakeTone.g,squeal*rollingContact*.045);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
@@ -516,14 +571,14 @@ const MotorAudio=(()=>{
       const sprayLevel=wet*motion*.045+wheels.wet*motion*.15+(h[5]+h[6])* .13+h[7]*.045;
       const grain=h[2]+.6*h[3]+.18*h[4]+.34*h[7]+.19*h[9];
       const whine=dry+.1*h[5]+.04*h[6]+.18*h[9];
-      set(rolling.g,motion*(.195-.07*loose-.09*a1[8]+.05*a1[1]));
+      set(rolling.g,motion*Math.max(0,.195*contact-.07*loose-.09*a1[8]+.05*a1[1]));
       set(rolling.f,195+Math.min(sp,52)*11+wet*320+loose*170);
       set(howl.g,whine*1.04);set(howl.f,710+405*whine+sp*5+37*Math.sin(clock*27)+22*Math.sin(clock*54));
       set(hiss.g,.19*dry+.14*h[1]+.25*h[4]+.12*h[9]+.05*a1[4]*motion);
       set(hiss.f,1440+sp*14+2150*a1[9]+390*a1[4]-700*a1[8]);
       set(crunch.g,grain*.32+.08*motion*loose+.19*h[7]);
       set(crunch.f,410+1090*a1[2]+470*a1[3]+75*Math.sin(19*clock));
-      set(spray.g,sprayLevel+motion*(st.slush||0)*.115,.032);set(spray.f,1250+765*motion);
+      set(spray.g,sprayLevel+motion*contact*(st.slush||0)*.115,.032);set(spray.f,1250+765*motion);
       set(grit.g,.04*a1[1]*motion+.22*h[9]+.14*h[2]);
       set(grit.f,610+2070*a1[9]+445*a1[2]+116*Math.sin(clock*28));
       // Relative air at the side window (positive X is driver's left).
@@ -551,7 +606,7 @@ const MotorAudio=(()=>{
       // scrapes instead. Snow masks the individual metal impacts.
       let studSpeed=0,pit=0;
       for(const wheel of wheels.wheels){
-        if(wheel.missing||st.free)continue;
+        if(wheel.missing||wheel.weight===0||st.free)continue;
         if(wheel.kind<2||wheel.kind===5||wheel.kind===6||wheel.kind===9)
           studSpeed+=.25*Math.abs(wheel.rim)*(wheel.kind===9?.48:wheel.kind>=5?.74:1);
         pit=Math.max(pit,wheel.holeDepth||0);
@@ -561,17 +616,19 @@ const MotorAudio=(()=>{
       // Powder absorbs sharp transients. Compact ruts sound firmer,
       // with a separate soft swish when the tread slides sideways.
       const powder=clamp((st.snowDepth||0)/.115);
-      const roll=clamp(sp/4)*a1[8],slip=h[8],pace=clamp(sp/28);
+      const slip=h[8],roll=clamp(sp/4)*a1[8],pace=clamp((sp+(wheels.extra||0)*slip)/28);
+      if(!contact||!a1[8]||!sp)snowPlume=0;
+      snowPlume*=Math.exp(-dt/.22);
       const rut=clamp(st.snowPacked||0),polish=clamp(st.snowPolish||0);
       const sideSlip=clamp(Math.abs(st.vl||0)/5)*roll;
       const wetSnow=st.snowWater||0;
-      set(powderBed.g,(roll*(.21+.23*powder)+.16*slip)*(1-.45*rut)*(1-.7*wetSnow),.095);
-      set(powderBed.rate,.63+.53*pace+.12*slip-.08*powder,.12);
-      set(snow.g,roll*(.29+.13*pace+.18*powder)+.17*slip,.09);
+      set(powderBed.g,(roll*(.21+.23*powder)+.16*slip+.19*snowPlume)*(1-.45*rut)*(1-.7*wetSnow),.095);
+      set(powderBed.rate,.55+.42*pace+.09*slip-.08*powder,.12);
+      set(snow.g,roll*(.29+.13*pace+.18*powder)+.17*slip+.23*snowPlume,.09);
       set(snow.f,155+185*pace+66*(1-powder)+70*rut-45*wetSnow,.11);
       set(sweep.g,(roll*(.025+.069*pace+.045*polish+.15*wetSnow)+.12*slip+.09*sideSlip)*(1-.36*powder),.095);
       set(sweep.f,640+540*pace+275*slip-201*powder+220*polish,.12);
-      if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
+      if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8)*(1-.82*a1[8]*powder),rubber,t);
       lastPit=pit;
       nearby(traffic,st,inside,life,clamp(Math.max(wet,wheels.wet||0,wx.w===2?1:wx.w===1?.45:0)),openL,openR,set);
       const rainLevel=wx.liquidRate??(st.rainfall??wx.rainLevel??(wx.w===1||wx.w===2?wx.w:0))*(wx.exposure??1);
