@@ -1,6 +1,16 @@
 // Extra loads and failure states are separate from the planar tyre solver.
 const Touring=(()=>{
  const sat=x=>Math.max(0,Math.min(1,x));
+ function failureWarning(s){
+  if(s.onRoof)return 'На крыше · Меню → Эвакуатор';
+  if(s.brakeReserve<.01)return 'Отказ рабочих тормозов';
+  if(s.brakeReserve<.55)return 'Тормоза ослаблены · '+Math.round(s.brakeReserve*100)+'% усилия';
+  if(s.fluidOverheat)return 'Перегрев · Пуск после остывания до 105 °C';
+  if(s.fluidStop==='oil')return 'Двигатель остановлен · нет давления масла';
+  if(s.motorFailed&&!s.vehicle?.ev)return 'Двигатель неисправен · Нужна замена';
+  if(s.on&&s.thermalLimit<.99)return 'Перегрев · Тяга ограничена до '+Math.round(100*s.thermalLimit)+'%';
+  return '';
+ }
  const wheelNames=['переднее левое','переднее правое','заднее левое','заднее правое'];
  const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,wheelInput:0,feedback:false,inflation:24,rubber:6,drive:0,transmission:0,diffLock:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  const compounds=[[1,.99,.97,.78,.7],[.93,.98,.98,1.27,1.15],[.86,.92,.89,1.17,1.52],
@@ -9,15 +19,22 @@ const Touring=(()=>{
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   s.contactLoad=[1,1,1,1];s.casings=wheels;
   let roll=0,omega=0,air=0,dy=0,bag=0;
+  // Towing settles the chassis but keeps the condition of each assembly.
+  function recover(){
+   flight=elapsed=vy=vp=vb=flutter=roll=omega=air=dy=bag=0;
+   ride.vy=ride.y=ride.bank=ride.pitch=0;
+   Object.assign(s,{free:false,onRoof:false,roll:0,air:0,lift:0,rollover:false,landing:null,
+    slow:0,bag:0,bodyBank:0,bodyPitch:0,bankRate:0,pitchRate:0,kerb:null,kerbHits:null});
+   for(const w of wheels)w.y=w.v=w.stroke=w.bump=w.height=w.rate=0;
+  }
   function repair(){
-   flight=elapsed=vy=vp=vb=flutter=0;
+   recover();
    s.engineShake=0;
    s.bodyBank=s.bodyPitch=s.bankRate=s.pitchRate=s.rackShock=0;
    s.contactLoad.fill(1);
-   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;ride.vy=ride.y=ride.bank=ride.pitch=0;
-   Object.assign(s,{free:false,missing:0,brokenLamps:0,lift:0,landing:null,kerbHits:null});
-   Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,roll:0,air:0,rollover:false,kerb:null,limit:1,slow:0,steam:0,bag:0});
-   roll=omega=air=dy=bag=0;
+   s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;
+   s.missing=s.brokenLamps=0;
+   Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,limit:1,steam:0});
    wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bufferN:0,bump:0,height:0,rate:0,load:1}));
   }
   // Suspension states are displacements from static equilibrium in metres.
@@ -145,7 +162,7 @@ const Touring=(()=>{
     }
    }
    const co=Math.cos(roll),si=Math.abs(Math.sin(roll));
-   s.air=air;s.roll=roll;s.free=air>0||co<.86;
+   s.air=air;s.roll=roll;s.free=air>0||co<.86;s.onRoof=!flight&&co<-.86;
    // Vertical extent of wheels, rocker and roof in a rolled section.
    s.lift=air+Math.max(0,.84*si,.99*si-.19*co,.76*si-1.77*co);
    if(s.free)s.limit=0;
@@ -290,7 +307,7 @@ const Touring=(()=>{
    bag=Math.max(0,bag-dt);s.bag=bag;
    tumble(dt);
   }
-  repair();return {repair,crash,step,wheels,ride};
+  repair();return {repair,recover,crash,step,wheels,ride};
  }
  function soil(mask,wheels,weather,speed,dt,exposure=1){
   const rain=exposure>0&&(weather===1||weather===2);
@@ -540,7 +557,7 @@ const Touring=(()=>{
    }
    const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · В меню нажмите «Осушить стёкла»':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
-   const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
+   const msg=failureWarning(s)||(clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning)));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
   const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});
@@ -823,5 +840,5 @@ const Touring=(()=>{
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
     if(WX.linkDamage>=1||mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }
- return {vehicle,sprint,create,presets,soil};
+ return {vehicle,sprint,create,presets,soil,failureWarning};
 })();

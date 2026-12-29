@@ -3389,6 +3389,7 @@ setTimeout(gsetApply,0);
  const items=[
   ['Поездки',()=>tour.open(),()=>true,()=>'Гараж · Город',true],
   ['Мастерская',()=>window.__shop.open(),()=>true,()=>'Осмотр и ремонт · 9',true],
+  ['Эвакуатор',()=>window.__shop.requestTow(),()=>window.__shop?.shop.canTow(),()=>window.__shop?.shop.canTow()?'К старту':'Остановитесь',true],
   ['Под капот',()=>window.__bay.open(),()=>true,()=>'BMW X5 · 8',true],
   ['Ночной город',()=>toggleDrive(false),()=>!!st.nightDrive,()=>trial.active?'После заезда':st.nightDrive?'Выключить':'Ночь · Дождь',true],
   ['Зимний выезд',()=>toggleDrive(true),()=>!!st.winterDrive,()=>trial.active?'После заезда':st.winterDrive?'Выключить':'Снег · Сумерки',true],
@@ -3865,7 +3866,12 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
  fit,slot:garageSlot,service:engineService,repair:repairCar,canvasMode,stains:fluidStains,storage:()=>localStorage,
  lighting:{get lights(){return lights||tod===2;},get indOn(){return indOn;}},world:()=>({x:st.x,z:st.z,h:st.h,tod,beam:HB.lm}),move:parkPose,tow:()=>{
   for(const d of [0,6,12,18,24,30]){
-   if(parkPose({x:start.x+d*Math.sin(start.h),z:start.z+d*Math.cos(start.h),h:start.h}))return true;
+   if(parkPose({x:start.x+d*Math.sin(start.h),z:start.z+d*Math.cos(start.h),h:start.h})){
+    tour.mech.recover();
+    st.held=st.launch=st.hillTime=st.scrape=0;
+    for(const b of st.brakes)b.omega=null;
+    return true;
+   }
   }
   return false;
  },clearDrivingInput,setChase,chasing:()=>chase,setGear,shapes:()=>window.__fleetShapes,

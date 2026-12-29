@@ -79,6 +79,12 @@ const VehicleFluids=(()=>{
           const r=reservoirs[p.id];
           if(!r.hole||r.level===0){r.rate=0;continue;}
           const fraction=r.level/r.cap;
+          // Only a torn hose can open further. Pressure from the pedal
+          // stresses its own diagonal, and drops as the reservoir drains.
+          if(p.id.startsWith('brake')&&!st.competition){
+            const stress=clip(st.brk||0)*pressure(p.id);
+            r.hole=clip(r.hole+dt*.17*r.hole*stress);
+          }
           const roll=Math.sin(st.roll||0),pitch=Math.sin(st.pitch||0);
           const underPressure=st.on&&(p.id==='oil'||p.id==='coolant'||p.id==='atf'||p.id==='steering')?1.45:
             p.id.startsWith('brake')?1+(st.brk||0)*1.5:1;
@@ -143,7 +149,7 @@ const VehicleFluids=(()=>{
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
       if(keepFuel)reservoirs.fuel.level=fuel;
       drain=0;st.acCharge=1;st.acLeak=0;
-      st.gearOil=1;st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;
+      st.gearOil=1;st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;st.thermalLimit=1;
       st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
       st.fluidOilPressure=st.on?1:0;
     }

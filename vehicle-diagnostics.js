@@ -33,7 +33,7 @@ const VehicleDiagnostics=(()=>{
    const leak=!r.hole?'Низкий уровень':!r.level?'Течь · пусто':r.rate>0?
     'Течь '+(r.rate*1000).toFixed(1).replace('.',',')+' мл/с':'Нарушена герметичность';
    const stop=id==='fuel'&&r.level<=.001;
-   add('fluid.'+id,zone,fluidsText[id],leak+' · '+pct(level),stop?'Пуск заблокирован':fluidEffect[id],
+   add('fluid.'+id,zone,fluidsText[id],leak+' · '+pct(level),stop?'Пуск заблокирован':brake&&!r.level?'Контур отказал · Нет давления':fluidEffect[id],
     id==='fuel'&&!r.hole?'fill':id,!!brake||stop||id==='fuel'&&!!r.hole||id==='oil'&&level<.37||id==='coolant'&&level<.18);
   }
   for(let i=0;i<4;i++){
@@ -45,7 +45,7 @@ const VehicleDiagnostics=(()=>{
    else if(w.wear>.9||w.sidewall>.5)issue('tyre',w.wear>.9?'Износ шины '+pct(w.wear):'Повреждена боковина','Потеря сцепления','tyre');
    if(!b.sensor)issue('sensor','Отказ датчика ABS','ABS этого колеса и EBD недоступны','caliper',true);
    if(b.seized)issue('seized',drum?'Цилиндр заедает':'Суппорт заедает','Тормоз подклинивает','caliper',true);
-   if(b.damage)issue('brake','Повреждение тормоза '+pct(b.damage),'Меньше тормозное усилие','caliper',b.damage>.55);
+   if(b.damage)issue('brake','Повреждение тормоза '+pct(b.damage),b.damage>=1?'Нет отклика на педаль':b.temperature>300&&b.damage>.2?'Разрушается под нагрузкой':'Меньше тормозное усилие','caliper',b.damage>.55);
    if(b.wear>.85)issue('pad','Износ колодок '+pct(b.wear),'Торможение слабее','pad',b.wear>=.98);
    if(b.discWear>.85)issue('disc',(drum?'Износ барабана ':'Износ диска ')+pct(b.discWear),'Торможение слабее','disc',b.discWear>=.98);
    if(b.fluidC>190)issue('heat','Жидкость '+Math.round(b.fluidC)+' °C','Падает давление · Дайте тормозам остыть',null,true);
@@ -65,7 +65,9 @@ const VehicleDiagnostics=(()=>{
   if(wx.stuck||wx.cutout)add('wiperStop','body','Дворники',wx.stuck?'Щётки примёрзли':'Тепловая защита',
    wx.stuck?'Включите обогрев стекла':'Дайте мотору щёток остыть',null);
   if(care.c.washerFrozen)add('nozzle','body','Омыватель','Форсунки замёрзли','Отогрейте форсунки',null);
-  if(s.fluidOverheat)add('overheat','front','Охлаждение','Перегрев','Пуск заблокирован до остывания',null,true);
+  if(s.fluidOverheat)add('overheat','front','Охлаждение','Перегрев','Пуск заблокирован до 105 °C',null,true);
+  else if(s.thermalLimit<.99)add('derate','front','Охлаждение',Math.round(care.c.temperature)+' °C',
+   'Тяга ограничена до '+pct(s.thermalLimit)+' · Проверьте охлаждение',null,true);
   for(let i=0;i<4;i++){
    const broken=s.brokenLamps&(1<<i);
    if(broken||i<2&&(i?s.aimR:s.aimL))add('lamp.'+i,['body',i<2?'front':'rear'],

@@ -179,3 +179,17 @@ test('render frequency cannot change a saved oil patch or its grip as the rain a
  }
  assert.deepEqual(drive(20),drive(144));
 });
+
+test('braking widens only an existing hose tear, and repairing the other line cannot stop it',()=>{
+ const coast=fluid.create({brk:0}),loaded=fluid.create({brk:1});
+ for(const f of [coast,loaded])f.hit(wheel(18),0);
+ for(let i=0;i<300;i++){coast.update(1/60);loaded.update(1/60);}
+ assert.ok(loaded.reservoirs.brakeA.hole>coast.reservoirs.brakeA.hole);
+ assert.ok(loaded.ratio('brakeA')<coast.ratio('brakeA'));
+ assert.equal(loaded.reservoirs.brakeB.hole,0);assert.equal(loaded.ratio('brakeB'),1);
+ assert.ok(loaded.service('brakeB'));assert.ok(!loaded.fill('brakeA'));
+ for(let i=0;i<3600;i++)loaded.update(1/60);
+ assert.equal(loaded.ratio('brakeA'),0);assert.equal(loaded.reservoirs.brakeA.rate,0);
+ assert.ok(loaded.service('brakeA')&&loaded.fill('brakeA'));
+ loaded.update(10);assert.equal(loaded.ratio('brakeA'),1);
+});

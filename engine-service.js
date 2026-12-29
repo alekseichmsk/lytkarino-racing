@@ -73,6 +73,7 @@ const EngineService=(()=>{
   function tick(dt){
    if(s.on&&!s.competition){
     const load=1+3*(s.thr||0)**2,heat=clip((care.c.temperature-108)/24);
+    const demand=clip(Math.abs(s.rpm||0)/5200)*(.25+.75*clip(s.thr||0));
     for(const id of ids){
      const r=s.modules[id];
      if(s.vehicle?.ev&&['ignition','oil','intake','turbo','cooler','starter','belt','generator'].includes(id))continue;
@@ -80,6 +81,13 @@ const EngineService=(()=>{
      let rate=catalog[id][3]*load/3600;
      if(id==='starter')rate=(s.crank>0&&s.crank<=s.startDuration) ? .0012 : 0;
      if(id==='motor')rate+=.014*heat+(s.crank?0:.01*clip((.53-(s.fluidOilPressure??1))/.53));
+     // A frayed belt deteriorates at speed. A hot, damaged pump or
+     // radiator loses efficiency faster under load, even after a refill.
+     const weak=clip((r.wear-.35)/.65);
+     if(weak&&!s.crank){
+      if(id==='belt')rate+=weak*weak*demand*.018;
+      if(id==='pump'||id==='radiator')rate+=weak*heat*(.002+.012*demand);
+     }
      if(id==='intake'&&!s.road)rate*=3;
      r.wear=clip(r.wear+dt*rate*(r.plus?.5:1));
     }

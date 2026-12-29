@@ -71,7 +71,7 @@ const Handling=(()=>{
     }));
     st.brakeTempF=st.brakeTempR=air;
     st.brakeFadeF=st.brakeFadeR=1;
-    st.absFault=false;
+    st.absFault=false;st.brakeReserve=1;
   }
   function prepBrakes(st,dt,speed){
     if(!st.brakes){
@@ -96,6 +96,8 @@ const Handling=(()=>{
     const request=st.bas?1.45*st.brk:st.brk*(initial+(1-initial)*st.brk);
     st.masterPressure=Math.min(1,request)*(.33+.67*st.booster);
     st.vaporLock=false;
+    const bias=st.vehicle?.bias??rotors.bias;
+    let reserve=0;
     for(let i=0;i<4;i++){
       const b=st.brakes[i],water=st.wheelWater?.[i]??st.water??0;
       b.stabilityForce=b.fx=b.fy=b.driveNm=b.reactionNm=b.capacity=0;
@@ -115,14 +117,28 @@ const Handling=(()=>{
       const pad=st.competition?1:st.upgrades?.[i]?.[3]??1;
       b.drum=!!st.vehicle?.drums&&i>=2;
       b.fade=brakeEfficiency(b.temperature*(b.drum?1.13:1)*(1-.12*(pad-1)))*(1-.12*b.wet)*(1-.68*ramp(b.wear,.92,1))*
-        (1-.55*ramp(b.discWear,.9,1))*(1-.86*b.damage);
+        (1-.55*ramp(b.discWear,.9,1))*(1-.86*b.damage)*(1-ramp(b.damage,.92,1));
+      if(!((st.missing|st.jammed)&(1<<i))){
+        const supply=(i===0||i===3?st.fluidBrakeA:st.fluidBrakeB)??1;
+        reserve+=.5*(i<2?bias:1-bias)*supply*b.fade*b.fluidFactor;
+      }
     }
+    // Relative service-brake capacity before tyre grip, ABS and regeneration.
+    st.brakeReserve=clamp(reserve*(.33+.67*st.booster),0,1);
+    if(st.brakeReserve<.01)st.held=false;
   }
   function brakeHeat(st){
     for(let i=0;i<4;i++){
       const b=st.brakes[i];
       const heat=st.vehicle?.axles?.[i>>1].heat??(b.drum?4100:rotors.capacity[i>>1]);
       b.temperature=Math.min(850,b.temperature+b.work/(heat*(st.competition?1:1+.17*((st.upgrades?.[i]?.[4]??1)-1))));
+      // Heat alone at a standstill cannot finish off a damaged caliper.
+      if(!st.competition&&b.work>0&&b.damage>.2&&b.temperature>300){
+        const stress=ramp(b.temperature,300,620)*ramp(b.damage,.2,.85);
+        b.damage=Math.min(1,b.damage+stress*b.work/1.8e6);
+        if(b.damage>.31)b.sensor=false;
+        b.seized=Math.max(b.seized,clamp((b.damage-.58)*2.4,0,1));
+      }
       b.wear=Math.min(1,b.wear+b.work*(1+3*ramp(b.temperature,330,660))/rotors.padLifeJ);
       b.discWear=Math.min(1,b.discWear+b.work*(1+8*ramp(b.wear,.94,1))/rotors.discLifeJ);
     }
@@ -321,15 +337,14 @@ const Handling=(()=>{
     if(!grade){st.hillTime=0;return 0;}
     const pull=mass*g*grade/Math.hypot(1,grade);
     const direction=st.sel==='D'?1:st.sel==='R'?-1:0;
-    const available=rotors.pedal*(st.vehicle?.brakes??1)*.5*((st.fluidBrakeA??1)+(st.fluidBrakeB??1))*
-      Math.min(...st.brakes.map(b=>b.fade*b.fluidFactor));
+    const available=rotors.pedal*(st.vehicle?.brakes??1)*st.brakeReserve;
     const canHold=Math.min(available*.32,mass*g*(st.grip??1))>=Math.abs(pull);
     const ready=st.hillOn!==false&&st.on&&speed<.26&&direction*grade>.018&&
       !handbrake&&!st.epb&&!st.held&&canHold;
     if(!ready||direction*drive>=Math.abs(pull))st.hillTime=0;
     else if(st.brk>.32)st.hillTime=1.8;
     else st.hillTime=Math.max(0,(st.hillTime||0)-dt);
-    return st.hillTime>0||speed<.13&&(st.masterPressure*available>=Math.abs(pull)&&canHold||handbrake)?0:pull;
+    return st.hillTime>0||speed<.13&&(st.masterPressure*available>=(.33+.67*st.booster)*Math.abs(pull)&&canHold||handbrake)?0:pull;
   }
   function integrate(st,dt,u,v,drive,handbrake,surface,mass){
     const base=st.vehicle?.mass??2420,payload=Math.max(0,mass-base);

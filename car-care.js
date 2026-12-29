@@ -237,7 +237,8 @@ const CarCare=(()=>{
    s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
    s.dead=s.fluidOverheat||s.fluidStop==='oil';
    if(s.dead){s.on=false;s.crank=0;s.cruise=0;}
-   if(c.temperature>107)s.fluidDrive=Math.min(s.fluidDrive??1,1-.73*clamp((c.temperature-107)/22));
+   s.thermalLimit=s.fluidOverheat?0:1-.73*clamp((c.temperature-107)/22);
+   s.fluidDrive=Math.min(s.fluidDrive??1,s.thermalLimit);
    c.cold=clamp((68-c.temperature)/82);
    s.idleLift=trial||ev?0:Math.round((s.vehicle?.diesel?310:520)*c.cold);
    s.vapour=live&&!ev?clamp((11-ambient)/28)*(.28+.72*c.cold):0;

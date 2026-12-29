@@ -100,3 +100,25 @@ test('parked tyres cool at subzero temperatures and summer rubber loses more gri
  };
  assert.ok(loss(0)>loss(1)+.04);
 });
+
+test('recovery after a rollover settles the car and preserves wheel damage',()=>{
+ const {m,s,run}=fixture();
+ m.crash({cx:1,cz:0,nx:-1,nz:0,speed:21});
+ run(300,0);
+ assert.ok(s.free&&s.onRoof);
+ s.jammed=2;s.missing=4;s.brokenLamps=3;
+ m.wheels[0].puncture=true;m.wheels[0].flat=.51;
+ m.recover();run(1,0);
+ assert.ok(!s.free&&!s.onRoof&&!s.roll&&!s.lift&&!s.air);
+ assert.ok(m.wheels[0].puncture&&m.wheels[0].flat>=.51);
+ assert.equal(s.jammed,2);assert.equal(s.missing,4);assert.equal(s.brokenLamps,3);
+});
+test('warnings prioritise recovery, brake failure and thermal shutdown over reduced power',()=>{
+ const s={on:true,thermalLimit:.76};
+ assert.match(tour.failureWarning(s),/76%/);
+ s.fluidOverheat=true;assert.match(tour.failureWarning(s),/105/);
+ s.brakeReserve=.5;assert.match(tour.failureWarning(s),/50%/);
+ s.brakeReserve=0;assert.match(tour.failureWarning(s),/Отказ/);
+ s.onRoof=true;assert.match(tour.failureWarning(s),/Эвакуатор/);
+ assert.equal(tour.failureWarning({on:true,thermalLimit:1,brakeReserve:1}),'');
+});

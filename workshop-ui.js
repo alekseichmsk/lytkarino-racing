@@ -19,6 +19,27 @@ const WorkshopUI=(()=>{
    if(panel.open){note.textContent=msg;flash=3.5;}
    else{notice.textContent=msg;notice.hidden=false;clearTimeout(toast);toast=setTimeout(()=>notice.hidden=true,3200);}
   }
+  const roadside=document.createElement('dialog');
+  roadside.id='roadside';roadside.setAttribute('aria-labelledby','towTitle');
+  roadside.innerHTML='<h2 id="towTitle">Вызвать эвакуатор?</h2><p>Машину поставят на колёса у старта. Повреждения и утечки сохранятся.</p>'+
+   '<p id="towCost"></p><div><button type="button" autofocus>Отмена</button><button type="button">Вызвать</button></div>';
+  document.body.append(roadside);
+  const [cancelTow,confirmTow]=roadside.querySelectorAll('button');
+  cancelTow.onclick=()=>roadside.close();
+  function requestTow(){
+   if(trial.active||trial.paused||tour.mode!==0||tour.playing||tour.paused||window.__PLY?.seq||
+    window.__PLY?.foot||window.__bay?.active||document.querySelector('dialog[open]'))return say('Эвакуатор доступен в свободной езде за рулём');
+   if(!shop.canTow())return say('Дождитесь полной остановки машины');
+   const price=shop.price('tow');
+   confirmTow.disabled=shop.cash<price;
+   roadside.querySelector('#towCost').textContent='Стоимость '+rub(price)+' · Баланс '+rub(shop.cash);
+   env.clearDrivingInput();roadside.showModal();
+  }
+  confirmTow.onclick=()=>{
+   roadside.close();
+   if(!shop.install('tow'))return say('Эвакуация недоступна · Деньги не списаны');
+   say(shop.save()?'Машина у старта · Списано '+rub(shop.price('tow')):'Машина у старта · Не удалось сохранить поездку');
+  };
   const cap=()=>shop.cap;
   const board=document.createElement('div');
   board.id='damageBoard';board.hidden=true;
@@ -157,6 +178,8 @@ const WorkshopUI=(()=>{
     if(warnings.length)html+=line('Диагностика','Замечаний · '+warnings.length);
     if(warnings.length)for(const e of warnings)html+='<article><b>'+e.part+'</b><br>'+e.cause+' → '+e.result+'</article>';
     html+=line('Снег на кузове',Math.round(s.snowMass||0)+' кг');
+    if(s.brakeReserve!=null)html+=line('Усилие рабочих тормозов',pct(s.brakeReserve));
+    if(s.thermalLimit<1)html+=line('Лимит тяги по нагреву',pct(s.thermalLimit));
     html+=line('Тормоза',Math.round(s.brakeTempF)+' / '+Math.round(s.brakeTempR)+' °C');
     if(spec.ev)html+=line('Заряд',pct(s.charge));
     html+=buy('tow','Эвакуатор к старту',!!shop.lift||!!window.__PLY?.foot);
@@ -222,6 +245,7 @@ const WorkshopUI=(()=>{
    tab=0;confirm=suggested='';flash=0;i=0;document.body.classList.add('inService');panel.showModal();env.fit();view?.focus('body',i);show(true);return true;
   }
   function finish(force=false){
+   if(roadside.open)roadside.close();
    if(!panel.open)return true;
    if(!force&&(shop.off>=0||s.engineOut)){say(s.engineOut?'Установите двигатель':'Поставьте колесо на место');return false;}
    if(force)shop.stow();
@@ -284,6 +308,7 @@ const WorkshopUI=(()=>{
   panel.onclick=e=>{const b=e.target.closest('button[data-a]');if(b&&!b.disabled)click(b.dataset.a);};
   panel.oncancel=e=>{e.preventDefault();finish();};
   addEventListener('keydown',e=>{
+   if(roadside.open){e.stopImmediatePropagation();return;}
    if(!panel.open){
     if(e.code!=='Digit9'||e.repeat||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]')||
      e.target.closest?.('input,textarea,select'))return;
@@ -298,7 +323,7 @@ const WorkshopUI=(()=>{
   stage.onwheel=e=>{e.preventDefault();view?.zoom(Math.sign(e.deltaY)*.45);};
   if(canvasMode){el('footer').hidden=true;stage.textContent='Сервис · 2D';}
   function freeDrive(){
-   return env.autoResume&&!panel.open&&!trial.active&&!trial.paused&&!tour.playing&&!tour.paused&&tour.mode===0&&
+   return env.autoResume&&!roadside.open&&!panel.open&&!trial.active&&!trial.paused&&!tour.playing&&!tour.paused&&tour.mode===0&&
     !window.__PLY?.foot&&!window.__PLY?.seq&&!window.__bay?.active;
   }
   function background(){
@@ -332,7 +357,7 @@ const WorkshopUI=(()=>{
    if(!panel.open||!view||window.__PLY?.foot)return false;
    view.render(renderer);return true;
   }
-  return {shop,frame,render,finish,open,step:shop.step,hit:shop.hit,get active(){return panel.open;}};
+  return {shop,frame,render,finish,open,requestTow,step:shop.step,hit:shop.hit,get active(){return panel.open||roadside.open;}};
  }
  return {create};
 })();

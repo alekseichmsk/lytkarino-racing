@@ -501,3 +501,19 @@ test('a telemetry sample maps the same fault list once and retains the original 
  assert.equal(first.impact.newFaults[0],first.faults[0].id);
  assert.equal(second.damageMap.fl.count,0);assert.equal(second.impact,null);
 });
+
+test('telemetry snapshots the thermal limit, wear and independent brake circuits',()=>{
+ const {s,tyres,care,fluids,wx,step}=rig();
+ P.reset(s);W.contact(s,0,dry,0,1);
+ care.c.started=true;care.c.temperature=118;
+ s.modules={motor:{wear:.34}};s.beltDrive=.5;s.heatTransfer=.49;
+ Object.assign(fluids.reservoirs.brakeA,{level:0,hole:.45});
+ fluids.update(0);care.engine(s,0,1/60);step();
+ const frame=L.frame(s,tyres,care,fluids,wx,1);
+ assert.ok(frame.thermalLimit<1&&frame.thermalLimit===s.fluidDrive);
+ assert.equal(frame.overheated,false);
+ assert.equal(frame.motorWear,.34);assert.equal(frame.beltDrive,.5);assert.equal(frame.heatTransfer,.49);
+ assert.equal(frame.brakeReserve,.5);assert.deepEqual([...frame.brakeCircuits],[0,1]);
+ fluids.service('brakeA');fluids.fill('brakeA');step();
+ assert.equal(s.brakeReserve,1);assert.deepEqual([...frame.brakeCircuits],[0,1]);
+});

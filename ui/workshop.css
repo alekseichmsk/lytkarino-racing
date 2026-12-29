@@ -97,3 +97,12 @@ body.inService > :not(#workshop,#gl,#ldr){visibility:hidden!important}
  #damageBoard .mapTitle span{display:none}
  #damageBoard button{font-size:11px;gap:2px}
 }
+#roadside{box-sizing:border-box;width:min(92vw,390px);padding:20px;background:#101b26;color:#eaf4fa;border:1px solid #39546a;border-radius:14px;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#roadside::backdrop{background:#020910b8}
+#roadside h2{font-size:20px;margin:0}
+#roadside p{margin:10px 0 16px}
+#roadside #towCost{color:#99d9ff;font-size:14px}
+#roadside div{display:flex;gap:10px}
+#roadside button{flex:1;min-height:44px;border-radius:8px;border:1px solid #365166;background:#223748;color:inherit;font:inherit}
+#roadside button:last-child{background:#9ad9ff;color:#0c1d29;font-weight:700}
+#roadside button:disabled{opacity:.45}

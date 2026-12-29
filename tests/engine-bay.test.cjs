@@ -160,3 +160,51 @@ test('starter only wears while cranking, never during diesel glow or running idl
  const wear=s.modules.starter.wear;assert.ok(wear>0);
  s.crank=0;b.tick(10);assert.equal(s.modules.starter.wear,wear);
 });
+
+for(const initial of [.78,.96])test('belt wear '+initial+' under load reduces torque and inhibits restart until cool',()=>{
+ const {s,b,care,fluids}=rig();
+ care.c.started=true;care.c.temperature=91;
+ Object.assign(s,{on:true,thr:1,rpm:5200});
+ s.modules.belt.wear=initial;
+ let derate=0,stop=0;
+ for(let i=1;i<=3600&&s.on;i++){
+  b.tick(1/60);fluids.update(1/60);care.engine(s,0,1/60);
+  if(!derate&&s.thermalLimit<.99)derate=i;
+  if(!s.on)stop=i;
+  assert.ok(s.fluidDrive<=s.thermalLimit);
+ }
+ assert.ok(derate>0&&stop>derate&&s.fluidOverheat&&s.thermalLimit===0);
+ assert.ok(s.modules.belt.wear>initial);
+ if(initial===.96){
+  assert.equal(s.chargeRate,0);assert.equal(s.heatTransfer,0);
+ }else assert.ok(s.chargeRate>0&&s.heatTransfer>0&&s.heatTransfer<.2);
+ const wear=s.modules.motor.wear;
+ assert.ok(wear>0&&b.replace('belt')&&!fluids.canStart());
+ s.thr=0;
+ for(let i=0;i<6000&&s.fluidOverheat;i++){
+  b.tick(1/60);fluids.update(1/60);care.engine(s,0,1/60);
+ }
+ assert.ok(fluids.canStart()&&care.c.temperature<=105&&s.heatTransfer>.99);
+ assert.equal(s.thermalLimit,1);assert.equal(s.modules.motor.wear,wear);
+ console.log('Frayed belt, derate / cutout (s)',(derate/60).toFixed(2),(stop/60).toFixed(2));
+});
+
+test('only weak cooling assemblies deteriorate rapidly under hot load and do not wear parked',()=>{
+ function run(wear,hot,load,competition=false){
+  const {s,b,care}=rig();
+  Object.assign(s,{on:true,rpm:load?5200:800,thr:load?1:0,competition});
+  care.c.temperature=hot?124:85;
+  for(const id of ['pump','radiator','belt'])s.modules[id].wear=wear;
+  for(let j=0;j<600;j++)b.tick(1/60);
+  const after=JSON.stringify(s.modules);
+  s.on=false;b.tick(300);assert.equal(JSON.stringify(s.modules),after);
+  return s.modules;
+ }
+ const parked=run(.65,true,false),hot=run(.65,true,true),cool=run(.65,false,true);
+ const stock=run(.01,true,true),trial=run(.65,true,true,true);
+ for(const id of ['pump','radiator','belt']){
+  assert.ok(hot[id].wear>parked[id].wear+.01);
+  assert.ok(stock[id].wear<.012);assert.equal(trial[id].wear,.65);
+  if(id!=='belt')assert.ok(hot[id].wear>cool[id].wear+.01);
+ }
+});

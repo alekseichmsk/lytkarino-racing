@@ -117,9 +117,18 @@ const Workshop=(()=>{
    if(!available()||current||lift!==2||off>=0)return false;
    s.engineOut=!s.engineOut;return true;
   }
+  function canTow(){
+   return !trialBackup&&!s.competition&&!s.crank&&!lift&&off<0&&!s.engineOut&&
+    (!s.free||s.onRoof)&&Math.hypot(s.vx,s.vz)<.15&&Math.hypot(s.v,s.vl)<.15;
+  }
   function install(id,i=0,tier=1){
    const cost=price(id,tier),d=s.mechanics;
-   if(!available()||!int(i,3)||!int(tier,2)||wallet<cost)return false;
+   if(!int(i,3)||!int(tier,2)||wallet<cost)return false;
+   if(id==='tow'){
+    if(!canTow()||!tow())return false;
+    wallet-=cost;return true;
+   }
+   if(!available())return false;
    const b=s.brakes[i],w=s.casings[i],g=parts.grades[i],axle=fx.damage;
    const needWheel=['tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
    if(needWheel&&(!lift||!removed(i)))return false;
@@ -149,7 +158,6 @@ const Workshop=(()=>{
     case 'heater':parts.heater=240;s.frozenHandles=0;break;
     case 'fill':if(!cap)return false;
      if(s.vehicle?.ev)s.charge=1;else fluids.refuel();break;
-    case 'tow':if(lift||s.engineOut||off>=0||!tow())return false;break;
     case 'body':{
      if(lift||off>=0||s.engineOut)return false;
      // Keep running gear, even if a panel replacement erases hit history.
@@ -269,7 +277,7 @@ const Workshop=(()=>{
    restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {hit,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
+  return {hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;

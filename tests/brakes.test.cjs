@@ -78,3 +78,32 @@ test('electronic brake distribution follows load transfer and falls back on a se
  assert.ok(s.brakeBias>idle+.09&&s.brakeBias<.75);
  s.brakes[0].sensor=false;assert.equal(tick(),.62);
 });
+
+test('a damaged brake deteriorates from hot work at that wheel, never from parking heat alone',()=>{
+ const st=vehicle();handling.resetBrakes(st);
+ Object.assign(st.brakes[0],{damage:.55,temperature:610});
+ st.brakes[1].temperature=610;
+ handling.integrate(st,1/60,0,0,0,false,[1,1,0,0,0],2420);
+ assert.equal(st.brakes[0].damage,.55);
+ for(let i=0;i<120;i++)handling.integrate(st,1/60,20,0,0,false,[1,1,0,0,0],2420);
+ assert.ok(st.brakes[0].damage>.58&&st.brakes[0].seized>0&&!st.brakes[0].sensor);
+ assert.equal(st.brakes[1].damage,0);
+ st.brakes[0].damage=1;st.brakes[0].seized=0;
+ handling.integrate(st,1/60,10,0,0,false,[1,1,0,0,0],2420);
+ assert.equal(st.brakes[0].torque,0);assert.ok(st.brakes[1].torque>0);
+});
+
+test('two dead diagonals release auto hold and transmit no pedal force, including reverse',()=>{
+ for(const sign of [1,-1]){
+  const st=vehicle();handling.resetBrakes(st);
+  Object.assign(st,{on:true,fluidBrakeA:0,fluidBrakeB:1,held:true});
+  const step=()=>handling.integrate(st,1/60,sign*12,0,0,false,[1,1,0,0,0],2420);
+  step();assert.equal(st.brakeReserve,.5);
+  assert.equal(st.brakes[0].torque+st.brakes[3].torque,0);
+  assert.ok(st.brakes[1].torque+st.brakes[2].torque>0);
+  st.fluidBrakeB=0;step();
+  assert.equal(st.brakeReserve,0);assert.equal(st.held,false);
+  assert.ok(st.brakes.every(b=>b.torque===0&&b.pressure===0));
+  assert.ok(Math.abs(st.v)>11.98);
+ }
+});

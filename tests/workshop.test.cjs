@@ -483,3 +483,36 @@ test('legacy garage accepts missing impact logs, corrupt logs never replace the 
  delete car.impacts;data.set(key,JSON.stringify(v));
  assert.ok(shop.resume());assert.equal(shop.impacts.length,0);
 });
+
+test('tow only charges for successful placement of a stationary vehicle, even on the roof',()=>{
+ let calls=0,clear=false;
+ const {s,shop,fluids}=garage({}, {tow:()=>{calls++;return clear;}});
+ const before=shop.cash;
+ for(const [key,val] of Object.entries({vx:.2,vl:-.2,free:true,competition:true,crank:.1,engineOut:true})){
+  s[key]=val;assert.ok(!shop.install('tow'),key);s[key]=0;
+ }
+ assert.equal(calls,0);
+ s.free=s.onRoof=true;s.jammed=2;s.casings[0].puncture=true;
+ fluids.reservoirs.brakeA.hole=.35;
+ shop.noteImpact({kind:'wall',face:2,closing:17,newFaults:[]});
+ assert.ok(shop.canTow()&&!shop.install('tow'));
+ assert.equal(calls,1);assert.equal(shop.cash,before);
+ clear=true;assert.ok(shop.install('tow'));
+ assert.equal(calls,2);assert.equal(shop.cash,before-1500);
+ assert.equal(s.jammed,2);assert.ok(s.casings[0].puncture);
+ assert.equal(fluids.reservoirs.brakeA.hole,.35);assert.equal(shop.impacts.length,1);
+});
+
+test('restoring one hydraulic circuit at a time returns half, then full braking capacity',()=>{
+ const {s,shop,fluids}=garage();
+ for(const id of ['brakeA','brakeB'])Object.assign(fluids.reservoirs[id],{hole:.6,level:0});
+ const check=expected=>{
+  fluids.update(0);
+  H.integrate(s,1/60,0,0,0,false,[1,1,0,0,0],2420);
+  assert.equal(s.brakeReserve,expected);
+ };
+ check(0);assert.match(shop.faults().find(f=>f.id==='fluid.brakeA').result,/Нет давления/);
+ assert.ok(shop.install('brakeA'));check(.5);
+ assert.equal(fluids.reservoirs.brakeB.hole,.6);
+ assert.ok(shop.install('brakeB'));check(1);
+});

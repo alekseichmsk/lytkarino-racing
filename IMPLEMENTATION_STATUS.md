@@ -2,6 +2,12 @@
 
 Ветка [codex/powertrain-instruments](https://github.com/alekseichmsk/lytkarino-racing/tree/codex/powertrain-instruments) продолжает main после слияния PR №5 в 081c8ec. Полная приёмка [плана](MASTER_PLAN.md) открыта.
 
+## Этап 33 · Поломки под нагрузкой и эвакуация · база de836c5 · 08.01–08.04, 12.01–12.02, 14.01, 14.03, 37.01, 39–43
+
+- В `engine-service.js`, `car-care.js`, `handling.js` и `vehicle-fluids.js` износ повреждённых деталей зависит от нагрузки. При потере рабочего торможения отключается удержание. В `instruments.js`, `vehicle-telemetry.js`, `vehicle-diagnostics.js` и `touring.js` доступны лимит тяги, запас тормозного усилия и причины отказов.
+- В `game.js`, `touring.js`, `workshop.js`, `workshop-ui.js` и `ui/workshop.css` добавлена [эвакуация из меню](README.md#поломки-под-нагрузкой) с сохранением повреждений. В `index.html` обновлены версии 12 ресурсов.
+- Прошли все 499 тестов Node.js 24.24.0 и `git diff --check`. Дополнены `tests/{brakes,engine-bay,vehicle-fluids,touring,workshop,vehicle-integration}.test.cjs`. В `tools/failure_smoke.py` проверены приборы, перегрев, отказ тормозов, переворот, отмена и оплата эвакуации в Chromium 158.0.8127.0, WebGL 2 через SwiftShader, эмуляция касаний 812 × 390 и 390 × 844. [Замеры и команды](PHYSICS_TESTS.md#поломки-под-нагрузкой). [Ограничения модели](VEHICLE_PROFILES.md#поломки-под-нагрузкой). Проверка на физическом телефоне остаётся открытой.
+
 ## Этап 32 · Последовательные столкновения · база 3092f24 · 10.01–10.03, 12.02, 13.02, 14.01, 39–43
 
 - В `traffic.js` и `impacts.js` учтены скорость и поворот второй машины при повторном контакте. Фильтр в `drive-effects.js` различает источники удара. В `touring.js` трение заклинившей ступицы зависит от сцепления на конкретном колесе.
