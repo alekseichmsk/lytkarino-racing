@@ -11,13 +11,15 @@ const RoadTraces=(()=>{
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.magFilter=texture.minFilter=T.LinearFilter;
   const tile=new T.Vector3(0,0,span),contacts=new WeakMap(),cars=new WeakMap();
-  const flights=[];
+  const flights=[],clouds=Array.from({length:48},()=>({life:0}));
+  let cursor=0,mist=0;
   let elapsed=0,dirty=false,hit=0,bias=0,grit=0,epoch=0;
   const api={step,reset,sample,depth,consume,render,texture,tile,
-   get count(){return active.size},get airborne(){return flights.length}};
+   get mistCount(){return clouds.filter(q=>q.life>0).length},get count(){return active.size},get airborne(){return flights.length}};
   function reset(){
    active.clear();data.fill(0);dirty=true;epoch++;
-   hit=bias=grit=elapsed=flights.length=0;
+   hit=bias=grit=elapsed=flights.length=mist=cursor=0;
+   for(const q of clouds)q.life=0;
   }
   function render(){
    if(dirty){texture.needsUpdate=true;dirty=false;}
@@ -96,6 +98,28 @@ const RoadTraces=(()=>{
    }
    a.x=x;a.z=z;return a.mud;
   }
+  // Each rear tyre leaves a short-lived patch of fine mist. The
+  // windshield has to reach that patch after it rises above the wheel.
+  // Keep the volume independent of the rendering particle budget.
+  function wake(st,dt){
+   const s=Math.sin(st.h),c=Math.cos(st.h);
+   const x=st.x+1.24*s,z=st.z+1.24*c;
+   const receive=!st.free&&!st.roofCover&&!st.coverAt?.(x,z)&&st.v>3;
+   let density=0;
+   for(const q of clouds){
+    if(q.life<=0)continue;
+    q.life-=dt;
+    const age=.86-q.life;
+    q.x+=dt*(q.vx+(st.windX||0)*.46);
+    q.z+=dt*(q.vz+(st.windZ||0)*.46);
+    if(!receive||age<.09||q.life<=0)continue;
+    const dx=q.x-x,dz=q.z-z;
+    const along=(dx*s+dz*c)/(1.08+age*1.6),across=(dx*c-dz*s)/(.96+age);
+    const overlap=1-along*along-across*across;
+    if(overlap>0)density+=q.water*overlap*clamp((age-.09)*6)*clamp(q.life*2);
+   }
+   mist=clamp(mist+dt*clamp(density)*clamp((st.v-3)/13)*.64);
+  }
   function traffic(st,list,dt,water,pits){
    const s=Math.sin(st.h),c=Math.cos(st.h);
    for(const a of list){
@@ -103,15 +127,26 @@ const RoadTraces=(()=>{
     const sin=Math.sin(a.h),cos=Math.cos(a.h),rear=a.plow?1.69:a.bus?1.85:1.28;
     let state=cars.get(a);
     if(!state||state.epoch!==epoch){
-     state={left:{},right:{},cool:0,epoch};cars.set(a,state);
+     state={left:{},right:{},cool:0,release:0,epoch};cars.set(a,state);
     }
     state.cool=Math.max(0,state.cool-dt);
+    state.release=Math.max(0,state.release-dt);
+    const facing=sin*s+cos*c;
+    const gap=(a.x-st.x)*s+(a.z-st.z)*c;
+    const trailing=!state.release&&facing>.85&&a.v>6&&gap>rear+1.24&&gap<14;
+    if(trailing)state.release=.095;
     for(let i=0;i<2;i++){
      const side=i?-.78:.78;
      const x=a.x-sin*rear+cos*side,z=a.z-cos*rear-sin*side;
      if(st.coverAt?.(x,z))continue;
      const pool=depth(x,z,Math.max(water*CityWeather.puddle(x,z),pits.pool(x,z)));
      path(i?state.right:state.left,x,z,0,clamp(water*.36+pool),1,0,a.v,pits);
+     if(trailing&&pool>.07){
+      const q=clouds[cursor++%clouds.length];
+      q.x=x;q.z=z;q.life=.86;
+      q.vx=sin*a.v*.14;q.vz=cos*a.v*.14;
+      q.water=pool*clamp((a.v-6)/13)*(a.bus?1.35:1);
+     }
      if(state.cool&&!state.flight||pool<.14||a.v<5||sin*s+cos*c>-.62||st.roofCover||flights.length>=6)continue;
      const dx=x-st.x,dz=z-st.z,lateral=dx*c-dz*s;
      const ahead=dx*s+dz*c-1.24;
@@ -140,7 +175,7 @@ const RoadTraces=(()=>{
   function step(st,wheels,list,pits,weather,dt){
    if(!(dt>0))return;
    if(weather>=3||st.competition){
-    if(active.size||flights.length||hit)reset();
+    if(active.size||flights.length||hit||cursor)reset();
     for(const w of wheels)w.softRut=w.mudCarry=0;
     return;
    }
@@ -160,6 +195,7 @@ const RoadTraces=(()=>{
     w.mudCarry=path(w,w.x,w.z,soft*damp,clamp(.36*damp+(w.depth||0)),
       clamp(w.weight??1),w.slip||0,speed,pits);
    }
+   if(cursor)wake(st,dt);
    if(wet>.01||pits.fill.x>.04)traffic(st,list,dt,wet,pits);
    for(let i=flights.length-1;i>=0;i--){
     const f=flights[i];f.delay-=dt;
@@ -171,9 +207,9 @@ const RoadTraces=(()=>{
    }
   }
   function consume(){
-   if(!hit)return null;
-   const result={strength:hit,side:bias,dirt:grit};
-   hit=bias=grit=0;return result;
+   if(!hit&&!mist)return null;
+   const result={strength:hit,side:bias,dirt:grit+mist*.016,mist};
+   hit=bias=grit=mist=0;return result;
   }
   return api;
  }

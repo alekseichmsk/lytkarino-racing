@@ -101,8 +101,9 @@ const CityWeather=(()=>{
     // Keep water depth and loss of contact separate (low-speed puddles).
     let hydraulic=0,index=0;
     function tyre(d,side){
+      const i=index++,hub=st.hubs?.[i];
+      d+=hub?.dz||0;side+=hub?.dx||0;
       const x=st.x+d*sin+side*cos,z=st.z+d*cos-side*sin;
-      const i=index++;
       const sf=sampleSurface?sampleSurface(x,z):0;
       const material=surfaces?.[sf]||surface;
       if(sf>1){
@@ -126,7 +127,9 @@ const CityWeather=(()=>{
       const traction=(gripHere+(Math.min(.145,gripHere)-gripHere)*ice)*(1-.38*slurry);
       st.snowDrag+=slurry*(90+kmh*.95);
       if(!rainScale&&w>=3)return traction;
-      const baseDepth=(covered?.12:1)*Math.max(rainScale?puddle(x,z)*rainScale:0,pool?pool(x,z):0);
+      const grounded=!st.tyreContacts?.[i]?.missing&&st.tyreContacts?.[i]?.weight!==0&&!st.free;
+      const basin=grounded&&!covered&&pool?pool(x,z):0;
+      const baseDepth=grounded&&!covered?Math.max(rainScale?puddle(x,z)*rainScale:0,basin):0;
       const depth=traces?traces.depth(x,z,baseDepth):baseDepth;
       const mud=traces&&w<3?traces.sample(x,z,1):0;
       const t=st.competition?null:st.casings?.[i];
@@ -134,10 +137,15 @@ const CityWeather=(()=>{
         (.68+.32*t.tread)*Math.pow(Math.max(.2,t.load),.12)/Math.sqrt(t.width))):1;
       // Deep pools support the tread earlier than a thin film.
       const hydro=smooth((kmh/drainage-46+14*depth)/73);
+      // Displacing standing water in a rut or hole takes work even
+      // below planing speed. The tyre lever arm sets the yaw moment.
+      const plough=165*Math.min(depth,basin)*Math.min(1,(kmh/72)**2)*(t?.width??1);
+      st.waterDrag+=plough;
+      st.waterPull+=plough*side;
       water[i]=depth;lift[i]=depth*hydro;
       hydraulic+=.25*lift[i];
       st.water+=.25*depth;
-      st.waterPull+=.25*lift[i]*Math.sign(side);
+      st.waterPull+=195*lift[i]*Math.sign(side);
       return traction*(1-depth*(.035+.59*hydro))*(1-mud*(.045+.04*level));
     }
     const axles=st.vehicle?.axles;
@@ -148,7 +156,6 @@ const CityWeather=(()=>{
     st.gripFront=(fl+fr)*.5;st.gripRear=(rl+rr)*.5;
     st.grip=(st.gripFront+st.gripRear)*.5;
     st.waterDrag+=hydraulic*990;
-    st.waterPull*=780;
     st.slippery=w===4?.95:w===3?.56:Math.min(.78,rainScale*.17+hydraulic*1.25);
     if(w>=3)st.slippery*=1-.46*(st.clearedRoad||0)-.33*(st.brine||0);
     st.slippery=Math.max(st.slippery,.23*(frost[0]+frost[1]+frost[2]+frost[3]));
@@ -263,6 +270,11 @@ const CityWeather=(()=>{
     st.crosswind=roof||fixed?0:side*Math.abs(side)*2.8*smooth((Math.abs(st.v)-4)/16);
     wx.exposure=1-st.roofCover;
     wx.fall=wx.exposure*(w===3?st.flurry:w===1||w===2?Math.min(1,st.rainfall/w):0);
+    // Continuous local flux, including the tails of a shower as the
+    // discrete selector changes. Project air velocity into the glass frame.
+    wx.liquidRate=w<3?wx.exposure*st.rainfall:0;
+    wx.glassCross=(roof?0:side)-(st.vl||0);
+    wx.glassHead=(st.v||0)-(roof?0:st.windX*Math.sin(st.h)+st.windZ*Math.cos(st.h));
     wx.blizzard=st.blizzard;
     wx.snowWet=w===3?smooth(((st.roadTemp??-8)+6)/7):0;
   }

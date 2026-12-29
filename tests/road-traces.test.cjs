@@ -113,3 +113,54 @@ test('wet tread uses one draw, joins catch-up steps, breaks across lifts and res
  assert.equal(g.drawRange.count,18);
  trails.reset();assert.equal(g.drawRange.count,0);
 });
+
+function follow({fps=60,gap=8,wind=0,x=0,water=.85,v=20,roof=0,free=false}={}){
+ const m=R.create(T),clock=Clock.create();
+ const s={x:0,z:0,h:0,v,moisture:0,windX:wind,roofCover:roof,free};
+ const car={x,z:gap,h:0,v:20};
+ const strip={...pit,fill:{x:water},pool:()=>water};
+ let first=0,dose=0,peak=0,n=0;
+ for(let i=0;i<fps*2;i++)clock.advance(1/fps,t=>{
+  s.z+=v*t;car.z+=car.v*t;n++;
+  m.step(s,[],[car],strip,0,t);
+  peak=Math.max(peak,m.mistCount);
+  const e=m.consume();
+  if(e){assert.equal(e.strength,0);first||=n;dose+=e.mist;}
+ });
+ return {first,dose,peak};
+}
+test('a following driver must reach the rising mist before it disperses',()=>{
+ const base=follow();
+ assert.ok(base.first>10&&base.dose>.3&&base.peak<=48);
+ for(const fps of [20,30,90,120])assert.deepEqual(follow({fps}),base);
+ for(const options of [{gap:17},{x:4},{wind:24},{roof:1},{free:true},{water:0},{v:0}])
+  assert.equal(follow(options).dose,0);
+ assert.ok(follow({water:.17}).dose<base.dose*.4);
+});
+test('mist drifts with wind and is cleared on a teleport, snow and reset',()=>{
+ assert.ok(follow({x:2.8,wind:-10}).dose>follow({x:2.8,wind:10}).dose);
+ const m=R.create(T),s={x:0,z:0,h:0,v:20,moisture:2};
+ const wet={...pit,pool:()=>1},lead={x:0,z:8,h:0,v:20};
+ for(const clear of [()=>m.reset(),()=>m.step(s,[],[],wet,3,dt),()=>m.step({...s,x:50},[],[],wet,0,dt)]){
+  m.step(s,[],[lead],wet,2,dt);assert.equal(m.mistCount,2);
+  clear();assert.equal(m.mistCount,0);assert.equal(m.consume(),null);
+ }
+});
+test('fine mist builds on dry glass before the sensor requests a single wipe',()=>{
+ const wx={w:0,wm:4,cyc:0,a:0,from:0,drops:0,intT:0,fall:0,liquidRate:0};
+ const care=C.create(new T.Vector4());
+ const pos=[0,0,0,2,0,0,0,1,1,0,1,1,2,0,0,2,1,1];
+ const glass=G.create(T,pos,[0,0,1,0,0,1,0,1,1,0,1,1],2,1,true);
+ for(let i=0;i<30;i++){
+  wx.roadSpray={mist:.007,strength:0,dirt:.0001,side:0};
+  care.climate(dt,{on:true,h:0},wx,18,[],true);
+  G.motor(wx,dt,0,false,65);
+  glass.tick(dt,0,65,true,540,[],wx.from,wx.a,false,wx);
+  if(i<20)assert.equal(wx.a,0);
+ }
+ assert.ok(wx.a>0&&wx.wetGlass>.05&&glass.mesh.geometry.drawRange.count>45);
+ assert.equal(care.c.zones[4].water+care.c.zones[5].water,0);
+ wx.roadSpray=null;
+ for(let i=0;i<120;i++)G.motor(wx,dt,0,false,65);
+ assert.equal(wx.cyc+wx.a+wx.sprayDose,0);
+});

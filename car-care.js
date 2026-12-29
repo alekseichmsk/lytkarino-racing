@@ -13,7 +13,7 @@ const CarCare=(()=>{
  // auxiliary electrical supply. Instantaneous loads aren't saved as timers.
  function accessories(c,s,w,dt){
   const k=c.equipment,v=Math.hypot(s.v||0,s.vl||0),air=outside[w]??19;
-  const fall=s.roofCover?0:w===3?s.flurry??1:w===1||w===2?s.rainfall??w:0;
+  const fall=s.roofCover?0:w===3?s.flurry??1:w<3?s.rainfall??w:0;
   const winter=w>=3,open=Math.max(s.windowGap||0,s.doorGap||0,s.brokenWindow||0);
   const power=!!s.on&&c.battery>.014,warm=power&&k.comfort;
   const airflow=1+v*.032+(s.roofCover?0:s.wind||0)*.05;
@@ -59,7 +59,8 @@ const CarCare=(()=>{
   const target=ambient+Math.max(0,(c.setpoint??22)-ambient)*hot*(1-gap*.74);
   c.cabin=approach(c.cabin??ambient,target,dt,gap>.01?13/(1+gap*speed*.2):hot?22:65);
   const riders=Math.max(0,Math.min(4,s.passengerCount||0));
-  const precipitation=(wx.fall??1)>0&&wx.w>=1&&wx.w<=3;
+  const rain=wx.liquidRate??(wx.w<3?wx.w*(wx.fall??1):0);
+  const precipitation=rain>.001||wx.w===3&&(wx.fall??1)>0;
   c.wetClothes=approach(c.wetClothes,occupied&&precipitation&&speed<.5?.28+riders*.18:0,dt,precipitation?55:180);
   const humidity=clamp(([.42,.78,.94,.85,.71][wx.w]??.5)+(occupied?.08:0)+.21*c.equipment.insideWater+riders*.035+c.wetClothes*.09+
     (c.recirc?.075:0)-(power&&c.ac&&ambient>1&&(s.acCharge??1)>.22?.36*flow:0)-gap*.12);
@@ -67,7 +68,7 @@ const CarCare=(()=>{
   c.dew=c.cabin-(1-c.humidity)*20;
   const chill=1/(1+speed*.012);
   const duct=hot*(c.direction===1?.18:c.direction===2?.52:1);
-  const winter=ambient<0,liquid=precipitation&&wx.w<=2||c.rinse>0;
+  const winter=ambient<0,liquid=rain>.001||c.rinse>0;
   for(let i=0;i<c.zones.length;i++){
    const z=c.zones[i],rear=i===3;
    const side=i>=4;
@@ -86,7 +87,7 @@ const CarCare=(()=>{
     c.runoff[i-3]=(c.runoff[i-3]+dt*(.052+.001*speed+.0014*windward)*
      (1-.9*z.ice)*clamp(z.water*8))%256;
    }
-   const spray=liquid?.22*(side?clamp(.65+.028*windward):rear?.53:1):0;
+   const spray=liquid?.22*Math.max(c.rinse,Math.min(1.5,rain))*(side?clamp(.65+.028*windward):rear?.53:1):0;
    z.water=clamp(z.water+melted-frozen+dt*(spray-(.009+.001*speed+Math.max(0,windward)*.004)*z.water));
    const frost=winter?freeze*(wx.w===4?.019:.010)*[.47,1.3,1.07,.81,.93,.93][i]:0;
    z.ice=clamp(z.ice+frozen-melted+dt*frost*(1-z.ice));
@@ -163,11 +164,11 @@ const CarCare=(()=>{
   }
   function climate(dt,s,wx,speed,wheels,occupied){
    if(wx.roadSpray){
-    const {strength,side,dirt}=wx.roadSpray;
+    const {strength,side,dirt,mist=0}=wx.roadSpray;
     const zone=c.zones[side>0?4:5];
     zone.water=clamp(zone.water+.48*strength);
-    c.zones[0].water=clamp(c.zones[0].water+.55*strength);
-    c.zones[2].water=clamp(c.zones[2].water+.73*strength);
+    c.zones[0].water=clamp(c.zones[0].water+.55*strength+.32*mist);
+    c.zones[2].water=clamp(c.zones[2].water+.73*strength+.46*mist);
     c.overflow+=Math.max(0,c.film+dirt-1);
     c.film=clamp(c.film+dirt);c.side=clamp(c.side+dirt*.65);
    }
@@ -189,7 +190,8 @@ const CarCare=(()=>{
     const rate=deposits[t.kind]||0;
     dose+=rate*.25*speed*dt*(1+t.depth+t.spin*.85);
    }
-   const rinse=(wx.fall??1)*(wx.w===2?.014:wx.w===1?.004:0);
+   const rain=wx.liquidRate??(wx.w<3?wx.w*(wx.fall??1):0);
+   const rinse=.004*rain+.006*Math.max(0,rain-1);
    const load=c.film*Math.exp(-rinse*dt)+dose;
    // Dirt keeps accumulating in recently wiped arcs even after the
    // unswept corners have reached saturation.

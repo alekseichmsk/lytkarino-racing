@@ -94,3 +94,65 @@ test('a snow to ice transition retains meltwater for thaw without creating snow 
  W.atmosphere(s,wx,.1,false,true);set(0);assert.equal(s.slush+s.frozenSlush,0);
  set(4);set(2);assert.equal(s.slush,0);
 });
+
+test('glass uses a continuous local shower and signed airflow, including reverse and cover',()=>{
+ const s={...player(),z:-120,h:0,v:-5,vl:3},wx={w:0,rainLevel:.24,covers:shelters};
+ W.atmosphere(s,wx,1/60,false,true);
+ assert.equal(wx.liquidRate,.24);assert.equal(wx.glassCross,s.windX-3);
+ assert.equal(wx.glassHead,-5-s.windZ);
+ const care=C.create(new T.Vector4());
+ care.climate(.1,s,wx,6,[],true);
+ assert.ok(wx.wetGlass>0&&wx.wetGlass<.01);
+ s.z=-92;W.atmosphere(s,wx,1/60,false,true);
+ assert.equal(wx.glassHead,-5);assert.equal(wx.glassCross,-3);
+ assert.equal(wx.liquidRate,0);
+ const before=wx.wetGlass;care.climate(.1,s,wx,6,[],true);
+ assert.ok(wx.wetGlass<before);
+});
+test('standing water pushes one side below planing speed and only for loaded tyres',()=>{
+ const s={...player(),v:8,tyreContacts:[{},{},{},{}]};
+ const probe=(which=1)=>W.contact(s,0,[1,.75],0,1,0,(x,z)=>
+  (x-s.x)*which>.5&&z>s.z?.8:0);
+ probe();const moment=s.waterPull;
+ assert.ok(moment>0&&s.waterDrag>0&&s.hydro.every(x=>x===0));
+ probe(-1);assert.ok(Math.abs(s.waterPull+moment)<1e-6);
+ s.tyreContacts[0].weight=0;probe();assert.equal(s.waterDrag+s.water,0);
+ s.tyreContacts[0]={missing:true};probe();assert.equal(s.waterDrag+s.water,0);
+ s.tyreContacts[0]={};s.coverAt=shelters.at;probe();assert.equal(s.waterDrag+s.water,0);
+ s.z=-120;s.v=0;probe();assert.equal(s.waterDrag+s.waterPull,0);
+});
+test('wet tread drains under the roof without a second pool or an endless trail',()=>{
+ const tyres=runInNewContext(src('tyres')+'\nTyres').create();
+ const s={...player(),z:-120,r:0,coverAt:shelters.at};
+ const tick=()=>tyres.update(s,2,1/60,()=>0,()=>.86);
+ const w=tyres.wheels[0];
+ tick();assert.equal(w.kind,6);assert.ok(w.splash>.02);
+ w.splash=0;tick();assert.equal(w.splash,0);
+ s.z=-92;tick();
+ assert.equal(w.depth,0);assert.ok(w.film>0&&w.film<.86&&w.kind===5);
+ for(let i=0;i<60;i++)tick();
+ assert.equal(w.film+w.depth+w.splash+w.kind+tyres.wet,0);
+ s.z=-120;tick();assert.ok(w.splash>0);
+ w.weight=0;tick();assert.equal(w.film+w.splash+w.depth,0);
+ tyres.reset();assert.equal(w.film+w.splash,0);
+});
+test('freshly sampled pool drives tyre category and sound immediately after a dry spell',()=>{
+ const tyres=runInNewContext(src('tyres')+'\nTyres').create();
+ const s={...player(),z:-120,r:0,wheelWater:[0,0,0,0]};
+ const pit={wheel(w){if(w.front&&w.side===1)w.depth=.68;}};
+ tyres.update(s,0,1/60,()=>0,()=>0,0,null,pit);
+ assert.equal(tyres.contacts[6],.25);assert.equal(tyres.contacts[0],.75);
+ assert.equal(tyres.wet,.17);
+ assert.ok(tyres.wheels[0].splash>.02&&tyres.wheels[1].splash===0);
+});
+test('a bent hub moves the water contact, and a wider tyre displaces more water',()=>{
+ const s={...player(),v:8,hubs:[{dx:-.12,dz:-.06}],casings:[
+  {pressure:2.4,tread:1,load:1,width:.8}
+ ]};
+ const probe=()=>W.contact(s,0,[1,.75],0,1,0,(x,z)=>
+  Math.abs(x-s.x-.718)<.02&&Math.abs(z-s.z-1.39)<.02?.9:0);
+ probe();const narrow=s.waterDrag;
+ assert.ok(narrow>0&&s.waterPull>0);
+ s.casings[0].width=1.2;probe();assert.ok(Math.abs(s.waterDrag-1.5*narrow)<1e-5);
+ s.hubs[0]=null;probe();assert.equal(s.waterDrag+s.waterPull+s.water,0);
+});

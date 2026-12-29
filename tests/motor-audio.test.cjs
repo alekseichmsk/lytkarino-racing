@@ -269,3 +269,14 @@ test('dragging metal pans with wall contact, changes pitch and stops at rest or 
  st.free=true;tick();assert.equal(metal.g.value,0);
  st.free=false;st.v=0;tick();assert.equal(metal.g.value,0);
 });
+
+test('opposite tyre splashes have separate stereo routes, mist uses the windshield channel',async()=>{
+ const {a,sources,wx,tick}=await fixture(true,true);
+ const n=sources.length;
+ for(const side of [-1,1,-1,1])a.splash(.018,18,false,1,side);
+ assert.equal(sources.length,n+4);
+ assert.ok(sources[n].to.to.to.pan.value<0&&sources[n+2].to.to.to.pan.value>0);
+ wx.liquidRate=0;wx.roadSpray={mist:.008};tick();
+ assert.ok(a.channels.windshield.g.value>0);
+ wx.roadSpray=null;tick();assert.equal(a.channels.windshield.g.value,0);
+});

@@ -349,13 +349,19 @@ const MotorAudio=(()=>{
     const state={ac,LP,ready,burst,splash,collision,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
       channels:{city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
-    let sprayAt=-1,dropIn=0,pressure=0,vent=0,lastPit=0;
-    function splash(depth,speed,frozen,t=ac.currentTime){
-      if(t<sprayAt||speed<1.5)return;
-      sprayAt=t+.085;
-      const vol=clamp(depth/.032)*clamp(speed/13);
-      burst(frozen?300:545,.85,.31,.72*vol,rubber,t);
-      burst(frozen?850:2400,1.25,.44,.28*vol,rubber,t+.019);
+    const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
+      const bus=value&&ac.createStereoPanner?.();
+      if(!bus)return rubber;
+      bus.pan.value=value;bus.connect(rubber);return bus;
+    });
+    let dropIn=0,pressure=0,vent=0,lastPit=0;
+    function splash(depth,speed,frozen,t=ac.currentTime,pan=0){
+      const i=pan<-.25?0:pan>.25?2:1;
+      if(t<sprayAt[i]||speed<1.5)return;
+      sprayAt[i]=t+.085;
+      const vol=clamp(depth/.032)*clamp(speed/13)*(i===1?1:.74);
+      burst(frozen?300:545,.85,.31,.72*vol,sides[i],t);
+      burst(frozen?850:2400,1.25,.44,.28*vol,sides[i],t+.019);
     }
     let lastGear=-1,cut=0,blip=0,loaded=false,crackles=0,popIn=0,bits=0,running=false;
     let clock=0;
@@ -567,8 +573,9 @@ const MotorAudio=(()=>{
       if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
       lastPit=pit;
       nearby(traffic,st,inside,life,clamp(Math.max(wet,wheels.wet||0,wx.w===2?1:wx.w===1?.45:0)),openL,openR,set);
-      const rainLevel=(st.rainfall??wx.rainLevel??(wx.w===1||wx.w===2?wx.w:0))*(wx.exposure??1);
-      set(windshield.g,rainLevel*(.023+.034*motion)*(inside?1:.49),.13);
+      const rainLevel=wx.liquidRate??(st.rainfall??wx.rainLevel??(wx.w===1||wx.w===2?wx.w:0))*(wx.exposure??1);
+      const wake=clamp((wx.roadSpray?.mist||0)/Math.max(.008,dt));
+      set(windshield.g,(rainLevel*(.023+.034*motion)+wake*.092)*(inside?1:.49),.13);
       set(windshield.f,1160+540*motion+410*outside);
       set(bonnet.g,rainLevel*(.018+.031*outside),.19);
       set(rain.g,rainLevel*(.016+.026*outside),.16);

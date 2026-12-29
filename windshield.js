@@ -35,13 +35,16 @@ const Windshield=(()=>{
   // switch is turned off, and include the tip of a stroke between frames.
   const travel=1.95;
   function motor(s,dt,rain,snow,kmh){
-    const auto=s.wm===4,fast=s.wm===3,wet=(rain>0||snow)&&(s.fall??1)>.001;
-    const run=s.washRun||fast||s.wm===2||(auto&&wet&&rain===2&&kmh>=55);
-    const rate=(snow?13:rain===2?47:rain===1?19:0)*(s.fall??1);
+    const flux=s.liquidRate??rain*(s.fall??1);
+    const auto=s.wm===4,fast=s.wm===3,wet=snow?(s.fall??1)>.001:flux>.001;
+    const heavy=!snow&&flux>=1.65;
+    const run=s.washRun||fast||s.wm===2||(auto&&heavy&&kmh>=55);
+    const rate=snow?13*(s.fall??1):19*flux+9*Math.max(0,flux-1);
+    s.sprayDose=auto&&!snow?Math.min(1,(s.sprayDose||0)*Math.exp(-dt/2.5)+(s.roadSpray?.mist||0)):0;
     s.intT=s.wm===1?s.intT+dt:0;
     s.drops=wet?Math.min(150,s.drops+rate*(1+Math.min(kmh,120)/95)*dt):0;
     const trigger=auto&&((s.roadSpray?.strength||0)>.13||
-      wet&&s.drops>=(rain===2?13:38-Math.min(19,kmh*.19)));
+      s.sprayDose>.15||wet&&s.drops>=(heavy?13:38-Math.min(19,kmh*.19)));
     const remaining=s.cyc>0;
     s.from=s.a;
     s.peak=false;
@@ -63,7 +66,7 @@ const Windshield=(()=>{
     if(broken)s.single=false;
     if(s.blocked||(!remaining&&!run&&!trigger&&s.intT<4.5&&!s.single))return;
     s.single=false;
-    if(!remaining)s.period=s.washRun?1:fast?.84:auto&&rain===2?Math.max(.82,1.08-kmh*.003):1.34;
+    if(!remaining)s.period=s.washRun?1:fast?.84:auto&&heavy?Math.max(.82,1.08-kmh*.003):1.34;
     if(!remaining)s.intT=0;
     const phase=s.cyc+dt/(s.period*(1+.55*(s.bladeLoad||0)));
     s.peak=s.cyc<.5&&phase>=.5;
@@ -72,7 +75,7 @@ const Windshield=(()=>{
     const dry=1-(s.wiperMoisture??(wet?1:0));
     s.bladeWear=Math.min(1,(s.bladeWear||0)+Math.abs(s.a-s.from)/travel*
       (.000045+.00017*dry+.00016*(s.bladeLoad||0)+.006*(s.linkDamage||0)*(s.bladeLoad||0)));
-    s.drops=0;
+    s.drops=s.sprayDose=0;
   }
   function angle(b,a){
     return b.rest===undefined?a:b.rest+(b.limit-b.rest)*a/travel;
@@ -380,7 +383,8 @@ const Windshield=(()=>{
     }
     function tick(dt,w,kmh,visible,pixels,blades,from,to,peak=false,climate={}){
       const spray=w<3?climate.roadSpray:null;
-      const active=w>=1&&w<=3;
+      const rain=climate.liquidRate??((climate.rainLevel??w)*(climate.fall??1));
+      const active=w===3||w<3&&rain>.001;
       if(climate.coastWater){
         // Preserve drops after a shower and accumulated snow until it
         // thaws. Never reinterpret snow particles as liquid droplets.
@@ -398,7 +402,8 @@ const Windshield=(()=>{
       acc+=dt;
       if(!spray&&!moving&&!climate.roofSlide&&acc<(mobile?.029:.015))return;
       const elapsed=acc;acc=0;
-      const snow=w===3,wind=Math.min(1.65,kmh/87);
+      const snow=w===3,wind=Math.min(1.65,snow?kmh/87:Math.max(0,climate.glassHead??kmh/3.6)/24);
+      const drift=Math.max(-16,Math.min(16,climate.glassCross||0));
       if(snow||climate.roofSlide>0){
         if(!layer){
           layer=snowLayer(T,pos,uv,width,height,locate,blades,mat.uniforms.light,mobile);
@@ -410,8 +415,10 @@ const Windshield=(()=>{
         grid.fill(-1);
       }
       const low=Math.min(from,to),high=peak?travel:Math.max(from,to);
-      const rain=climate.rainLevel??w;
-      if(active)spawn+=elapsed*(climate.fall??1)*(snow?116:Math.max(0,205*rain+74*Math.max(0,rain-1)))*(1+.78*wind);
+      if(active)spawn+=elapsed*(snow?116*(climate.fall??1):205*rain+74*Math.max(0,rain-1))*(1+.78*wind);
+      // Fine droplets in the wake arrive over the whole glass, even
+      // after the sky has cleared. Keep fractional deposits across frames.
+      if(spray?.mist)spawn+=(mobile?405:640)*spray.mist;
       // Incoming water shares the same beads, flow, merging and blade
       // intersections as rain. Car +X is left, glass +U is right.
       if(spray){
@@ -451,11 +458,11 @@ const Windshield=(()=>{
           // mass and air speed overcome surface tension.
           const mass=Math.max(0,Math.min(1.4,(d.radius-.0041+wind*.00065)*330));
           const flow=mass*(wind-.62)*(.83+.17*Math.sin(d.seed+d.age*6));
-          d.trail=Math.min(2.35,Math.abs(flow)*2.35);
+          d.trail=Math.min(2.35,Math.hypot(flow,.018*mass*drift)*2.35);
           if(mass>0){
             d.ox=d.x;d.oy=d.y;d.oz=d.z;
             d.v+=(flow*.185+mass*.005*(climate.longitudinal||0))*elapsed;
-            d.u-=mass*.006*(climate.lateral||0)*elapsed;
+            d.u-=mass*(.006*(climate.lateral||0)+.005*drift)*elapsed;
             d.u+=Math.abs(flow)*elapsed*(.021*Math.sin(d.seed+d.age*6)+.06*(d.u-.5));
             if(!locate(d)){d.life=0;continue;}
           }

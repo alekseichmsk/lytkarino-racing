@@ -289,7 +289,7 @@ const Potholes=(()=>{
       }
       if(fill.y>0&&h>.006&&!(t.holeDepth>.006))t.snowKick=Math.min(h,fill.y);
       t.holeDepth=h;
-      const now=h?liquid(t.x,t.z):0;
+      const now=h&&!roof?liquid(t.x,t.z):0;
       // Preserve brief impacts between updates at motorway speeds.
       const dx=t.x-t.lastPitX,dz=t.z-t.lastPitZ,d2=dx*dx+dz*dz;
       if(d2>.036&&d2<9&&t.sf===0&&!t.missing){
@@ -300,7 +300,7 @@ const Potholes=(()=>{
           t.roadY=Math.min(t.roadY,Math.max(fill.y,solid(x,z))-dip);
           if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
           if(fill.x>0&&!(t.pool>.004)){
-            const depth=liquid(x,z);if(!traces&&depth>.004&&!(t.splash>.004))ripple(x,z,depth);
+            const depth=road.roof?.(x,z)?0:liquid(x,z);if(!traces&&depth>.004&&!(t.splash>.004))ripple(x,z,depth);
             t.splash=Math.max(t.splash||0,depth);
           }
         }
@@ -316,7 +316,7 @@ const Potholes=(()=>{
       t.pool=now;
     }
     function pool(x,z){
-      return clamp(Math.max(liquid(x,z),rut(x,z)*fill.x-fill.y)/.036);
+      return road.roof?.(x,z)?0:clamp(Math.max(liquid(x,z),rut(x,z)*fill.x-fill.y)/.036);
     }
     return {advance,tick,wheel,layout:holes,fill,mesh,pool,glaze,displace,reset(){local.clear();for(const w of wakes)w.z=2;}};
   }

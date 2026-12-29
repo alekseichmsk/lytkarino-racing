@@ -165,9 +165,9 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
  const RU={uWear:{value:RacingGraphics.asphaltWear(mobile)},uRah:{value:roadM.roughnessMap},uWetA:{value:0},uNzA:{value:null}};window.__ROADU=RU;
  RU.thaw={value:0};roads.wear=RU.uWear.value.heightAt;
  {const N=64,d=new Uint8Array(N*N*4);for(let i=0;i<d.length;i++)d[i]=Math.random()*255|0;for(let i=0;i<N*N;i++)d[i*4+3]=CityWeather.pools[i];const t=new THREE.DataTexture(d,N,N);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;RU.uNzA.value=t;}
- roadM.onBeforeCompile=sh=>{Object.assign(sh.uniforms,RU);
+ roadM.onBeforeCompile=sh=>{Object.assign(sh.uniforms,RU);sh.uniforms.roadWet=RU.uWetA;
   sh.vertexShader='attribute vec2 track; varying vec2 lanePath;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlanePath=track;');
-  sh.fragmentShader='varying vec2 lanePath; uniform float thaw; uniform sampler2D uRah,uNzA,uWear,traceMap;uniform vec3 traceTile;uniform float uWetA;float aPud,aRough;\n'+sh.fragmentShader
+  sh.fragmentShader=CityWeather.coverShader+'varying vec2 lanePath; uniform float thaw; uniform sampler2D uRah,uNzA,uWear,traceMap;uniform vec3 traceTile;uniform float roadWet;float uWetA,aPud,aRough;\n'+sh.fragmentShader
   .replace('#include <map_fragment>',`#ifdef USE_MAP
    vec2 au=vUv;float an=texture2D(uNzA,au*.045).r*.6+texture2D(uNzA,au*.17).g*.4;vec2 au2=mat2(.8,-.6,.6,.8)*au*.91+vec2(.43,.17);
    ${mobile?`vec4 texelColor=texture2D(map,au);vec3 rh=texture2D(uRah,au).rgb;`:`
@@ -182,6 +182,9 @@ const roadM=new THREE.MeshStandardMaterial({normalScale:new THREE.Vector2(.6,.6)
    texelColor.rgb*=clamp(1.-.73*fissure+.27*wear.g-.38*wear.b,.17,1.28);
    aRough=clamp(aRough+wear.r*.18-.24*wear.b,.28,1.);
    texelColor.rgb*=mix(.82,1.12,texture2D(uNzA,au*.012).b)*mix(.55,1.,rh.r);
+   // Same ceiling footprints as the tyre and precipitation samplers.
+   uWetA=roadWet;
+   if(roadWet>0.&&winter<.5&&sheltered(vec3(streetCoord.x,.07,streetCoord.y)))uWetA*=.12;
    aPud=uWetA*(1.-smoothstep(.38,.61,rh.b+(an-.5)*.52));
    if(uWetA>.0&&winter<.5){
      float depth=smoothstep(.57,.85,texture2D(uNzA,streetCoord/128.).a);
@@ -2018,18 +2021,23 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
  let acc={};const rate=(key,r,dt)=>{acc[key]=(acc[key]||0)+r*dt;const n=acc[key]|0;acc[key]-=n;return Math.min(n,12);};
  // Reuse the wheel particle atlas for both fine mist and the lateral fan
  // when one tyre breaks the surface of a pool.
- function fanSpray(x,z,s,c,side,sp,water,snow,impact,n){
+ function fanSpray(x,z,s,c,side,sp,water,snow,impact,n,dir=1,slip=0){
   const k=Math.min(1,sp/17),lift=(impact?1.8:1)*(1+water);
   for(let i=0;i<n;i++){
    const r=Math.random(),push=side*(.57+r*2.7)*k*lift,back=k*(1+Math.random()*4);
    const mist=i%3===0;
-   const lateral=side*(impact?.32:.12);
-   emit(x+c*lateral,.145+Math.random()*.14,z-s*lateral,c*push-s*back,(.68+Math.random()*1.58)*k*lift,
-    -s*push-c*back,.28+r*.39,mist?(impact?.48:.29):.077+.086*r,mist?2.45:.3,mist?0:snow?1:3,
-    snow?[.88,.94,1]:C.spray,mist?(impact?.55:.39):.84,snow?7.2:9.8);
+   const lateral=side*(impact?.21+.23*r:.12);
+   const trail=snow?0:dir*Math.random()*Math.min(.58,sp*.026);
+   // Keep the fan outboard when backing up. The fine mist follows
+   // the crosswind more readily than the heavy ballistic drops.
+   const drift=snow?0:mist?.46:.09;
+   const cross=push-.28*slip;
+   emit(x+c*lateral-s*trail,.145+Math.random()*.14,z-s*lateral-c*trail,c*cross-s*back*dir+drift*(st.windX||0),(.68+Math.random()*1.58)*k*lift,
+    -s*cross-c*back*dir+drift*(st.windZ||0),.28+r*.39,mist?(impact?.33:.26):.062+.074*r,mist?2.45:.3,mist?0:snow?1:3,
+    snow?[.88,.94,1]:C.spray,snow?(mist?.35:.84):(mist?.09+.13*k:.42+.28*k),snow?7.2:9.8);
   }
  }
- WPT.tick=dt=>{const speed=tyres.speed,wet=CityWeather.rain(WX.w)>0||st.moisture>.08,s2=Math.sin(st.h),c2=Math.cos(st.h);
+ WPT.tick=dt=>{const speed=tyres.speed,wet=WX.w<3&&(st.moisture>.01||pits.fill.x>.04),s2=Math.sin(st.h),c2=Math.cos(st.h);
   if(wet||WX.w===3){
    for(const a of traffic.cars){
     if(a.v<2||(a.x-st.x)**2+(a.z-st.z)**2>900)continue;
@@ -2043,7 +2051,7 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
      if(roads.roof?.(x,z))continue;
      const pool=wet?traces.depth(x,z,Math.max(pits.pool(x,z),
        CityWeather.puddle(x,z)*CityWeather.depthScale(st.moisture||0))):0;
-     const n=a.v*dt*K*(1.9+pool*8)*(wet?1:Math.min(1,pack.field.sample(x,z)/.025));
+     const n=a.v*dt*K*(1.9+pool*8)*(wet?Math.min(1,(st.moisture||0)+pool*3):Math.min(1,pack.field.sample(x,z)/.025));
      fanSpray(x,z,s,c,side,a.v,pool,!wet,pool>.18,Math.min(8,Math.floor(n+Math.random())));
     }
    }
@@ -2051,20 +2059,22 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
   if(speed<=1.5||st.free)for(const t of tyres.wheels)t.snowKick=t.splash=0;
   if(!st.free&&(speed>1.5||tyres.spin>.06)&&!DYNO){
    tyres.wheels.forEach((wheel,wi)=>{
-    if(wheel.missing)return;
+    if(wheel.missing||wheel.weight===0)return;
     const {x,z,sf,kind,depth,side,slip:sl}=wheel,rear=!wheel.front;
     const sp=Math.min(43,speed+wheel.spinSpeed),base=(sp*(1+sl*3.4)+sl*23)*K;
-    const dir=wheel.rim<0?-1:1,fan=side*(.06+sl*.18);
+    const dir=(wheel.rim||wheel.roll)<0?-1:1,fan=side*(.06+sl*.18);
+    const ws=Math.sin(wheel.heading),wc=Math.cos(wheel.heading);
     const bx=-s2*dir+c2*fan,bz=-c2*dir-s2*fan;
     const R=a=>(Math.random()-.5)*a;
     if(wheel.snowKick>.004&&kind===8)
      fanSpray(x,z,s2,c2,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40));
     if(AU&&(wheel.splash>.004||wheel.snowKick>.004))
-     AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8);
+     AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8,AU.ac.currentTime,
+       chase?side*Math.cos(st.listenerYaw||0):-side);
     wheel.snowKick=0;
     if(wheel.splash>.004&&sp>1.5&&kind!==8){
      const water=Math.min(1,wheel.splash/.036);
-     fanSpray(x,z,s2,c2,side,sp,water,false,true,Math.ceil(K*(44+water*78)));
+     fanSpray(x,z,ws,wc,side,sp,water,false,true,Math.ceil(K*(32+water*66)),dir,wheel.sideSpeed);
     }
     wheel.splash=0;
     if(kind===8){
@@ -2090,10 +2100,11 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
       if(!wet&&sl>.2)for(let q=rate('gd'+wi,base*.2,dt);q--;)emit(x,.15,z,R(1),.5,R(1),1.2,.4,1,0,C.dust3,.18,-.2);}
      if(sf==2){for(let q=rate('s'+wi,base*.5,dt);q--;){const i=sk++%NS;SP[i*3]=x;SP[i*3+1]=.06;SP[i*3+2]=z;SV[i*3]=bx*sp*.25+R(2);SV[i*3+1]=1+Math.random()*2.2;SV[i*3+2]=bz*sp*.25+R(2);SL[i]=1.2+Math.random()*.8;SR[i*2]=Math.random()*6;SR[i*2+1]=Math.random()*6;}
       if(!wet)for(let q=rate('sd'+wi,base*.35,dt);q--;)emit(x,.12,z,bx*sp*.1+R(1),.4,bz*sp*.1+R(1),1.3,.45,1.2,0,jit(C.dust2,.08),.25,-.2);}}
-    if((wet||wheel.pool>.002)&&sp>1.5){
-     fanSpray(x,z,s2,c2,side,sp,depth,false,false,rate('mist'+wi,base*(1.45+depth*4),dt));
-     for(let q=rate('w'+wi,(sp+sl*28)*K*(sf<=1?1.1+depth*3.6:.65),dt);q--;)
-      emit(x,.11,z,bx*sp*.21+R(2),.52+Math.random()*(1.35+depth*2+sl),bz*sp*.21+R(2),.54,.09+.05*sl,1.24,3,C.spray,.5,6);
+    if(wheel.film>.01&&sp>1.5){
+     const film=Math.min(1,wheel.film*3);
+     fanSpray(x,z,ws,wc,side,sp,depth,false,false,rate('mist'+wi,base*film*(1.45+depth*4),dt),dir,wheel.sideSpeed);
+     for(let q=rate('w'+wi,(sp+sl*28)*K*film*(sf<=1?1.1+depth*3.6:.65),dt);q--;)
+      emit(x,.11,z,(-ws*dir+wc*fan)*sp*.21+R(2),.52+Math.random()*(1.35+depth*2+sl),(-wc*dir-ws*fan)*sp*.21+R(2),.54,.09+.05*sl,1.24,3,C.spray,.5,6);
     }
    });
   }
@@ -2262,10 +2273,9 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  }
  Impacts.sync(st);
  tyres.update(st,WX.w,dt,tyreSurface,CityWeather.puddle,CityWeather.depthScale(moisture),
-   !DYNO&&!trial.active?window.__roadTraces:null);
- if(!DYNO)for(const t of tyres.wheels){
-  pits.wheel(t,trial.active?null:window.__roadTraces);
-  if(WX.w===3&&t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
+   !DYNO&&!trial.active?window.__roadTraces:null,DYNO?null:pits);
+ if(!DYNO&&WX.w===3)for(const t of tyres.wheels){
+  if(t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
  }
  if(!DYNO&&!trial.active)window.__roadTraces?.step(st,tyres.wheels,traffic.cars,pits,WX.w,dt);
  if(!DYNO)window.__wheelTrails?.tick(tyres,WX.w,dt,st.free);
@@ -2964,8 +2974,8 @@ WX.covers=covers;window.__WX=WX;
 {// rain streaks: one LineSegments draw call, animated fully in the vertex shader around the camera
  const N=mobile?3000:9000,pos=new Float32Array(N*6),e=new Float32Array(N*2);for(let i=0;i<N;i++){const x=Math.random(),y=Math.random(),z=Math.random();pos.set([x,y,z,x,y,z],i*6);e[i*2]=0;e[i*2+1]=1;}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('e',new THREE.BufferAttribute(e,1));
- const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{roofPose:street.U.roofPose,roofSize:street.U.roofSize,uC:{value:new THREE.Vector3()},uT:{value:0},uB:{value:new THREE.Vector3(36,22,36)},uL:{value:.55},uA:{value:.32},uCar:{value:new THREE.Matrix4()},uW:{value:new THREE.Vector2(.6,.2)}},
-  vertexShader:`${CityWeather.coverShader}attribute float e;uniform vec3 uC,uB;uniform float uT,uL;uniform mat4 uCar;uniform vec2 uW;varying float vA,vE;void main(){vec3 p=position*uB;float sp=8.5+position.x*2.5;p.y=mod(p.y-uT*sp,uB.y);
+ const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{roofPose:street.U.roofPose,roofSize:street.U.roofSize,uC:{value:new THREE.Vector3()},uT:{value:0},uB:{value:new THREE.Vector3(36,22,36)},uL:{value:.55},uA:{value:.32},uCar:{value:new THREE.Matrix4()},uW:{value:new THREE.Vector2(.6,.2)},uDrift:{value:new THREE.Vector2()}},
+  vertexShader:`${CityWeather.coverShader}attribute float e;uniform vec3 uC,uB;uniform float uT,uL;uniform mat4 uCar;uniform vec2 uW,uDrift;varying float vA,vE;void main(){vec3 p=position*uB;p.xz+=uDrift;float sp=8.5+position.x*2.5;p.y=mod(p.y-uT*sp,uB.y);
    vec3 w=vec3(uC.x+mod(p.x-uC.x+uB.x*.5,uB.x)-uB.x*.5,uC.y+p.y-uB.y*.45,uC.z+mod(p.z-uC.z+uB.z*.5,uB.z)-uB.z*.5);
    // Vary exposure by streak and shorten near-camera streaks so they
    // do not read as fixed vertical scratches across the windshield.
@@ -3140,11 +3150,12 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  if(snowing&&SKY.U)SKY.U.uW.value.w=.6+.32*(st.blizzard||0);
  if(GRASS.m)GRASS.m.visible=WX.w<3&&GRASS.hasGrass;
  street.U.waterMix.value=0; // other cameras have their own viewing angles
- if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uW.value.set((Math.sin(st.h)*st.v-(st.windX||0))*.045,(Math.cos(st.h)*st.v-(st.windZ||0))*.045);}
+ if(L.visible){const u=L.material.uniforms;const c=chase?chaseCam:cam;c.getWorldPosition(u.uC.value);u.uT.value=WX.t;u.uCar.value.copy(car.matrixWorld).invert();u.uDrift.value.set((st.driftX||0)%36,(st.driftZ||0)%36);
+  u.uW.value.set(((st.vx||0)-(st.windX||0))*.045,((st.vz||0)-(st.windZ||0))*.045);}
  if(!WX.ws&&XM.cabOk&&!WX.tried){WX.tried=1;try{buildWS();}catch(e){console.warn('ws',e);}}
  const kmh=Handling.groundSpeed(st)*3.6;
  WX.roadSpray=traces.consume();
- if(WX.roadSpray&&AU&&!pausedAudio){
+ if(WX.roadSpray?.strength&&AU&&!pausedAudio){
   const k=WX.roadSpray.strength;
   AU.burst(670,1.1,.32,.24*k,AU.weather);
   AU.burst(2380,.8,.49,.17*k,AU.weather,AU.ac.currentTime+.035);
@@ -3246,7 +3257,8 @@ function RENDER(c){
  body.updateWorldMatrix(true,false);street.U.carInverse.value.copy(body.matrixWorld).invert();
  street.U.rainClock.value=WIND.value;
  CityOptics.sunPosition(solar,c,tod,WX.w,DRS.level,mobile);
- puddles.update(c,WX.w===3?0:WX.w,tod,GSET.wet,DRS.level,deluxe()&&DRS.level===0);
+ const reflective=WX.w===3?0:WX.w||((st.moisture>.05||pits.fill.x>.08)?1:0);
+ puddles.update(c,reflective,tod,GSET.wet,DRS.level,deluxe()&&DRS.level===0);
  if(!POST.on||!POST.c){
   if(GSET.grade&&DRS.level<4)finish.render(S,c,tod,GSET.exp,DRS.level,solar);
   else R.render(S,c);

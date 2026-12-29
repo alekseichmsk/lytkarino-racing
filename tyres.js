@@ -25,9 +25,9 @@ const Tyres=(()=>{
       set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,omega:0,slipRatio:0,slipAngle:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
+        kind:0,depth:0,film:0,inWater:false,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
-    function update(st,weather,dt,materialAt,puddle,poolScale,traces){
+    function update(st,weather,dt,materialAt,puddle,poolScale,traces,pits){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
       const engaged=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
@@ -57,10 +57,27 @@ const Tyres=(()=>{
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
         const sheltered=st.coverAt?.(w.x,w.z);
-        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water*(sheltered?.12:1):0;
+        w.depth=water>0&&sf<=1&&!sheltered?puddle(w.x,w.z)*water:0;
         if(traces)w.depth=traces.depth(w.x,w.z,w.depth);
-        if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
-        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3&&!sheltered?weather:0,w.depth);
+        // Sample the new pose before selecting the sound, trail and spray.
+        // wheelWater belongs to the beginning of this tick.
+        if(pits)pits.wheel(w,traces);
+        else if(!sheltered&&st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
+        const contact=!st.free&&!w.missing&&w.weight!==0;
+        if(!contact||weather>=3){
+          w.film=w.splash=w.depth=0;w.inWater=false;
+          if(!contact){w.snowKick=w.pool=0;w.lastPitX=w.lastPitZ=undefined;}
+        }else{
+          // Retain a little water in the tread. It drains with revolutions
+          // and time, without creating a new pool under the next wheel.
+          const film=sheltered?0:.34*water;
+          w.film=Math.max(film,w.depth,w.film*Math.exp(-dt*(.85+.52*speed+.22*Math.abs(w.spinSpeed))));
+          if(w.film<.005)w.film=0;
+          if(speed>1.5&&w.depth>.32&&!w.inWater)
+            w.splash=Math.max(w.splash,.036*w.depth);
+          w.inWater=w.depth>(w.inWater?.12:.32);
+        }
+        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.film>.018?1:weather>=3&&!sheltered?weather:0,w.depth);
         const original=w.kind;
         const exposed=original===8?(st.clearedTyres?.[i]||0):original===9?.68*(st.saltedTyres?.[i]||0):0;
         if(exposed>.55)w.kind=5;
@@ -125,7 +142,7 @@ const Tyres=(()=>{
         if(exposed){
           contacts[5]+=.25*exposed;scrub[5]+=.25*w.slip*exposed;
         }
-        set.wet+=w.depth*.25;
+        set.wet+=Math.max(w.depth,w.film*.42)*.25;
       }
       st.spin=set.spin;
       return set;
