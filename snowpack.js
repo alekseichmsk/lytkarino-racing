@@ -76,18 +76,22 @@ const Snowpack=(()=>{
         const x=a.x+dx*f,z=a.z+dz*f;
         for(let j=0;j<4;j++){
           const wheel=wheels?.[j];
-          if(wheel?.missing)continue;
+          if(wheel?.missing||wheel?.weight===0)continue;
           const half=b.vehicle?.axles?.[j>>1].half??width;
-          const l=j<2?front:-rear,w=(j&1)?-half:half;
+          const hub=b.hubs?.[j];
+          const l=(j<2?front:-rear)+(hub?.dz||0),w=((j&1)?-half:half)+(hub?.dx||0);
           const shear=clamp(((wheel?.slip||0)-.12)/.65);
-          stamp(x+s*l+c*w,z+c*l-s*w,.31,false,shear*dist/(n*.42));
+          const widthScale=clamp(((b.casings?.[j]?.width??1)-.5));
+          stamp(x+s*l+c*w,z+c*l-s*w,.25+.12*widthScale,false,shear*dist/(n*.42));
         }
       }
     }
     function contact(st,s,c,leading=false){
       // Deeper, unbroken powder resists motion. Packed snow can be polished
       // and slick even though it takes less torque to push through it.
-      let sum=0,bias=0;
+      let sum=0,bias=0,resistance=0;
+      const wet=clamp(st.snowWater||0);
+      const layers=st.wheelSnow??=new Float32Array(4);
       const packed=st.wheelPacked??=new Float32Array(4);
       const slick=st.wheelPolish??=new Float32Array(4);
       const cold=clamp(-(st.roadTemp??-6)/3);
@@ -101,19 +105,25 @@ const Snowpack=(()=>{
         const axle=st.vehicle?.axles?.[j];
         const d=axle?.arm??(j?-1.525:1.45),w=axle?.half??(j?.851:.838);
         for(let k=0;k<2;k++){
-          const side=k?-w:w;
-          const px=st.x+d*s+side*c+dx,pz=st.z+d*c-side*s+dz;
-          const h=sample(px,pz);
-          sum+=h;bias+=k?-h:h;
-          const cut=st.clearedTyres?.[j*2+k]||0;
-          const compact=road.roof?.(px,pz)?0:clamp(1-h/Math.max(.001,depth*(1-.94*cut)))*(1-cut);
-          const i=j*2+k;
+          const i=j*2+k,hub=st.hubs?.[i],tyre=st.tyreContacts?.[i];
+          const side=(k?-w:w)+(hub?.dx||0),arm=d+(hub?.dz||0);
+          const px=st.x+arm*s+side*c+dx,pz=st.z+arm*c-side*s+dz;
+          const lifted=tyre?.missing||tyre?.weight===0;
+          const h=lifted?0:sample(px,pz);
+          layers[i]=h;sum+=h;
+          const cut=st.clearedTyres?.[i]||0;
+          const compact=lifted||road.roof?.(px,pz)?0:clamp(1-h/Math.max(.001,depth*(1-.94*cut)))*(1-cut);
+          // Dense wet snow takes more work to move. Use the same displaced
+          // column for the force and the one-sided pull.
+          const column=h*(1+.55*wet)*(st.casings?.[i]?.width??1);
+          resistance+=column;bias+=k?-column:column;
           packed[i]=compact;
           const salt=st.saltedTyres?.[i]??st.brine??0;
           slick[i]=compact>0?polish(px,pz)*compact*cold*(1-salt):0;
           st.snowPacked+=.25*compact;st.snowPolish+=.25*slick[i];
           tmp[k]=(j?st.gripRear:st.gripFront)+(k?-.5:.5)*(j?st.splitR:st.splitF)
-            -.039*compact-.035*clamp((h-.06)/.09)-.064*slick[i];
+            -.039*compact-.035*clamp((h-.06)/.09)-.064*slick[i]
+            -.065*wet*clamp(h/.052)*(.45+.55*clamp(speed/20));
         }
         if(j){st.gripRear=(tmp[0]+tmp[1])*.5;st.splitR=tmp[0]-tmp[1];}
         else {st.gripFront=(tmp[0]+tmp[1])*.5;st.splitF=tmp[0]-tmp[1];}
@@ -121,7 +131,7 @@ const Snowpack=(()=>{
       st.grip=.5*(st.gripFront+st.gripRear);
       const h=sum*.25;
       st.snowDepth=h;
-      st.snowDrag=(h>0?(st.road?90:650):0)+h*(3800+Math.min(30,speed)*190);
+      st.snowDrag=(h>0?(st.road?90:650):0)+.25*resistance*(3800+Math.min(30,speed)*190);
       st.snowPull=bias*3000*Math.min(1,speed/5);
     }
     function write(out,ox,oz,n){
@@ -151,12 +161,12 @@ const Snowpack=(()=>{
 
   // Loose snow blows off first. A compressed layer adheres, and a thin
   // crust freezes on cold panels. Speeds are in m/s.
-  function coat(state,w,dt,speed,falling=1){
+  function coat(state,w,dt,speed,falling=1,wet=0){
     const loose=state.loose||0,packed=state.packed||0,ice=state.ice||0;
     const wind=clamp((speed-1)/22),fall=w===3?falling:0,cold=w===3||w===4;
-    const deposit=fall*(.028*(1-wind)**3+.0005);
-    const bind=loose*.016*(1-wind);
-    state.loose=clamp(loose+dt*(deposit-bind-loose*(wind*1.52+(cold?0:.19))));
+    const deposit=fall*(.028*(1-wind*(1-.45*wet))**3+.0005);
+    const bind=loose*(.016*(1-wind)+.053*wet);
+    state.loose=clamp(loose+dt*(deposit-bind-loose*(wind*1.52*(1-.68*wet)+(cold?0:.19))));
     state.packed=clamp(packed+dt*(bind-packed*(cold?.003+.012*wind:.095)));
     state.ice=clamp(ice+dt*(cold?(w===4?.034:.004+.011*packed)*(1-ice)-.002*wind*ice:-.055));
     if(!cold&&state.loose+state.packed<.001)state.loose=state.packed=0;
@@ -337,11 +347,12 @@ const Snowpack=(()=>{
       const hot=clamp(((p.oilC??0)-28)/62)/(1+.032*speed);
       const spray=w===3&&p.road&&!p.free?clamp(speed/14)*clamp((p.snowDepth||0)/.08):0;
       const melt=dt*hot;
-      coat(body,w,dt,speed,fall);
-      coat(hood,w,dt,speed*1.13,fall*.87);
-      coat(tail,w,dt,speed*.62,fall*.53);
-      coat(left,w,dt,speed*.77,fall*(.14+.25*clamp(-sideWind/9)));
-      coat(right,w,dt,speed*.77,fall*(.14+.25*clamp(sideWind/9)));
+      const wet=p.snowWet||0;
+      coat(body,w,dt,speed,fall,wet);
+      coat(hood,w,dt,speed*1.13,fall*.87,wet);
+      coat(tail,w,dt,speed*.62,fall*.53,wet);
+      coat(left,w,dt,speed*.77,fall*(.14+.25*clamp(-sideWind/9)),wet);
+      coat(right,w,dt,speed*.77,fall*(.14+.25*clamp(sideWind/9)),wet);
       // Wind and acceleration move existing powder. Bound transfers by
       // the amount left on the roof; anything not retained falls away.
       if(body.loose>0){
@@ -389,10 +400,11 @@ const Snowpack=(()=>{
       for(let i=0;i<4;i++){
         const axle=st.vehicle?.axles?.[i>>1];
         const arm=axle?.arm??(i<2?1.45:-1.525),side=(i%2?-1:1)*(axle?.half??.84);
-        const x=st.x+s*arm+c*side,z=st.z+c*arm-s*side;
+        const hub=st.hubs?.[i],a=arm+(hub?.dz||0),b=side+(hub?.dx||0);
+        const x=st.x+s*a+c*b,z=st.z+c*a-s*b;
         const bank=banks.heightAt(x,z)*(1-f.sample(x,z,true));
         const wheel=st.tyreContacts?.[i];
-        if(wheel&&wheel.spin>.2&&!wheel.missing&&v<2){
+        if(wheel&&wheel.spin>.2&&!wheel.missing&&wheel.weight!==0&&v<2){
           f.stamp(x,z,.31+.12*wheel.spin,false,1-Math.exp(-dt*1.6*wheel.spin));
           urgent=true;
         }
@@ -461,7 +473,7 @@ const Snowpack=(()=>{
         if(w!==3){
           f.clear();push=scatter=0;
           player.snowDepth=player.snowPull=player.belly=player.snowPacked=player.snowPolish=0;
-          player.wheelPacked?.fill(0);player.wheelPolish?.fill(0);
+          player.wheelSnow?.fill(0);player.wheelPacked?.fill(0);player.wheelPolish?.fill(0);
           if(ground){ground.mesh.visible=false;chunks.tick(0,true);}
           U.powderDepth.value=0;
         }
@@ -486,9 +498,9 @@ const Snowpack=(()=>{
       updatePanels();
       if(w<3&&!parked.snowCover&&!parked.ice&&!U.parkSnow.value&&!cars.some(a=>a.snowCover||a.ice))return;
       const speed=Math.hypot(player.v,player.vl||0);
-      coat(parked,w,dt,0);
+      coat(parked,w,dt,0,player.flurry??1,player.snowWet||0);
       U.parkSnow.value=parked.snowCover;
-      for(const a of cars)coat(a,w,dt,Math.abs(a.v||0),road.roof?.(a.x,a.z)?0:player.flurry??1);
+      for(const a of cars)coat(a,w,dt,Math.abs(a.v||0),road.roof?.(a.x,a.z)?0:player.flurry??1,player.snowWet||0);
       if(w!==3)return;
       if(!ground){ground=surface(T,scene,mobile,U);chunks=debris(T,scene,mobile);}
       ground.mesh.visible=true;

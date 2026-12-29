@@ -228,3 +228,24 @@ test('vehicle sweeps and the snowfall clock do not depend on rendering speed',()
  }
  for(const sign of [1,-1])assert.deepEqual(run(1,sign),run(6,sign));
 });
+
+test('an airborne wheel neither cuts a path nor pulls the car in deep snow',()=>{
+ const f=Snow.field(road);f.advance(35);
+ const s={x:0,z:0,h:0,v:12,road:true,tyreContacts:[{weight:0},{},{},{}]};
+ Weather.contact(s,3,[1,.75],0,1);f.contact(s,0,1);
+ assert.equal(s.wheelSnow[0],0);assert.ok(s.snowPull<0&&s.wheelSnow[1]>.06);
+ f.trace({x:0,z:-.3,h:0},s,.84,1.45,1.525,s.tyreContacts);
+ assert.equal(f.sample(.84,1.45),f.depth);assert.ok(f.sample(-.84,1.45)<f.depth*.5);
+});
+test('wet snow sticks to a moving roof and adds more resistance and mass',()=>{
+ function drive(wet){
+  const {player:p,pack}=setup();p.snowWet=p.snowWater=wet;
+  pack.field.advance(30);
+  for(let i=0;i<1200;i++)pack.bodyStep(3,1/60,p);
+  Weather.contact(p,3,[1,.75],0,1);pack.field.contact(p,0,1);
+  return p;
+ }
+ const dry=drive(0),wet=drive(1);
+ assert.ok(wet.snowMass>dry.snowMass&&wet.roofSnow>dry.roofSnow);
+ assert.ok(wet.grip<dry.grip&&wet.snowDrag>dry.snowDrag&&wet.snowDepth===dry.snowDepth);
+});

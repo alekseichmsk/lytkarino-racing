@@ -58,15 +58,16 @@ const RoadAir=(()=>{
       prev.residual=(prev.residual+d)%spacing;
       if(first>d)return;
       const s=Math.sin(a.h),c=Math.cos(a.h),reverse=a.v<0;
-      const axle=reverse?1.45:a.plow?-1.69:a.bus?-1.85:player?-1.525:-1.28;
-      const width=player?.85:a.bus||a.plow?.89:.74;
+      const profile=player?a.vehicle?.axles?.[reverse?0:1]:null;
+      const axle=profile?.arm??(reverse?1.45:a.plow?-1.69:a.bus?-1.85:player?-1.525:-1.28);
+      const width=profile?.half??(player?.85:a.bus||a.plow?.89:.74);
       const motion=clamp((speed-2.8)/16);
       for(let at=first;at<=d;at+=spacing){
         const x=lastX+dx*at/d+s*axle,z=lastZ+dz*at/d+c*axle;
         for(let side=1;side>=-1;side-=2){
           const i=(reverse?0:2)+(side<0?1:0);
           const wheel=player?a.tyreContacts?.[i]:null;
-          if(wheel?.missing||wheel?.kind!=null&&wheel.kind!==8)continue;
+          if(wheel?.missing||wheel?.weight===0||wheel?.kind!=null&&wheel.kind!==8)continue;
           const X=x+side*c*width,Z=z-side*s*width;
           if(road.roof?.(X,Z))continue;
           // Sample the strip swept up beside the rut, not its compressed floor.
@@ -102,7 +103,7 @@ const RoadAir=(()=>{
           p.life=0;live--;
         }
       }
-      const wet=clamp(((player.roadTemp??-8)+6)/7);
+      const wet=player.snowWater??clamp(((player.roadTemp??-8)+6)/7);
       const range=level>1?24:mobile?35:48;
       for(const a of traffic){
         if((a.x-player.x)**2+(a.z-player.z)**2<=range*range)follow(a,false,field,level,wet);
@@ -288,7 +289,7 @@ const RoadAir=(()=>{
       }`,5);
     function render(w,s,manual,level){
       const snow=w===3,storm=snow?s.blizzard||0:0;
-      const base=snow?(.048+.115*storm)*(s.flurry??1):0;
+      const base=snow?(.048+.115*storm)*(s.flurry??1)*(1-.38*(s.snowWater||0)):0;
       const rain=w<3?clamp((s.rainfall??w)/2):0;
       // Clear nights keep just the existing lens halos. Drizzle is mostly
       // visible in direct light, a downpour also reduces forward contrast.

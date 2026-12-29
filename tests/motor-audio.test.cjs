@@ -280,3 +280,11 @@ test('opposite tyre splashes have separate stereo routes, mist uses the windshie
  assert.ok(a.channels.windshield.g.value>0);
  wx.roadSpray=null;tick();assert.equal(a.channels.windshield.g.value,0);
 });
+test('wet snow quiets powder and increases the tyre swish at the same speed',async()=>{
+  const {st,wx,a,tick}=await fixture(true);
+  wx.w=3;Object.assign(st,{v:15,snowDepth:.08,snowWater:0});
+  tick();
+  const c=a.channels,bed=c.powderBed.g.value,swish=c.sweep.g.value;
+  st.snowWater=.96;tick();
+  assert.ok(bed>0&&c.powderBed.g.value<bed*.5&&c.sweep.g.value>swish);
+});

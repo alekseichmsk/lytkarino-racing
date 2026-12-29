@@ -362,3 +362,52 @@ test('underhood upgrades and selective wear round-trip, invalid saves cannot rep
  delete data.modules;slot=JSON.stringify(data);assert.ok(store.load());b.tick(0);
  assert.equal(s.motorFactor,1);assert.equal(s.beltDrive,1);
 });
+
+test('independent corner ice follows crosswind, thaws later and survives a save',()=>{
+ const r=rig(),{wx,s,c,care}=r;wx.w=3;wx.glassCross=9;s.on=false;
+ r.tick(46);r.step();
+ assert.equal(c.zones.length,10);
+ const z=c.zones;
+ assert.ok(z[7].ice>z[6].ice&&z[9].ice>z[8].ice&&z[8].ice>z[0].ice);
+ let slot,repairs=0;
+ const save=A.create({...r,fx:{records:[],restorePanels(){}},pack:{body:{}},
+  storage:()=>({getItem:()=>slot,setItem:(k,v)=>slot=v}),weather(){},repair(){repairs++}});
+ wx.snowMode=2;const saved=z[9].ice;
+ assert.ok(save.save());const raw=JSON.parse(slot);
+ z[9].ice=0;c.sillSnow=0;wx.snowMode=1;
+ assert.ok(save.load());assert.equal(z[9].ice,saved);assert.equal(wx.snowMode,2);
+ assert.ok(c.sillSnow>.25);
+ s.on=true;c.electric=true;r.tick(13);assert.ok(z[0].ice<.01&&z[7].ice>.15);
+ raw.zones[8].ice=1.1;slot=JSON.stringify(raw);assert.ok(!save.load());assert.equal(repairs,1);
+ raw.zones.length=6;delete raw.environment.snowMode;delete raw.care.sillSnow;delete raw.care.screenSnow;
+ assert.ok(save.valid(raw));assert.equal(raw.zones.length,6);
+ assert.ok(!save.valid({...raw,environment:{...raw.environment,snowMode:4}}));
+ slot=JSON.stringify(raw);assert.ok(save.load());
+ assert.ok(z.slice(6).every(a=>a.ice===z[1].ice));assert.equal(wx.snowMode+c.sillSnow,0);
+});
+test('wet snow raises blade load, parks at the sill, melts and freezes again',()=>{
+ const dry=rig(),wet=rig();
+ for(const r of [dry,wet]){
+  Object.assign(r.wx,{w:3,fall:1,snowWet:r===wet?1:0});
+  r.tick(9);
+ }
+ const {wx,c}=wet;
+ assert.ok(wx.bladeLoad>dry.wx.bladeLoad+.3);
+ const before=c.sillSnow;wx.single=true;wet.tick(2.4);
+ assert.ok(c.sillSnow>before+.08&&c.screenSnow<.21);
+ wx.fall=0;c.electric=true;wet.tick(18);
+ assert.ok(c.sillSnow<.01&&c.zones[2].water>.12&&!wx.stuck);
+ c.electric=false;wet.s.on=false;wet.tick(80);
+ assert.ok(c.zones[2].ice>.4&&wx.stuck);
+});
+test('running the climate display between fixed steps cannot double glass heating',()=>{
+ const run=n=>{
+  const {s,wx,c,care}=rig();c.electric=true;
+  for(let i=0;i<600;i++){
+   care.engine(s,4,1/60,false,wx,true);
+   if(i%n===0)care.climate(n/60,s,wx,0,[],true,true);
+  }
+  return c.zones.map(z=>[z.temp,z.ice,z.inside]);
+ };
+ assert.deepEqual(run(3),run(1));
+});

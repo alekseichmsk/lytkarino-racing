@@ -6,7 +6,7 @@ const VehicleSave=(()=>{
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
  const tyre='wear heat puncture flat studs sidewall';
  const brake='temperature fluidC wear discWear damage seized wet sensor';
- const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes';
+ const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
  const spills='level hole x z';
  function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage,shop}){
   const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
@@ -17,7 +17,7 @@ const VehicleSave=(()=>{
    const kit=equipment();
    for(const key of Object.keys(kit))kit[key]=c.equipment?.[key]??kit[key];
    return {version:2,kit,service:[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
-    environment:{slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
+    environment:{snowMode:wx.snowMode||0,slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:snowRow(pack.body),
@@ -37,7 +37,16 @@ const VehicleSave=(()=>{
    const keys=Object.keys(b);
    return Object.keys(a).length===keys.length&&keys.every(k=>Object.hasOwn(a,k)&&matches(a[k],b[k]));
   }
+  // Garage slots are validated before restore. Upgrade legacy snapshots
+  // without changing the parked car if another part of the save is invalid.
+  function upgradeWinter(v){
+   if(v?.version!==2||!Array.isArray(v.zones)||v.zones.length!==6)return v;
+   const zones=[...v.zones,...Array.from({length:4},()=>({...v.zones[1]}))];
+   return {...v,zones,care:{screenSnow:0,sillSnow:0,...v.care},
+    environment:{snowMode:0,...v.environment}};
+  }
   function valid(v){
+   v=upgradeWinter(v);
    if(v?.version!==2||!Array.isArray(v.hits)||v.hits.length>64)return false;
    if(!v.hits.every(h=>Array.isArray(h)&&
      (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
@@ -52,7 +61,8 @@ const VehicleSave=(()=>{
     fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush frozenSlush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&v.snowPanels.every(row=>row.every(unit))&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
-    fraction(v.blades,'wear heat damage')&&unit(v.care.wetClothes)&&
+    fraction(v.blades,'wear heat damage')&&fraction(v.care,'wetClothes screenSnow sillSnow')&&
+    Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
     v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
@@ -100,7 +110,7 @@ const VehicleSave=(()=>{
     for(const tyre of data.tyres)if(tyre&&typeof tyre==='object'&&!Object.hasOwn(tyre,'sidewall'))tyre.sidewall=0;
    }
    if(data?.version===2&&!Object.hasOwn(data,'environment')){
-    data.environment={slush:0,windowOpen:false,windowGap:0,flurry:data.weather===3?1:0,
+    data.environment={snowMode:0,slush:0,windowOpen:false,windowGap:0,flurry:data.weather===3?1:0,
      rainfall:data.weather===1||data.weather===2?data.weather:0};
    }
    if(data?.version===2&&data.fluids&&typeof data.fluids==='object'&&
@@ -119,11 +129,16 @@ const VehicleSave=(()=>{
    if(data?.version===2&&!Object.hasOwn(data,'service'))data.service=[];
    if(data?.version===2&&!Object.hasOwn(data,'snowPanels')&&Array.isArray(data.snow))
     data.snowPanels=Array.from({length:4},()=>data.snow.slice());
+   data=upgradeWinter(data);
    if(!valid(data))return false;
    repair();
    if(!parked)pack.service?.restore(data.service);
    if(care.c.equipment)Object.assign(care.c.equipment,data.kit,{rearCycle:0,rearAngle:0,rearWait:0,rearClear:0});
-   if(!parked)Object.assign(s,data.environment,{lastWeather:data.weather});
+   if(!parked){
+    const {snowMode,...environment}=data.environment;
+    wx.snowMode=snowMode;
+    Object.assign(s,environment,{lastWeather:data.weather,snowAir:undefined,snowWater:undefined,graupel:0});
+   }
    wx.windowGap=s.windowGap;
    if(powertrain)s.mechanics=data.mechanics;
    if(service)s.modules=data.modules;

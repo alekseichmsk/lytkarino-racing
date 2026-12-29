@@ -348,7 +348,7 @@ const MotorAudio=(()=>{
     }
     const state={ac,LP,ready,burst,splash,collision,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
       const bus=value&&ac.createStereoPanner?.();
       if(!bus)return rubber;
@@ -564,11 +564,12 @@ const MotorAudio=(()=>{
       const roll=clamp(sp/4)*a1[8],slip=h[8],pace=clamp(sp/28);
       const rut=clamp(st.snowPacked||0),polish=clamp(st.snowPolish||0);
       const sideSlip=clamp(Math.abs(st.vl||0)/5)*roll;
-      set(powderBed.g,(roll*(.21+.23*powder)+.16*slip)*(1-.45*rut),.095);
+      const wetSnow=st.snowWater||0;
+      set(powderBed.g,(roll*(.21+.23*powder)+.16*slip)*(1-.45*rut)*(1-.7*wetSnow),.095);
       set(powderBed.rate,.63+.53*pace+.12*slip-.08*powder,.12);
       set(snow.g,roll*(.29+.13*pace+.18*powder)+.17*slip,.09);
-      set(snow.f,155+185*pace+66*(1-powder)+70*rut,.11);
-      set(sweep.g,(roll*(.025+.069*pace+.045*polish)+.12*slip+.09*sideSlip)*(1-.36*powder),.095);
+      set(snow.f,155+185*pace+66*(1-powder)+70*rut-45*wetSnow,.11);
+      set(sweep.g,(roll*(.025+.069*pace+.045*polish+.15*wetSnow)+.12*slip+.09*sideSlip)*(1-.36*powder),.095);
       set(sweep.f,640+540*pace+275*slip-201*powder+220*polish,.12);
       if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8),rubber,t);
       lastPit=pit;
@@ -590,11 +591,12 @@ const MotorAudio=(()=>{
       set(rollers.g,(wx.brush||0)*(.25+.065*Math.sin(clock*16)),.1);
       const movement=clamp(Math.abs((wx.a||0)-(wx.from||0))/Math.max(.001,dt*5.2));
       const rearMove=clamp((st.rearSweep||0)*.42);
-      const dryGlass=clamp((wx.w===3?.65:1-Math.max(rainLevel,wx.wiperMoisture||0))+.35*(wx.bladeWear||0));
+      const bladeLoad=clamp(wx.bladeLoad||0);
+      const dryGlass=clamp((wx.w===3?.65-.44*(wx.snowWet||0):1-Math.max(rainLevel,wx.wiperMoisture||0))+.35*(wx.bladeWear||0));
       set(blade.g,movement*(.15+.09*dryGlass)+.055*rearMove,.021);
       set(blade.f,340+movement*560+dryGlass*390+(wx.from>wx.a?110:0),.035);
-      set(bladeMotor.g,.012*rearMove+(wx.cutout||wx.linkDamage>=1?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):.024*movement),.026);
-      set(bladeMotor.f,105+movement*98,.035);
+      set(bladeMotor.g,.012*rearMove+(wx.cutout||wx.linkDamage>=1?0:wx.blocked?.011*(.5+.5*Math.cos(clock*7)):(.024+.012*bladeLoad)*movement),.026);
+      set(bladeMotor.f,105+movement*(98-34*bladeLoad),.035);
       if(wx.peak||wx.from>0&&!wx.a||wx.a>0&&!wx.from){
         burst(wx.peak?290:175,1.6,.114,.51,wipers,t);
         burst(1020+dryGlass*475,2,.072,.15,wipers,t+.009);

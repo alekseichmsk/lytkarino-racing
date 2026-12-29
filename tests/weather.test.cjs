@@ -221,3 +221,19 @@ test('winter drive alternates gusts and lulls, shelter blocks wind, and trials d
  weather.atmosphere(s,wx,1/60,false,true);
  assert.equal(s.winterTime,0);assert.equal(s.blizzard,0);assert.equal(s.bendLook,0);
 });
+test('winter front moves from powder to pellets and wet snow, fixed trials ignore presets',()=>{
+ const s={winterDrive:true,v:15,h:0},wx={w:3};
+ let wet=0,grain=0,dry=false;
+ for(let i=0;i<7200;i++){
+  weather.atmosphere(s,wx,1/60,false,false);
+  wet=Math.max(wet,s.snowWet);grain=Math.max(grain,s.graupel);
+  if(s.snowWet<.1&&s.graupel<.1)dry=true;
+ }
+ assert.ok(dry&&wet>.85&&grain>.5);
+ wx.covers={at:()=>1};wx.snowMode=2;
+ weather.atmosphere(s,wx,1/60,false,false);assert.equal(wx.fall,0);
+ s.roadTemp=2;weather.atmosphere(s,wx,1/60,false,true);
+ assert.equal(s.snowWater,0);assert.equal(s.snowAir,-8);
+ wx.w=0;weather.atmosphere(s,wx,1/60,false,false);
+ assert.equal(s.snowAir,undefined);assert.equal(s.snowWater,undefined);
+});

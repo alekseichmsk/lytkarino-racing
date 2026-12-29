@@ -2030,7 +2030,7 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
    const trail=snow?0:dir*Math.random()*Math.min(.58,sp*.026);
    // Keep the fan outboard when backing up. The fine mist follows
    // the crosswind more readily than the heavy ballistic drops.
-   const drift=snow?0:mist?.46:.09;
+   const drift=snow?(mist?.5:.18)*(1-.7*(st.snowWater||0)):mist?.46:.09;
    const cross=push-.28*slip;
    emit(x+c*lateral-s*trail,.145+Math.random()*.14,z-s*lateral-c*trail,c*cross-s*back*dir+drift*(st.windX||0),(.68+Math.random()*1.58)*k*lift,
     -s*cross-c*back*dir+drift*(st.windZ||0),.28+r*.39,mist?(impact?.33:.26):.062+.074*r,mist?2.45:.3,mist?0:snow?1:3,
@@ -2067,7 +2067,7 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     const bx=-s2*dir+c2*fan,bz=-c2*dir-s2*fan;
     const R=a=>(Math.random()-.5)*a;
     if(wheel.snowKick>.004&&kind===8)
-     fanSpray(x,z,s2,c2,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40));
+     fanSpray(x,z,ws,wc,side,sp,Math.min(1,wheel.snowKick/.05),true,true,Math.ceil(K*40),dir,wheel.sideSpeed);
     if(AU&&(wheel.splash>.004||wheel.snowKick>.004))
      AU.splash(Math.max(wheel.splash,wheel.snowKick),sp,kind===8,AU.ac.currentTime,
        chase?side*Math.cos(st.listenerYaw||0):-side);
@@ -2078,10 +2078,16 @@ const WPT={};window.__WPT=WPT;{const K=(mobile?.35:{low:.4,medium:.7,high:1,ultr
     }
     wheel.splash=0;
     if(kind===8){
-     const loose=pack.field.sample(x,z);
-     fanSpray(x,z,s2,c2,side,sp,Math.min(1,loose*8),true,false,rate('powder'+wi,base*(rear?2:1.1),dt));
-     for(let q=rate('snow'+wi,base*(rear?2:sl),dt);q--;)
-      emit(x,.12,z,bx*sp*.16+R(2.9),.8+Math.random()*(1.4+sl*2),bz*sp*.16+R(2.9),.71,.14+sl*.12,1.34,0,[.77,.86,.96],.59,4.8);
+     const loose=pack.field.sample(x,z),damp=st.snowWater||0;
+     const amount=base*Math.min(1,loose/.032),trailing=dir>0?rear:!rear;
+     fanSpray(x,z,ws,wc,side,sp,Math.min(1,loose*8),true,false,
+       rate('powder'+wi,amount*(trailing?2:1.1)*(1-.65*damp),dt),dir,wheel.sideSpeed);
+     for(let q=rate('snow'+wi,amount*(trailing?2:sl),dt);q--;){
+      const clump=Math.random()<damp;
+      emit(x,.12,z,bx*sp*.16+R(2.9),.8+Math.random()*(1.4+sl*2),bz*sp*.16+R(2.9),
+       clump?.46:.71,clump?.043+Math.random()*.038:.14+sl*.12,clump?.24:1.34,clump?1:0,
+       clump?[.64,.72,.8]:[.77,.86,.96],.59,clump?9.8:4.8);
+     }
      return;
     }
     if(kind===9){
@@ -2242,12 +2248,12 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  Powertrain.intake(st,depth,dt);
  window.__bay?.service.tick(dt);
  fluids.update(dt,DYNO?null:leaveFluidMark);
- care.engine(st,WX.w,dt,trial.active);
+ care.engine(st,WX.w,dt,trial.active,WX,!window.__PLY?.foot);
  const drive=Powertrain.drive(st,dt,vf,tyres,MODE,trial.active?0:tour.c.turbo);
  tour.physics(dt,Math.hypot(vf,vl));
  Powertrain.differential(st,tyres.wheels,dt);
  st.driveWarning=Powertrain.warning(st);
- st.brakeAmbient=CarCare.ambient(WX.w);
+ st.brakeAmbient=st.snowAir??CarCare.ambient(WX.w);
  Handling.integrate(st,dt,vf,vl,drive*st.limit*(drive>0||st.rev?st.fluidDrive:1),hb,SF,st.mass);
  vf=st.v;vl=st.vl;
  if(!st.free&&(st.sel==='P'||st.launch===1||((st.epb||st.held)&&st.thr<.1&&Handling.groundSpeed(st)<1.5))){
@@ -2963,6 +2969,7 @@ setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0'
 {const ui=document.getElementById('ui');const b=document.createElement('b');b.id='bCam';b.innerHTML=ICO('cam');b.title='Вид (V) · На стоянке проведите по экрану для осмотра BMW';ui.insertBefore(b,document.getElementById('fs'));const f=e=>{e&&e.preventDefault();setChase(!chase);};b.onclick=f;b.addEventListener('touchstart',f,{passive:false});addEventListener('keydown',e=>{if(e.code=='KeyV'&&!e.repeat&&!(window.__PLY&&__PLY.foot))setChase(!chase);});if(Q.includes('chase')||canvasMode&&!new URLSearchParams(Q).has('cab'))setChase(true);}
 // ---------- weather: rain / heavy rain, wet road, windshield droplets, wipers (BMW stalk modes incl. auto rain sensor) ----------
 const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,a:0,from:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0};
+WX.snowMode=Math.max(0,['auto','dry','wet','graupel'].indexOf(new URLSearchParams(Q).get('flakes')));
 WX.w=Q.includes('snow')?3:Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
 if(!canvasMode){
@@ -3160,7 +3167,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
   AU.burst(670,1.1,.32,.24*k,AU.weather);
   AU.burst(2380,.8,.49,.17*k,AU.weather,AU.ac.currentTime+.035);
  }
- care.climate(dt,st,WX,kmh/3.6,tyres.wheels,!window.__PLY?.foot);
+ care.climate(dt,st,WX,kmh/3.6,tyres.wheels,!window.__PLY?.foot,true);
  Windshield.motor(WX,dt,w,snowing,kmh);
  care.parked(WX);
  WX.surface?.(WX);
@@ -3377,6 +3384,11 @@ setTimeout(gsetApply,0);
   ['Подсветка',ambient,()=>true,()=>'Цвет'],
   ['Время',nextTime,()=>true,()=>['День','Вечер','Ночь'][tod]],
   ['Погода',()=>setWeather((WX.w+1)%CityWeather.names.length),()=>WX.w>0,()=>CityWeather.names[WX.w]],
+  ['Тип снега',()=>{
+    if(trial.active)return;
+    if(WX.w!==3)setWeather(3);
+    else WX.snowMode=(WX.snowMode+1)%4;
+   },()=>WX.w===3,()=>trial.active?'После заезда':WX.w!==3?'Включить снег':['Авто','Сухой','Мокрый','Крупа'][WX.snowMode]],
   ['Гроза и метель',()=>tour.c.storm=!tour.c.storm,()=>tour.c.storm,()=>WX.w===3?'Метель':WX.w===2?'Гроза':'Ливень или снег'],
   ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>WX.linkDamage>=1?'Нужен ремонт':['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
   ['Омыватель',washer,()=>care.c.cycles>0,()=>WX.linkDamage>=1?'Нужен ремонт':care.c.frozen?'Щётки во льду':care.c.washerFrozen?'Замёрз':care.c.cycles?'Очистка':fluids.wash()?'Промыть':'Бачок пуст',true],

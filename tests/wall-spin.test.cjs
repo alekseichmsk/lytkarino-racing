@@ -11,7 +11,7 @@ const modules=['impacts','handling','tyres','touring','weather','winter-service'
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber,treated=false}={}){
+function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,snowMode=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber,treated=false}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
@@ -19,7 +19,7 @@ function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,r
   const noop=()=>{},impacts=[];
   const ctx={st,treated,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
     swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>road,
-    SURF:[[1,.75,0,0,0]],WX:{w:weather},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
+    SURF:[[1,.75,0,0,0]],WX:{w:weather,snowMode},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop,cars:[]},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
@@ -184,8 +184,8 @@ test('real physics step ignores mapped water under a road deck, but flooding off
  assert.match(ford.st.driveWarning,/Гидроудар/);
 });
 
-function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false,rut=0,spec}={}){
-  const car=rig({weather,wall:false,gas:0,withSnow:weather===3,rubber,treated});
+function roadStop(weather,{speed=60,brake=1,rubber,turn=0,throttle=0,abs=true,treated=false,rut=0,spec,snowMode=0}={}){
+  const car=rig({weather,snowMode,wall:false,gas:0,withSnow:weather===3,rubber,treated});
   const {st,inputs}=car;
   if(spec){st.vehicle=spec.shape<0?null:spec;st.charge=.7;}
   Object.assign(st,{absOn:abs,x:74.07,z:30,h:Math.PI,v:speed/3.6,vz:-speed/3.6,g:3,rpm:2400,thr:throttle});
@@ -327,4 +327,13 @@ test('wet handbrake release respects the driven axle, rear connection and thrott
   const [x5,sedan,cross,sport,ev]=result;
   assert.ok(sedan<.07&&cross>sedan+.04&&x5>sedan+.04);
   assert.ok(sport>x5+.07&&ev>cross+.07&&slide(cars[3],true)<sport*.6);
+});
+
+test('60 km/h with ABS on loose dry snow, graupel and wet snow at equal depth',()=>{
+ const runs=[1,3,2].map(snowMode=>roadStop(3,{snowMode}));
+ const [dry,grain,wet]=runs;
+ console.log('60 km/h ABS dry / graupel / wet snow',runs.map(r=>r.distance.toFixed(2)).join(' '));
+ assert.ok(wet.distance>dry.distance+1&&grain.distance>dry.distance&&grain.distance<wet.distance);
+ assert.ok(Math.abs(dry.st.snowDepth-wet.st.snowDepth)<1e-5);
+ assert.ok(runs.every(r=>r.st.v<.1&&r.ticks<1800));
 });

@@ -294,3 +294,17 @@ test('a one-frame roof slide reaches cold glass at high frame rates even after s
  assert.equal(max(),amount);
  sheet.clear();assert.equal(max(),0);
 });
+test('snow on the lower left corner survives heating the rest of the glass',()=>{
+ const sheet=glass.create(THREE,pos,uv,2,1,true);
+ const step=(w,glassTemp,cornerTemp)=>sheet.tick(.1,w,0,true,720,[],0,0,false,
+   {coastWater:true,glassTemp,cornerTemp,snowWet:1});
+ for(let i=0;i<100;i++)step(3,-9);
+ const layer=sheet.mesh.getObjectByName('Windshield snowpack');
+ const {width,height,data}=layer.material.uniforms.frost.value.image;
+ const at=u=>data[4*(Math.floor(width*u)+Math.floor(height*.07)*width)];
+ assert.ok(at(.06)>0&&at(.94)>0);
+ for(let i=0;i<70;i++)step(0,12,[12,12,-10,12]);
+ assert.ok(at(.06)>0&&at(.94)===0);
+ for(let i=0;i<70;i++)step(0,12,[12,12,12,12]);
+ assert.ok(!layer.visible);
+});

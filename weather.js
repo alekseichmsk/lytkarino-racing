@@ -69,7 +69,7 @@ const CityWeather=(()=>{
   // initial preset deterministic and leave timed courses reproducible.
   function moisture(st,w,rainLevel,dt,fixed=false){
     const target=w>=3?0:rainLevel??w;
-    const air=[19,11,7,-8,-16][w]??19;
+    const air=w===3?st.snowAir??-8:[19,11,7,-8,-16][w]??19;
     st.roadTemp=air+((st.roadTemp??air)-air)*Math.exp(-dt/52);
     if(fixed||w>=3||st.moisture==null)return st.moisture=target;
     const tau=target>st.moisture?3:Math.max(8,26-.6*st.roadTemp);
@@ -276,7 +276,21 @@ const CityWeather=(()=>{
     wx.glassCross=(roof?0:side)-(st.vl||0);
     wx.glassHead=(st.v||0)-(roof?0:st.windX*Math.sin(st.h)+st.windZ*Math.cos(st.h));
     wx.blizzard=st.blizzard;
-    wx.snowWet=w===3?smooth(((st.roadTemp??-8)+6)/7):0;
+    // Airborne flakes change faster than the road bed. In automatic
+    // mode a brief mild front crosses the winter route between gusts.
+    const mode=fixed?0:wx.snowMode||0;
+    const mild=winter?smooth((-Math.cos(phase)-.38)/.53):0;
+    const target=mode===2?-.6:mode===3?-4:mode===1?-10:-8+7.4*mild;
+    st.snowAir=w===3?blend(st.snowAir,target,4):undefined;
+    const wet=w===3?smooth((st.snowAir+6)/5.8):0;
+    const pellets=mode===3?1:mode?0:st.blizzard*smooth((.58-wet)/.46)*.68;
+    wx.graupel=st.graupel=w===3?blend(st.graupel,pellets,1.7):0;
+    wx.snowWet=st.snowWet=wet*(1-st.graupel);
+    const roadWet=fixed?0:smooth(((st.roadTemp??st.snowAir??-8)+6)/7);
+    st.snowWater=w===3?blend(st.snowWater,.63*st.snowWet+.37*roadWet,7):undefined;
+    // Integrate extra fall distance, never multiply a changing speed
+    // by total elapsed time (which jumps after a long drive).
+    st.flakeDrop=w===3?(st.flakeDrop||0)+dt*(.56*st.snowWet+1.38*st.graupel):0;
   }
   // Same two lobes in falling flakes, drifting powder and road mist.
   // beam.zw is the car's forward axis, x/y are the two front lenses.
@@ -307,13 +321,13 @@ const CityWeather=(()=>{
     geo.setAttribute('seed',new T.BufferAttribute(seeds,4));
     const mat=new T.ShaderMaterial({
       depthWrite:false,transparent:true,
-      uniforms:{roofPose:U.roofPose,roofSize:U.roofSize,driftWind:{value:new T.Vector2()},squall:{value:0},wetFlake:{value:0},clock:{value:0},pixels:{value:0},speed:{value:0},ambient:U.cityFill,beam:U.beamPose,
+      uniforms:{roofPose:U.roofPose,roofSize:U.roofSize,driftWind:{value:new T.Vector2()},squall:{value:0},wetFlake:{value:0},pellets:{value:0},dropTime:{value:0},clock:{value:0},pixels:{value:0},speed:{value:0},ambient:U.cityFill,beam:U.beamPose,
         power:U.beamStrength||{value:0},highBeam:U.highBeam||{value:0},
         lampHealth:U.lampHealth||{value:new T.Vector4(1,1,1,1)},airVelocity:{value:new T.Vector2()}},
       vertexShader:`
         ${coverShader}
         uniform vec2 driftWind;
-        uniform float squall,wetFlake;
+        uniform float squall,wetFlake,pellets,dropTime;
         attribute vec4 seed;
         uniform float clock,pixels,speed,ambient;
         uniform vec2 airVelocity;
@@ -325,8 +339,10 @@ const CityWeather=(()=>{
           float size=seed.w*seed.w;
           float phase=seed.z*6.28+clock*(.71+.44*seed.w);
           float gust=clock*.57+seed.y*.85;
-          float fall=(1.08+1.39*seed.w)*(1.+.4*wetFlake);
-          vec3 drift=vec3(clock*.81+1.1*sin(gust)+.57*sin(phase),-clock*fall,.26*clock+.63*cos(phase));
+          float rate=1.08+1.39*seed.w;
+          float fall=rate*(1.+.56*wetFlake+1.38*pellets);
+          float grain=smoothstep(.0,.21,pellets-.76*fract(seed.z*91.3));
+          vec3 drift=vec3(clock*.81+1.1*sin(gust)+.57*sin(phase),-(clock+dropTime)*rate,.26*clock+.63*cos(phase));
           drift.xz+=driftWind*(.49+.13*seed.w);
           vec3 box=mix(vec3(16.,10.,16.),vec3(39.,21.,39.),depth);
           vec3 rel=mod(seed.xyz*box+drift-cameraPosition,box)-.5*box;
@@ -353,6 +369,9 @@ const CityWeather=(()=>{
           motion=normalize(screen*vec2(1.,-1.)+vec2(.001));
           stretch=1.+min(1.12,length(screen)*.047);
           float width=pixels*(.021+.035*size+.007*depth)/max(1.,-p.z);
+          width*=mix(1.+.55*wetFlake,.56,grain);
+          stretch=mix(stretch,1.12,grain);
+          opacity*=1.+grain*.32;
           gl_PointSize=clamp(max(2.35,width)*stretch,2.,min(18.,pixels*.033));
         }`,
       fragmentShader:`
@@ -407,9 +426,13 @@ const CityWeather=(()=>{
       }
       mat.uniforms.clock.value=clock;
       mat.uniforms.driftWind.value.set(player.driftX||0,player.driftZ||0);
-      mat.uniforms.airVelocity.value.set(player.windX||0,player.windZ||0);
+      const side=player.vl||0;
+      mat.uniforms.airVelocity.value.set((player.windX||0)-side*Math.cos(player.h||0),
+        (player.windZ||0)+side*Math.sin(player.h||0));
       mat.uniforms.squall.value=player.blizzard||0;
-      mat.uniforms.wetFlake.value=smooth(((player.roadTemp??-8)+6)/7);
+      mat.uniforms.wetFlake.value=player.snowWet??smooth(((player.roadTemp??-8)+6)/7);
+      mat.uniforms.pellets.value=player.graupel||0;
+      mat.uniforms.dropTime.value=player.flakeDrop||0;
       mat.uniforms.pixels.value=Math.max(180,height);
       mat.uniforms.speed.value=player.v||0;
       geo.setDrawRange(0,Math.round(count*(player.flurry??1)*Math.min(1,.48+.52*density+.24*(player.blizzard||0))*[1,.83,.65,.48,.35][Math.min(level,4)]));
