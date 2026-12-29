@@ -373,3 +373,17 @@ test('thunder uses bolt travel time and the weather mixer, windows change the fi
  assert.equal(sources[n+3].startTime,4+59/343);
  assert.ok(sources[n+3].to.frequency.value>sources[n].to.frequency.value);
 });
+
+test('belt squeal requires partial drive, knock tracks RPM and hot oil still hisses after shutdown',async()=>{
+ const {st,a,tick}=await fixture();
+ const {knock,belt,leak}=a.channels;
+ Object.assign(st,{on:true,rpm:1200,beltDrive:1});tick();
+ assert.equal(knock.g.value,0);assert.equal(belt.g.value,0);
+ Object.assign(st,{bearingKnock:.75,beltDrive:.48,oilSmoke:.52});tick();
+ assert.ok(knock.g.value>0&&belt.g.value>0&&leak.g.value>0);
+ assert.equal(knock.f.value,10);
+ st.beltDrive=0;st.rpm=3600;tick(false);
+ assert.equal(belt.g.value,0);assert.equal(knock.f.value,30);
+ st.on=false;tick();assert.ok(!knock.g.value&&leak.g.value>0);
+ a.mix.engine=0;tick();assert.equal(leak.g.value,0);
+});

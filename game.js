@@ -2302,6 +2302,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(!DYNO&&WX.w===3)for(const t of tyres.wheels){
   if(t.sf===0)t.roadY+=.22*pack.field.sample(t.x,t.z);
  }
+ if(!DYNO)driveFx.faults.step(dt,fluids,tyres.wheels,tod===2);
  if(!DYNO&&!trial.active)window.__roadTraces?.step(st,tyres.wheels,traffic.cars,pits,WX.w,dt);
  if(!DYNO)window.__wheelTrails?.tick(tyres,WX.w,dt,st.free);
  if(!DYNO)pack.bodyStep?.(WX.w,dt,st);
@@ -3867,7 +3868,7 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
  lighting:{get lights(){return lights||tod===2;},get indOn(){return indOn;}},world:()=>({x:st.x,z:st.z,h:st.h,tod,beam:HB.lm}),move:parkPose,tow:()=>{
   for(const d of [0,6,12,18,24,30]){
    if(parkPose({x:start.x+d*Math.sin(start.h),z:start.z+d*Math.cos(start.h),h:start.h})){
-    tour.mech.recover();
+    tour.mech.recover();driveFx.faults.clear();
     st.held=st.launch=st.hillTime=st.scrape=0;
     for(const b of st.brakes)b.omega=null;
     return true;

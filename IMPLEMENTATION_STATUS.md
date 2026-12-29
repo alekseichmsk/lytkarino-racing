@@ -2,6 +2,11 @@
 
 Ветка [codex/powertrain-instruments](https://github.com/alekseichmsk/lytkarino-racing/tree/codex/powertrain-instruments) продолжает main после слияния PR №5 в 081c8ec. Полная приёмка [плана](MASTER_PLAN.md) открыта.
 
+## Этап 34 · Признаки поломок · база 6bcd892 · 12.01–12.02, 14.03–14.04, 32.01, 32.03, 33.02, 37.01, 40–43
+
+- В `vehicle-fluids.js` учтены место течи, температура масла, давление и износ двигателя. Исправлены рост нескольких луж и ориентация пятна при расчёте сцепления. В `drive-effects.js`, `touring.js` и `game.js` облака и искры обновляются в такт симуляции. В `motor-audio.js` добавлены стук и свист, изменены шипение и скрежет. В `index.html` обновлены версии пяти скриптов. [Памятка игроку](README.md#признаки-поломок).
+- Все 505 тестов Node.js 24.24.0 и `git diff --check` прошли. Добавлены проверки в `tests/{failure-effects,motor-audio}.test.cjs`. Для стенда `tests/wall-spin.test.cjs` задана заглушка отрисовки. В Chromium 158.0.8127.0 прошли `tools/failure_smoke.py` с WebGL 2 через SwiftShader и эмуляцией касаний, а также `tools/sound_check.py` с OfflineAudioContext. [Результаты](PHYSICS_TESTS.md#признаки-поломок) и [ограничения](VEHICLE_PROFILES.md#признаки-поломок). Физический телефон и точное совпадение точек выхода дыма для всех кузовов остаются на проверку.
+
 ## Этап 33 · Поломки под нагрузкой и эвакуация · база de836c5 · 08.01–08.04, 12.01–12.02, 14.01, 14.03, 37.01, 39–43
 
 - В `engine-service.js`, `car-care.js`, `handling.js` и `vehicle-fluids.js` износ повреждённых деталей зависит от нагрузки. При потере рабочего торможения отключается удержание. В `instruments.js`, `vehicle-telemetry.js`, `vehicle-diagnostics.js` и `touring.js` доступны лимит тяги, запас тормозного усилия и причины отказов.

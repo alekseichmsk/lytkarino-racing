@@ -17,6 +17,46 @@ def smoke(browser, origin):
     wait("window.__boot?.ready && __XM.ready && window.__shop && __ST.brakes && __ST.mechanics && !document.getElementById('ldr')")
     # Modify only this disposable browser context's checkpoint.
     print(browser.version, run("__boot.version"), flush=True)
+    effects = run("""()=>{
+        const shop=__shop.shop,key='lytkarino.workshop.v1';
+        if(!shop.save())throw Error('failed to create checkpoint');
+        const original=localStorage[key],save=JSON.parse(original),v=save.bank[0].sim;
+        v.care.temperature=101;v.care.started=true;v.care.oilTemp=116;
+        v.modules.motor.wear=.85;v.modules.belt.wear=.82;
+        v.fluids.coolant.hole=.6;v.fluids.coolant.x=.46;
+        v.fluids.oil.hole=.75;v.fluids.oil.x=-.35;
+        localStorage[key]=JSON.stringify(save);
+        if(!shop.resume())throw Error('failed to load checkpoint');
+        localStorage[key]=original;
+        __G.setChase(true);
+        const s=__ST;
+        s.on=true;
+        for(let j=0;j<60;j++)__PHY.step(1/60);
+        window.__PHYHOLD=true;
+        const cloud=__G.S.getObjectByName('failurePlumes');
+        const t=cloud.geometry.attributes.tint;
+        let types=new Set();
+        for(let i=0;i<cloud.geometry.instanceCount;i++)types.add(t.getX(i).toFixed(2));
+        return [s.steam,s.oilSmoke,s.exhaustSmoke,s.bearingKnock,types.size,cloud.visible];
+    }""")
+    print("Steam, hot oil, exhaust, knock, cloud types and visibility", effects, flush=True)
+    assert min(effects[:4]) > 0 and effects[4:] == [3, True]
+    wait("__G.S.getObjectByName('failurePlumes').material.version>=0 && __G.chase")
+    run("()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok(true))))")
+    assert run("""()=>{
+        const m=__G.S.getObjectByName('failurePlumes');
+        return __G.R.properties.get(m.material).currentProgram!=null;
+    }""")
+    assert run("""()=>{
+        window.__PHYHOLD=false;
+        const shop=__shop.shop;
+        if(!shop.resume())return false;
+        __G.setChase(false);
+        __PHY.step(1/60);
+        return !__G.S.getObjectByName('failurePlumes').visible &&
+            !__ST.steam&&!__ST.oilSmoke&&!__ST.exhaustSmoke&&!__ST.bearingKnock;
+    }""")
+    print("Plume shader and restore OK", flush=True)
     assert run("""()=>{
         const shop=__shop.shop, key='lytkarino.workshop.v1';
         if(!shop.save())return false;

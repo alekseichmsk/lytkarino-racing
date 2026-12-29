@@ -154,7 +154,7 @@ const DriveEffects=(()=>{
     geo.setAttribute('position',pos);
     const lines=new T.LineSegments(geo,new T.LineBasicMaterial({color:0xffbb60,
       transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}));
-    scene.add(lines);lines.visible=false;lines.frustumCulled=false;
+    lines.name='impactSparks';scene.add(lines);lines.visible=false;lines.frustumCulled=false;
     const pool=Array.from({length:count},()=>({life:0}));
     function burst(x,z,nx,nz,strength){
       for(const p of pool){
@@ -178,10 +178,124 @@ const DriveEffects=(()=>{
       }
       geo.setDrawRange(0,i/3);pos.needsUpdate=true;lines.visible=i>0;
     }
-    return {lines,burst,tick,clear(){lines.visible=false;}};
+    function grind(x,z,dx,dz,speed){
+      const p=pool.find(v=>v.life<=0);
+      if(!p)return;
+      const lateral=(Math.random()-.5)*3,v=Math.min(6,speed*.36);
+      p.x=x;p.z=z;p.y=.108;p.vy=.65+Math.random()*1.7;
+      p.vx=v*dx-lateral*dz;p.vz=v*dz+lateral*dx;
+      p.life=.08+Math.random()*.16;lines.visible=true;
+    }
+    return {lines,burst,grind,tick,clear(){
+      for(const p of pool)p.life=0;
+      lines.visible=false;geo.setDrawRange(0,0);
+    }};
+  }
+  // Emit in world space. Clouds shed vehicle speed and drift with the wind,
+  // while the next puff starts at the current leak or tailpipe position.
+  function failures(T,scene,st){
+    const flash=sparks(T,scene),count=64;
+    const centres=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
+    const tint=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
+    const geo=new T.InstancedBufferGeometry(),quad=new T.PlaneGeometry(1,1);
+    geo.index=quad.index;geo.setAttribute('position',quad.attributes.position);
+    geo.setAttribute('centre',centres);geo.setAttribute('tint',tint);
+    for(const a of [centres,tint])a.setUsage(T.DynamicDrawUsage);
+    const cloud=new T.Mesh(geo,new T.ShaderMaterial({
+      transparent:true,depthWrite:false,toneMapped:false,
+      uniforms:{light:{value:1}},
+      vertexShader:`
+        attribute vec4 centre,tint;
+        varying vec2 q;
+        varying vec4 colour;
+        void main(){
+          q=position.xy*2.;
+          vec4 mv=modelViewMatrix*vec4(centre.xyz,1.);
+          mv.xy+=position.xy*centre.w;
+          colour=vec4(tint.rgb,tint.a*smoothstep(.28,.85,-mv.z));
+          gl_Position=projectionMatrix*mv;
+        }`,
+      fragmentShader:`
+        uniform float light;
+        varying vec2 q;
+        varying vec4 colour;
+        void main(){
+          float a=max(0.,1.-dot(q,q));
+          gl_FragColor=vec4(light*colour.rgb,colour.a*a*a);
+        }`
+    }));
+    cloud.name='failurePlumes';cloud.visible=cloud.frustumCulled=false;scene.add(cloud);
+    const pool=Array.from({length:count},()=>({life:0}));
+    const budget=[0,0,0],grind=[0,0,0,0];
+    let cursor=0,alive=0;
+    function emit(dt,id,k,x,y,z,s,c){
+      if(!k){budget[id]=0;return;}
+      budget[id]+=dt*(3+14*k);
+      while(budget[id]>=1){
+        budget[id]--;
+        const p=pool[cursor++%count],exhaust=id===2,jet=exhaust?2.5:0;
+        if(!p.life)alive++;
+        p.life=p.span=(exhaust?1.55:1.23)*(.85+Math.random()*.3);
+        p.x=st.x+x*c+z*s;p.z=st.z-x*s+z*c;p.y=y;
+        p.vx=st.vx*.72-jet*s+Math.random()-.5;
+        p.vz=st.vz*.72-jet*c+Math.random()-.5;
+        p.vy=(exhaust?.28:id?.67:1.15)+Math.random()*.38;
+        p.alpha=.08+.35*k;p.id=id;
+      }
+    }
+    function step(dt,fluids,wheels,night){
+      const speed=Math.hypot(st.vx,st.vz);
+      for(let i=0;i<4;i++){
+        const w=wheels[i],rim=st.hubs?.[i]?.rim||0;
+        // A seized tyre alone still slides on rubber. A bare hub or
+        // a buckled rim on a collapsed tyre can make metal contact.
+        const contact=w.missing?1:rim>.28&&st.casings[i].flat>.92&&w.weight>0?rim:0;
+        const hard=w.kind===0||w.kind===1?1:w.kind===5?.38:0;
+        w.metalRub=st.free||speed<=2?0:contact*hard*Math.min(1,(speed-2)/9);
+        if(!w.metalRub){grind[i]=0;continue;}
+        grind[i]+=dt*w.metalRub*32;
+        while(grind[i]>=1){
+          grind[i]--;
+          flash.grind(w.x,w.z,st.vx/speed,st.vz/speed,speed);
+        }
+      }
+      flash.tick(dt);
+      if(!alive&&!st.steam&&!st.oilSmoke&&!st.exhaustSmoke){budget.fill(0);return;}
+      const s=Math.sin(st.h),c=Math.cos(st.h),r=fluids.reservoirs;
+      const up=!st.free&&!st.engineOut,level=st.vehicle?.shape===0?.89:1.08;
+      emit(dt,0,up?Math.min(1,(st.steam||0)*3):0,r.coolant.x,level,r.coolant.z,s,c);
+      emit(dt,1,up?st.oilSmoke:0,r.oil.x,level,r.oil.z,s,c);
+      emit(dt,2,up?st.exhaustSmoke:0,.54,.4,-2.5,s,c);
+      const drag=1-Math.exp(-dt*2.35),wind=st.roofCover?0:.38;
+      let n=0;
+      for(const p of pool){
+        if(!p.life)continue;
+        if((p.life-=dt)<=0){p.life=0;alive--;continue;}
+        const t=1-p.life/p.span;
+        p.vx+=(wind*(st.windX||0)-p.vx)*drag;
+        p.vz+=(wind*(st.windZ||0)-p.vz)*drag;
+        p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=p.vy*dt;
+        centres.setXYZW(n,p.x,p.y,p.z,.28+t*(p.id===2?2.2:1.8));
+        const a=p.alpha*Math.min(1,t*12)*(1-t)*(1-t);
+        if(p.id===0)tint.setXYZW(n,.87,.93,1,a);
+        else if(p.id===1)tint.setXYZW(n,.27,.28,.31,a);
+        else tint.setXYZW(n,.36,.48,.66,a);
+        n++;
+      }
+      cloud.material.uniforms.light.value=night?.53:1;
+      geo.instanceCount=n;cloud.visible=n>0;
+      if(n)centres.needsUpdate=tint.needsUpdate=true;
+    }
+    function clear(){
+      for(const p of pool)p.life=0;
+      alive=geo.instanceCount=0;cloud.visible=false;
+      budget.fill(0);grind.fill(0);flash.clear();
+      for(const w of st.tyreContacts||[])w.metalRub=0;
+    }
+    return {step,clear,cloud,flash};
   }
   function create(T,scene,model,body,st,mirrors,sound,restore){
-    const shell=panels(T,CarDamage.pieces.hood),flash=sparks(T,scene);
+    const shell=panels(T,CarDamage.pieces.hood),faults=failures(T,scene,st),flash=faults.flash;
     let loading=false;
     const records=[];
     function remember(row){
@@ -275,17 +389,8 @@ const DriveEffects=(()=>{
       time=1.12;duration=peak=fade=0;
       return true;
     }
-    let scrape=0;
     function tick(dt){
-      flash.tick(dt);damage.tick(dt);
-      scrape=Math.max(0,scrape-dt);
-      if(st.missing&&!st.free&&scrape===0&&Math.hypot(st.vx,st.vz)>3){
-        const i=31-Math.clz32(st.missing),x=(i%2?-1:1)*.84,z=i<2?1.59:-1.38;
-        const sn=Math.sin(st.h),cs=Math.cos(st.h);
-        flash.burst(st.x+x*cs+z*sn,st.z-x*sn+z*cs,-sn,-cs,.26);
-        scrape=.16;
-      }
-
+      damage.tick(dt);
       if(time>0&&(time-=dt)>0)return;
       const angle=Math.round(Math.abs(st.beta||0)*180/Math.PI);
       if((st.slide>.12||angle>=8)&&angle>=6&&st.road&&Math.hypot(st.v,st.vl)>4){
@@ -302,7 +407,7 @@ const DriveEffects=(()=>{
       if(dirty)window.__PLY?.clearDoor?.();
       for(const h of history)h.geometries.forEach(g=>g.dispose());
       st.crushMap=st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
-      damage.repair();shell.repair();flash.clear();dirty=false;button.hidden=true;
+      damage.repair();shell.repair();faults.clear();dirty=false;button.hidden=true;
       recent.length=0;time=duration=peak=fade=0;message('','');
     }
     function restorePanels(hits){
@@ -325,7 +430,7 @@ const DriveEffects=(()=>{
         if(hits.length){change();dirty=true;button.hidden=false;}
       }finally{loading=false;}
     }
-    return {records,restorePanels,tick,hit,landing,repair,damage,sparks:flash.lines,transient:[],get damaged(){return dirty;}};
+    return {records,restorePanels,tick,hit,landing,repair,damage,faults,sparks:flash.lines,transient:[faults.cloud],get damaged(){return dirty;}};
   }
   // Billboard all dry tyre puffs in one instanced draw. No texture fetch
   // and no separate sprite materials, sorting or draw calls per wheel.
@@ -476,5 +581,5 @@ const DriveEffects=(()=>{
     }
     return {tick,mesh,reset,render};
   }
-  return {create,panels,smoke,trails};
+  return {create,panels,smoke,trails,failures};
 })();

@@ -591,9 +591,7 @@ const Touring=(()=>{
    XM.axles.position.copy(body.position).negate().applyQuaternion(XM.axles.quaternion);
   }
   const leaves=new T.InstancedMesh(new T.PlaneGeometry(.11,.06),new T.MeshLambertMaterial({side:T.DoubleSide}),140);
-  const vapor=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshBasicMaterial({color:0xf2f6ff,transparent:true,opacity:.105,depthWrite:false}),16);
-  filmOptions.fx.transient.push(vapor);
-  for(const o of [leaves,vapor]){o.frustumCulled=false;o.visible=false;S.add(o)}
+  leaves.frustumCulled=leaves.visible=false;S.add(leaves);
   const dummy=new T.Object3D();
   for(let i=0;i<140;i++)leaves.setColorAt(i,new T.Color([0xdb7527,0xe7b536,0x9c4922][i%3]));
   let flashAt=12,blackout=0,flash=0;
@@ -613,14 +611,6 @@ const Touring=(()=>{
      dummy.position.set(x,8-(clock*.95+i*2.38)%8,z);dummy.rotation.set(clock+i,i,clock*2);
      dummy.updateMatrix();leaves.setMatrixAt(i,dummy.matrix);
     }leaves.instanceMatrix.needsUpdate=true;
-   }
-   vapor.visible=s.steam>0;
-   if(vapor.visible){
-    for(let i=0;i<16;i++){
-     const k=(clock*.69+i/16)%1;
-     dummy.position.set(Math.sin(i)*(.24+k*.3),.97+k*1.92,2.26-k*Math.min(4,s.v*.15)).applyQuaternion(car.quaternion).add(car.position);
-     dummy.scale.setScalar((.12+.39*k)*Math.min(1,.46+s.steam));dummy.updateMatrix();vapor.setMatrixAt(i,dummy.matrix);
-    }vapor.instanceMatrix.needsUpdate=true;dummy.scale.setScalar(1);
    }
    if(c.storm&&WX.w===2&&clock>flashAt){
     flashAt=clock+9+Math.random()*14;blackout=clock+2.4;flash=clock+.21;

@@ -48,9 +48,9 @@ const VehicleFluids=(()=>{
         if(puncture(id,stress,threshold,x,z))ids.push(id);
       };
       if(st.vehicle?.hydraulic&&x>.43&&z>.78&&(side||front))mark('steering',e.speed,17);
-      if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2);
+      if(front&&(reach<.61||e.speed>27&&!narrow))mark('coolant',e.speed,13.2,clip(x,-.55,.55));
       if(front&&(x<-.45||wide&&e.speed>24))mark('washer',e.speed,11.6);
-      if(!st.vehicle?.ev&&front&&(reach<.66||wide))mark('oil',e.speed,23.8);
+      if(!st.vehicle?.ev&&front&&(reach<.66||wide))mark('oil',e.speed,23.8,clip(x,-.38,.38));
       if(front&&(Math.abs(x-.51)<.28||wide&&e.speed>31))mark('ac',e.speed,16.4);
       if(!st.vehicle?.ev&&rear&&(reach<.74||e.speed>29&&!narrow))mark('fuel',e.speed,17.8);
       if(st.vehicle?.drive!==2&&rear&&reach<.43)mark('differential',e.speed,28.5);
@@ -115,6 +115,13 @@ const VehicleFluids=(()=>{
       const oil=ratio('oil'),atf=ratio('atf');st.gearOil=atf;
       st.fluidOilPressure=st.on?clip((oil-.07)/.55)*(st.oilFlow??1):0;
       if(st.on&&oil<.37)wear=clip(wear+dt*(.37-oil)*.15*(1+(st.thr||0)));
+      // Oil on hot metal can smoke after shutdown. Oil entering the
+      // exhaust and bearing noise require a running combustion engine.
+      const running=burning&&!st.crank&&reservoirs.fuel.level>0&&wear<.995;
+      const worn=clip((Math.max(wear,st.modules?.motor?.wear||0)-.52)/.43);
+      st.oilSmoke=st.vehicle?.ev?0:clip(reservoirs.oil.rate*5)*clip(((st.oilC||0)-85)/30);
+      st.exhaustSmoke=running&&oil>0?worn*(.32+.68*(st.thr||0)):0;
+      st.bearingKnock=running?Math.max(worn*.75,clip((.47-st.fluidOilPressure)/.47)):0;
       st.diffTemp=(st.diffTemp??(st.brakeAmbient??19));
       const lube=ratio('differential');
       const speed=Math.abs(st.v||0);
@@ -148,6 +155,7 @@ const VehicleFluids=(()=>{
       const fuel=reservoirs.fuel.level;
       for(const p of parts)Object.assign(reservoirs[p.id],p,{level:p.cap,hole:0,rate:0,trace:0});
       if(keepFuel)reservoirs.fuel.level=fuel;
+      st.oilSmoke=st.exhaustSmoke=st.bearingKnock=st.steam=0;
       drain=0;st.acCharge=1;st.acLeak=0;
       st.gearOil=1;st.diffTemp=st.brakeAmbient??19;damaged=false;wear=0;st.fluidStop='';st.fluidOverheat=false;st.thermalLimit=1;
       st.fluidBrakeA=st.fluidBrakeB=st.fluidCoolant=st.fluidDrive=1;st.fluidCoolantRate=0;
@@ -191,15 +199,21 @@ const VehicleFluids=(()=>{
     function drop(r,amount,st){
       const c=Math.cos(st.h),s=Math.sin(st.h),x=st.x+r.x*c+r.z*s,z=st.z-r.x*s+r.z*c;
       const rr=.10+Math.min(.31,Math.sqrt(amount)*.97);
-      const previous=spots[(cursor+limit-1)%limit];
-      if(previous.life>0&&previous.color===r.color&&Math.hypot(previous.x-x,previous.z-z)<.15){
-        previous.radius=Math.min(.87,Math.hypot(previous.radius,rr*.65));
-        previous.life=1;
-        return;
+      // Interleaved leaks must still feed their own puddles at rest.
+      for(let j=1;j<=limit;j++){
+        const previous=spots[(cursor+limit-j)%limit];
+        if(!previous.life||previous.color!==r.color)continue;
+        if(Math.hypot(previous.x-x,previous.z-z)<.15){
+          previous.radius=Math.min(.87,Math.hypot(previous.radius,rr*.65));
+          previous.life=1;
+          return;
+        }
+        break;
       }
+      const heading=Math.hypot(st.vx||0,st.vz||0)>1?Math.atan2(st.vx,st.vz):st.h;
       const spot=spots[cursor];
       if(spot.life<=0)active++;
-      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='steering'||r.id==='oil'||r.id==='atf'||r.id==='differential'});
+      Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:heading,color:r.color,radius:rr,life:1,oil:r.id==='steering'||r.id==='oil'||r.id==='atf'||r.id==='differential'});
       cursor=(cursor+1)%limit;
     }
     function advance(dt,weather){
@@ -235,7 +249,10 @@ const VehicleFluids=(()=>{
         const x=dx*c-dz*s,z=dx*s+dz*c;
         const axle=st.vehicle?.axles?.[z>0?0:1];
         const arm=axle?.arm??(z>0?1.45:-1.525);
-        const d=Math.hypot(Math.abs(x)-(axle?.half??(z>0?.838:.851)),(z-arm)/1.35);
+        const lateral=Math.abs(x)-(axle?.half??(z>0?.838:.851));
+        const u=x>0?lateral:-lateral,v=z-arm,angle=p.h-st.h;
+        const co=Math.cos(angle),si=Math.sin(angle);
+        const d=Math.hypot(u*co-v*si,(u*si+v*co)/1.35);
         const k=1-.47*p.life*clip((p.radius*Math.sqrt(p.life)+.15-d)/.19);
         if(z>0){if(x>0)fl=Math.min(fl,k);else fr=Math.min(fr,k);}
         else if(x>0)rl=Math.min(rl,k);else rr=Math.min(rr,k);

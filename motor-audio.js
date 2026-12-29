@@ -59,7 +59,9 @@ const MotorAudio=(()=>{
     const motorRoom=gain(cab);
     const tone=(to,hz,type='sine')=>{
       const src=ac.createOscillator(),g=gain(to);
-      src.frequency.value=hz;src.type=type;src.connect(g);src.start();
+      src.frequency.value=hz;
+      if(typeof type==='string')src.type=type;else src.setPeriodicWave(type);
+      src.connect(g);src.start();
       return {g:g.gain,f:src.frequency};
     };
     const exhaust=filter(motor,'lowpass',900,.65);
@@ -142,6 +144,12 @@ const MotorAudio=(()=>{
     const flutter=layer(sideAir||air,'lowpass',110,.94);
     const lift=tone(dashboard,154,'triangle'),mount=tone(motor,62);
     const inverter=tone(motor,360),injectors=layer(motor,'bandpass',1180,1.85);
+    // One short metallic pulse per two crank turns. Scheduling in the
+    // oscillator keeps the knocks regular even on low frame rates.
+    const pulse=new Float32Array(65);
+    for(let i=1;i<pulse.length;i++)pulse[i]=(1-Math.exp(-i/6))*Math.exp(-i/29);
+    const knock=tone(motor,7,ac.createPeriodicWave(pulse,new Float32Array(65)));
+    const belt=layer(motor,'bandpass',1880,19);
     const transmission=gain(cab),gearbox=tone(transmission,150,'triangle'),finalDrive=tone(transmission,72);
     const clutch=layer(transmission,'bandpass',330,1.25);
     const jointBus=ac.createStereoPanner?.();
@@ -355,7 +363,7 @@ const MotorAudio=(()=>{
     }
     const state={ac,LP,ready,burst,splash,collision,thunder,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{fire,pulses,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{fire,pulses,knock,belt,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
       const bus=value&&ac.createStereoPanner?.();
       if(!bus)return rubber;
@@ -409,6 +417,12 @@ const MotorAudio=(()=>{
       clock+=dt;
       ambience(life,traffic,wx,st,t,set);
       const proximity=inside?1:Math.min(1,7/Math.max(1,st.listenerDistance||1));
+      const driveBelt=st.beltDrive??1;
+      const beltSlip=on&&!st.crank?4*driveBelt*(1-driveBelt):0;
+      set(belt.g,beltSlip*(.12+.14*throttle)*(.78+.22*Math.cos(31*clock)),.018);
+      set(belt.f,1540+rev*1330+74*Math.sin(24*clock));
+      set(knock.g,on&&!st.crank?(st.bearingKnock||0)*(.18+.19*throttle):0,.021);
+      set(knock.f,Math.max(3,rpm/120),.024);
       set(motor.gain,mix.engine*(inside?.73:proximity),.08);
       set(transmission.gain,mix.transmission*(inside?.79:proximity),.08);
       set(motorRoom.gain,inside?.44:1,.09);
@@ -507,7 +521,7 @@ const MotorAudio=(()=>{
       set(whistling.f,670+1750*spool+rev*1060+9*Math.sin(22*clock),.069);
       set(bypass.g,vent*.135,.024);set(bypass.f,950+2000*vent,.04);
       const sp=wheels.speed,motion=clamp(sp/19),a1=wheels.contacts,h=wheels.scrub;
-      let rub=st.scrape||0,squeal=0,pan=0,weight=0;
+      let rub=st.scrape||0,grinding=0,squeal=0,pan=0,weight=0;
       const yaw=st.listenerYaw||0,left=inside?-1:Math.cos(yaw),front=inside?0:-Math.sin(yaw);
       if(rub){
         weight=rub;
@@ -527,9 +541,11 @@ const MotorAudio=(()=>{
           }
         }
         const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
-        const bind=wheel.missing?1:wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
+        const grind=wheel.metalRub||0;
+        grinding=Math.max(grinding,grind);
+        const bind=wheel.missing?.32+.68*grind:wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
         const scrape=st.casings?.[i]?.rub||0;
-        const level=bind+scrape+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
+        const level=bind+grind+scrape+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
         pan+=level*(left*(i%2?-1:1)+front*(i<2?1:-1));weight+=level;
         rub=Math.max(rub,bind*(.75+.25*Math.sin(clock*sp*2.65+i)));
         if(b)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+.4*clamp((b.temperature-400)/150)));
@@ -559,11 +575,13 @@ const MotorAudio=(()=>{
       set(trim.g,shake*(.18+.09*Math.cos(clock*35)),.025);set(trim.f,630+480*shake+113*Math.sin(clock*19));
       set(rubbing.g,rollingContact*.26*clamp(st.archRub||0),.025);
       set(rubbing.f,930+580*(st.wheelVibration||0)+sp*11);
-      set(leak.g,clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+clamp((st.acLeak||0)*14)*.16);
+      set(leak.g,mix.engine*(clamp((st.steam||0)*3)*.23+clamp(st.fluidCoolantRate||0)*.044+
+        clamp((st.acLeak||0)*14)*.16+(st.oilSmoke||0)*.12));
+      set(leak.f,2700-1050*(st.oilSmoke||0));
       if(hubBus)set(hubBus.pan,Math.max(-1,Math.min(1,.63*pan/Math.max(.05,weight))),.073);
       if(engineBus)set(engineBus.pan,front*.62,.073);
-      set(metal.g,rollingContact*rub*.32);
-      set(metal.f,670+sp*18+rub*750+(st.scrapeMetal?410:-180)*(st.scrape||0));
+      set(metal.g,rollingContact*(rub*.32+grinding*.18));
+      set(metal.f,670+grinding*910+sp*18+rub*750+(st.scrapeMetal?410:-180)*(st.scrape||0));
       set(brakeTone.g,squeal*rollingContact*.045);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));

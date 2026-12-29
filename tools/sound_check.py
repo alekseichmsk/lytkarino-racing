@@ -23,17 +23,17 @@ def render(browser, origin, output):
         return [key,await r.arrayBuffer()];
       }));
       const buffers=new Map(samples);
-      for(const name of ['V8','sedan','diesel','sport','EV','transmission','powder','slush','storm','mute']){
+      for(const name of ['V8','sedan','diesel','sport','EV','transmission','powder','slush','storm','mute','worn','steam','rim']){
         const ac=new OfflineAudioContext(2,rate*4,rate);
         const a=MotorAudio.create(ac,{load:key=>buffers.get(key).slice(0)});
         await a.ready;
         if(!a.LP.every(l=>l.src))throw Error('sample decode');
-        const index=clips.length,engine=index<5,box=name==='transmission';
+        const index=clips.length,engine=index<5||name==='worn',box=name==='transmission';
         const snow=name==='powder'||name==='slush',storm=name==='storm';
         for(const key of Object.keys(a.mix))a.mix[key]=0;
-        Object.assign(a.mix,{engine:+engine,transmission:+box,tyres:+snow,weather:+storm});
+        Object.assign(a.mix,{engine:+(engine||name==='steam'),transmission:+box,tyres:+(snow||name==='rim'),weather:+storm});
         const st={v:0,vl:0,r:0,h:0,x:0,z:0,thr:0,mode:0,brk:0,sel:'D',g:1,rpm:800,
-          on:engine||box,vehicle:index>0&&engine?Workshop.cars[index]:null,
+          on:engine||box,vehicle:index>0&&index<5?Workshop.cars[index]:null,
           studs:true,snowDepth:.103,snowWater:name==='slush'?.91:0,slush:name==='slush'?.48:0};
         const w=Tyres.create(),wx={w:snow?3:storm?2:0,wm:0};
         for(let i=0;i<240;i++){
@@ -46,6 +46,9 @@ def render(browser, origin, output):
           if(snow&&i>=54&&i<108&&i%6===0)a.splash(.036,15,true,t,-1);
           if(storm&&i===36)a.thunder(0,59,st,true,t);
           w.update(st,wx.w,1/60,()=>0,()=>0);
+          if(name==='worn')Object.assign(st,{bearingKnock:.82,beltDrive:.43});
+          if(name==='steam'||name==='mute')Object.assign(st,{steam:.22,oilSmoke:.68,fluidCoolantRate:.22});
+          if(name==='rim'||name==='mute'){w.wheels[0].metalRub=.83;w.wheels[0].missing=true;}
           a.update(st,w,!engine,1/60,t,wx);
         }
         const audio=await ac.startRendering(),bytes=new Uint8Array(audio.length*4);
@@ -61,7 +64,7 @@ def render(browser, origin, output):
           }
         }
         let raw='';
-        if(save&&name!=='mute')for(let i=0;i<bytes.length;i+=16384)
+        if(save&&index<9)for(let i=0;i<bytes.length;i+=16384)
           raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
         clips.push({name,peak,rms:Math.sqrt(energy/(2*audio.length)),roughness:delta/(energy||1),pcm:btoa(raw)});
       }
@@ -74,6 +77,7 @@ def render(browser, origin, output):
             assert clip["peak"] == 0
         else:
             assert 0 < clip["rms"] < clip["peak"] < 1
+    assert abs(clips[10]["rms"] - clips[0]["rms"]) > .0001
     assert clips[6]["roughness"] < .12
     assert clips[6]["roughness"] < clips[7]["roughness"]
     if output:
