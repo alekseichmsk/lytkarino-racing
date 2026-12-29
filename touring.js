@@ -27,7 +27,7 @@ const Touring=(()=>{
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
    const damping=[.89,1,1.13][s.mode]??1;
-   const viscous=damping*(1+.23*sat((5-(s.brakeAmbient??19))/25));
+   const viscous=damping*(1+.23*sat((5-(s.damperC??s.brakeAmbient??19))/25));
    // Inertia about the sprung body, scaled from the reference X5.
    // Luggage aft of the rear seats adds pitch inertia as well as sag.
    const car=s.vehicle,mass=s.mass||car?.mass||2420,sprung=mass-212;
@@ -221,7 +221,9 @@ const Touring=(()=>{
      t.weight=0;
      drag+=2340;pull+=side*(i<2?.059:.031);return;
     }
-    w.heat+=(Math.min(40,v+t.spin*14)*(.08+1.3*t.slip)-(w.heat-(wx>=3?0:20))*(wx?.19:.086))*dt;
+    const air=s.competition||s.brakeAmbient==null?(wx>=3?0:20):
+      .55*s.brakeAmbient+.45*(s.roadTemp??s.brakeAmbient);
+    w.heat+=(Math.min(40,v+t.spin*14)*(.08+1.3*t.slip)-(w.heat-air)*(wx?.19:.086))*dt;
     w.wear=sat(w.wear+dt*(v/180000+t.slip*(v+14*t.spin)/2900)*(wx>=3?.32:1)*(s.competition?1:1-.23*((s.upgrades?.[i]?.[0]??1)-1)));
     if(w.puncture||w.wear>=1)w.flat=sat(w.flat+dt*.64);
     drag+=w.flat*1450;pull+=w.flat*side*(i<2?.038:.014);
@@ -242,7 +244,8 @@ const Touring=(()=>{
      const dry=packageGrip[0],dampGrip=packageGrip[1];
      stock=wx>=3?packageGrip[wx-1]*(1-exposed)+dampGrip*exposed:dry+(dampGrip-dry)*wet;
     }
-    const grip=stock*(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
+    const stiff=s.competition?0:sat((6-w.heat)/30)*(rubber===1||rubber===2?.028:.115);
+    const grip=(1-stiff)*stock*(base+(damp-base)*exposed)*casing*compound*(1-.32*w.wear-.46*w.flat)*(1+.047*sat((w.heat-20)/42)-.18*sat((w.heat-100)/65));
     // Axle weight transfer is already present in the planar solver.
     // Use the relative load within each pair for wheelspin and grip.
     const pair=wheels[i^1],average=(w.load+pair.load)*.5;

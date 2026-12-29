@@ -251,3 +251,16 @@ test('the fluid service seals a rear fuel leak independently of the body or refu
  assert.ok(shop.install('fuel')&&fluids.reservoirs.fuel.hole===0);
  assert.equal(fluids.ratio('fuel'),1);assert.equal(s.fluidBrakeA,1);
 });
+test('auxiliary, traction and damper temperatures stay with each car and migrate together',()=>{
+ const {shop,s,care,slot}=garage();
+ Object.assign(care.c,{auxC:2,packC:15,damperC:11});s.brakeAmbient=-16;
+ assert.ok(shop.select(4));assert.equal(care.c.packC,-16);care.c.packC=7;
+ assert.ok(shop.select(0));assert.equal(care.c.damperC,11);assert.equal(care.c.auxC,2);
+ assert.ok(shop.select(4));assert.equal(care.c.packC,7);
+ const data=slot.snapshot();data.care.packC=200;
+ assert.ok(!slot.restore(data));assert.equal(care.c.packC,7);
+ delete data.care.packC;assert.ok(!slot.valid(data));
+ delete data.care.damperC;delete data.care.auxC;data.roadTemp=-9;
+ assert.ok(slot.valid(data)&&slot.restore(data));assert.equal(care.c.packC,-9);
+ assert.equal(care.c.damperC,-9);assert.equal(care.c.auxC,-9);
+});

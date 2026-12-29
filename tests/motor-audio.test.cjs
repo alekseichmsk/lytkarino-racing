@@ -288,3 +288,12 @@ test('wet snow quiets powder and increases the tyre swish at the same speed',asy
   st.snowWater=.96;tick();
   assert.ok(bed>0&&c.powderBed.g.value<bed*.5&&c.sweep.g.value>swish);
 });
+test('diesel ignition sound waits for glow plugs and the electric car skips it',async()=>{
+ const {st,tick,sources}=await fixture();
+ const count=()=>sources.filter(s=>!s.loop).length;
+ Object.assign(st,{vehicle:{ev:true},on:true,crank:0});tick();
+ assert.equal(count(),0);
+ Object.assign(st,{vehicle:{diesel:true},crank:3.5,startDuration:1.5});tick();
+ assert.equal(count(),0);
+ st.crank=1.5;tick();assert.equal(count(),1);tick();assert.equal(count(),1);
+});

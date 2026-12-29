@@ -6,7 +6,7 @@ const VehicleSave=(()=>{
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
  const tyre='wear heat puncture flat studs sidewall';
  const brake='temperature fluidC wear discWear damage seized wet sensor';
- const climate='temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
+ const climate='auxC damperC packC temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
  const spills='level hole x z';
  function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,finish,repair,weather,storage,shop}){
   const equipment=()=>({comfort:false,rearWiper:false,seatC:19,wheelC:19,mirrorC:19,lensC:19,
@@ -40,7 +40,12 @@ const VehicleSave=(()=>{
   // Garage slots are validated before restore. Upgrade legacy snapshots
   // without changing the parked car if another part of the save is invalid.
   function upgradeWinter(v){
-   if(v?.version!==2||!Array.isArray(v.zones)||v.zones.length!==6)return v;
+   if(v?.version!==2||!Array.isArray(v.zones)||!v.care)return v;
+   if(!['auxC','packC','damperC'].some(k=>Object.hasOwn(v.care,k))){
+    const t=v.roadTemp;
+    v={...v,care:{...v.care,auxC:t,packC:t,damperC:t}};
+   }
+   if(v.zones.length!==6)return v;
    const zones=[...v.zones,...Array.from({length:4},()=>({...v.zones[1]}))];
    return {...v,zones,care:{screenSnow:0,sillSnow:0,...v.care},
     environment:{snowMode:0,...v.environment}};
@@ -61,6 +66,7 @@ const VehicleSave=(()=>{
     fraction(v.kit,'lensIce mirrorIce salt insideWater')&&fraction(v.environment,'slush frozenSlush windowGap flurry')&&between(v.environment.rainfall,0,2)&&
     between(v.moisture,0,2)&&unit(v.oilWear)&&v.dirt.every(unit)&&v.snow.every(unit)&&v.snowPanels.every(row=>row.every(unit))&&
     unit(v.booster)&&unit(v.roadWater)&&unit(v.roadIce)&&v.roadWater+v.roadIce<=1.000001&&
+    ['auxC','packC','damperC'].every(k=>between(v.care[k],-80,125))&&
     fraction(v.blades,'wear heat damage')&&fraction(v.care,'wetClothes screenSnow sillSnow')&&
     Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
     v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&

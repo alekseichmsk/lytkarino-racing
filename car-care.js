@@ -53,7 +53,7 @@ const CarCare=(()=>{
  function thermal(c,dt,s,wx,speed,occupied){
   const ambient=ambientFor(s,wx.w);
   const power=!!s.on,heat=power&&c.electric,flow=clamp((c.blower??3)/3);
-  const air=clamp((c.temperature-8)/56);
+  const air=s.vehicle?.ev?(s.charge>0?1:0):clamp((c.temperature-8)/56);
   const hot=power&&c.fan?air*flow:0;
   const gap=clamp(Math.max(s.windowGap||0,s.doorGap||0,s.brokenWindow||0));
   wx.windowGap=s.windowGap||0;
@@ -135,14 +135,26 @@ const CarCare=(()=>{
    equipment:{comfort:false,rearWiper:false,seatC:null,wheelC:null,mirrorC:null,lensC:null,
     lensIce:0,mirrorIce:0,salt:0,insideWater:0,rearCycle:0,rearWait:0,rearAngle:0,rearClear:0},
    battery:1,oilTemp:null,gearTemp:null,electric:false,rearHeat:false,ac:false,recirc:false,summerWash:false,blower:3,direction:0,setpoint:22,
-   temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
+   auxC:null,packC:null,damperC:null,temperature:null,cold:0,mist:0,fan:false,foam:0,rinse:0,cycles:0,jet:0,
    film:0,overflow:0,side:0,started:false,wet:0,delay:0};
   function start(s,w){
-   if(s.vehicle?.ev){s.crank=0;return s.charge>0&&c.battery>.04;}
-   const cold=clamp(-(c.temperature??outside[w])/22);
-   if(c.battery*(s.startPower??1)<.08+.14*cold)return false;
-   c.battery=clamp(c.battery-.007-.011*cold);
-   s.crank=s.startDuration=(.9+.55*cold+.24*(1-c.battery))*(s.startTime??1)*(s.vehicle?.diesel?1+.85*cold:1);
+   const air=ambientFor(s,w),temp=c.temperature??air;
+   const cold=clamp(-temp/22),oil=clamp((12-(c.oilTemp??air))/36);
+   const available=c.battery*(1-.34*clamp((5-(c.auxC??air))/28));
+   const ev=s.vehicle?.ev,diesel=s.vehicle?.diesel;
+   s.crank=s.startDuration=0;
+   if(ev&&!(s.charge>0))return false;
+   if(available*(ev?1:s.startPower??1)<(ev?.04:.08+.09*cold+.05*oil)){
+    s.gearMessage=!ev&&s.starterDrive<.15?'Неисправен стартер':'Не хватает пускового тока · проверьте АКБ';
+    s.shiftWarning=3;return false;
+   }
+   s.shiftWarning=0;
+   if(ev)return true;
+   // crank includes the preheat interval. startDuration only covers rotation.
+   const glow=diesel?2.8*clamp((8-temp)/30):0;
+   c.battery=clamp(c.battery-.007-.011*cold-.003*oil-.002*glow);
+   s.startDuration=(.9+.38*cold+.22*oil+.24*(1-available))*(s.startTime??1)*(diesel?1+.28*cold:1);
+   s.crank=s.startDuration+glow;
    return true;
   }
   function engine(s,w,dt,trial=false,wx,occupied=true){
@@ -152,28 +164,46 @@ const CarCare=(()=>{
    s.windowSpeed=dt>0?travel/dt:0;
    const ambient=ambientFor(s,w);
    if(!c.started)c.temperature=ambient;
-   if(s.on)c.started=true;
+   const ev=!!s.vehicle?.ev,live=!!s.on&&!(s.crank>0)&&(!ev||s.charge>0);
+   if(live)c.started=true;
    s.rearSweep=0;
    s.acRunning=!!(s.on&&c.ac&&ambient>1&&(s.acCharge??1)>.22);
    s.cabinHumidity=c.humidity??.5;
    accessories(c,s,w,dt);
    const load=(s.on&&c.equipment.comfort?1.2:0)+(s.rearSweep>.01?.23:0)+(c.fan?c.blower/3:0)+(c.electric?1.6:0)+(c.rearHeat?1:0);
-   c.battery=clamp(c.battery+dt*(s.on?.0011*(s.chargeRate??1)-.00026:-.000016)-dt*load*.00014);
-   c.oilTemp=approach(c.oilTemp??ambient,s.on?c.temperature+10+17*s.thr:ambient,dt,s.on?49:260);
-   c.gearTemp=approach(c.gearTemp??ambient,s.on?70+35*s.thr+(trial?0:s.gearHeat||0):ambient,dt,s.on?(s.gearHeat>55?48:110):290);
+   // The 12 V battery cools while parked. Available starting current
+   // recovers with temperature independently of actual state of charge.
+   if(c.auxC==null&&!trial)for(const tyre of s.casings||[])tyre.heat=ambient;
+   c.auxC=approach(c.auxC??ambient,ambient+(live?6+clamp((c.temperature-5)/80)*19:0),dt,live?85:200);
+   const frost=clamp((5-c.auxC)/28);
+   const supply=live ? .0011*(ev?1:s.chargeRate??1)*(1-.3*frost)-.00026 : -.000016*(1+2*frost);
+   c.battery=clamp(c.battery+dt*(supply-load*.00014));
+   // Pack conditioning and cabin heat draw from the traction battery.
+   c.packC??=ambient;
+   const conditioning=ev&&live?clamp((12-c.packC)/18):0;
+   const heating=ev&&live&&c.fan?c.blower/3*clamp((c.setpoint-(c.cabin??ambient))/18+.22*clamp((c.setpoint-ambient)/30)):0;
+   s.heaterKW=ev&&live?2.3*conditioning+4.2*heating+(c.electric?.55:0)+(c.rearHeat?.32:0):0;
+   if(ev)c.packC=approach(c.packC,ambient+conditioning*46+(live?9+23*s.thr:0),dt,live?125:410);
+   s.regenLimit=ev?clamp((c.packC+22)/34):1;
+   c.damperC=approach(c.damperC??ambient,ambient+24*clamp(Math.abs(s.v||0)/22)+12*(s.suspensionNoise||0),dt,65);
+   s.damperC=trial?ambient:c.damperC;
+   c.oilTemp=approach(c.oilTemp??ambient,live&&!ev?c.temperature+10+17*s.thr:ambient,dt,live&&!ev?49:260);
+   c.gearTemp=approach(c.gearTemp??ambient,live?70+35*s.thr+(trial?0:s.gearHeat||0):ambient,dt,live?(s.gearHeat>55?48:110):290);
+   s.oilDrag=trial||ev?0:clamp((22-c.oilTemp)/46);
    s.oilC=c.oilTemp;s.gearC=c.gearTemp;
    s.viscosity=trial?0:clamp((12-c.gearTemp)/40);
    const loss=1-clamp(s.fluidCoolant??1)*clamp(s.heatTransfer??1);
    const warmup=86/(1+1.45*s.thr);
-   const target=s.on?(s.vehicle?.ev?38+17*s.thr:91)+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
-   c.temperature=approach(c.temperature,target,dt,s.on?warmup/(1+3*loss):245);
+   const target=live?(ev?38+17*s.thr:91)+loss*(67+25*s.thr)-(s.coolingReserve||0)*clamp(s.fluidCoolant??1):ambient;
+   c.temperature=approach(c.temperature,target,dt,live?warmup/(1+3*loss):245);
    s.fluidOverheat=!!s.fluidOverheat&&c.temperature>105||loss>.2&&c.temperature>=129;
    s.steam=(s.fluidCoolantRate||0)*clamp((c.temperature-55)/35);
    s.dead=s.fluidOverheat||s.fluidStop==='oil';
    if(s.dead){s.on=false;s.crank=0;s.cruise=0;}
    if(c.temperature>107)s.fluidDrive=Math.min(s.fluidDrive??1,1-.73*clamp((c.temperature-107)/22));
    c.cold=clamp((68-c.temperature)/82);
-   s.idleLift=trial?0:Math.round(520*c.cold);
+   s.idleLift=trial||ev?0:Math.round((s.vehicle?.diesel?310:520)*c.cold);
+   s.vapour=live&&!ev?clamp((11-ambient)/28)*(.28+.72*c.cold):0;
    if(wx)thermal(c,dt,s,wx,Math.hypot(s.v||0,s.vl||0),occupied);
   }
   function spray(){
@@ -196,7 +226,7 @@ const CarCare=(()=>{
    c.delay=Math.max(0,c.delay-dt);
    wx.washRun=c.cycles>0&&c.delay===0;
    wx.pump=c.jet>0;wx.bayWater=c.rinse;wx.brush=c.foam;
-   const air=clamp((c.temperature-15)/54),winter=wx.w>=3;
+   const air=s.vehicle?.ev?(s.charge>0?1:0):clamp((c.temperature-15)/54),winter=wx.w>=3;
    const humid=winter?.93:wx.w===2?.78:wx.w===1?.61:.03;
    const drying=c.fan&&s.on&&c.blower>0&&c.direction!==1;
    const fog=clamp((c.dew-c.zones[0].temp)/5);

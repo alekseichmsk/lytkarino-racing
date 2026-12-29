@@ -90,3 +90,13 @@ test('engine mount vibration follows actual torque and clears on EV, shutdown an
  s.vehicle.ev=false;run(1,0);assert.ok(s.engineShake>0);
  m.repair();assert.equal(s.engineShake,0);
 });
+test('parked tyres cool at subzero temperatures and summer rubber loses more grip',()=>{
+ const loss=rubber=>{
+  const {s,c,m,run}=fixture();c.rubber=rubber;
+  s.brakeAmbient=s.roadTemp=-16;run(1,0,4);
+  const initial=s.tyreF;run(1800,0,4);
+  assert.ok(m.wheels[0].heat< -15&&m.wheels[0].pressure<2.1);
+  return 1-s.tyreF/initial;
+ };
+ assert.ok(loss(0)>loss(1)+.04);
+});

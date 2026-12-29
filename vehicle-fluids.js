@@ -98,7 +98,11 @@ const VehicleFluids=(()=>{
         }
       }
       st.steeringAssist=st.vehicle?.hydraulic?.32+.68*clip(ratio('steering')*2):1;
-      if(st.on&&!st.vehicle?.ev)reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*(.00045+.0065*(st.thr||0)));
+      const burning=st.on&&!st.vehicle?.ev&&!(st.crank>st.startDuration);
+      const cold=st.competition?0:clip((60-(st.oilC??60))/80);
+      st.fuelLPH=burning?3600*(st.crank>0?.00028:(.00045+.0065*(st.thr||0))*
+        (1+cold*(st.vehicle?.diesel?.22:.38))):0;
+      reservoirs.fuel.level=Math.max(0,reservoirs.fuel.level-dt*st.fuelLPH/3600);
       st.fluidBrakeA=pressure('brakeA');st.fluidBrakeB=pressure('brakeB');
       st.acCharge=clip(ratio('ac')*(st.acFlow??1));st.acLeak=reservoirs.ac.rate;
       st.fluidCoolant=ratio('coolant');st.fluidCoolantRate=reservoirs.coolant.rate;

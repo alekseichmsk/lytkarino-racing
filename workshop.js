@@ -194,7 +194,9 @@ const Workshop=(()=>{
    if(bank[id]){if(!good(bank[id])||!restore(bank[id]))return false;}
    else{
     repair();fluids.refuel();s.modules=EngineService.fresh();parts=fresh();current=id;owned|=1<<id;bind();
-    Object.assign(care.c,{temperature:s.brakeAmbient??19,battery:1,oilTemp:19,gearTemp:19});
+    const air=s.brakeAmbient??19;
+    Object.assign(care.c,{started:false,temperature:air,battery:1,oilTemp:air,gearTemp:air,auxC:air,packC:air,damperC:air});
+    for(const tyre of s.casings||[])tyre.heat=air;
    }
    wallet-=cost;save();return true;
   }

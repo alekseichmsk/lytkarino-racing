@@ -37,7 +37,7 @@ const Powertrain=(()=>{
     if(next===st.g)return;
     st.fromRatio=ratios[st.g];
     st.downshift=next<st.g;
-    st.shift=st.shiftDuration=(st.downshift?.21:.185)-st.mode*.027;
+    st.shift=st.shiftDuration=((st.downshift?.21:.185)-st.mode*.027)*(1+.38*(st.viscosity||0));
     st.waitGear=st.shift+.17;
     st.g=next;
   }
@@ -101,6 +101,9 @@ const Powertrain=(()=>{
     const d=st.mechanics;
     if(!d)return '';
     if(d.hydrolock)return 'Гидроудар · нужен ремонт';
+    if(st.on&&st.crank>st.startDuration)return 'Свечи накаливания · '+(st.crank-st.startDuration).toFixed(1)+' с';
+    if(st.on&&st.crank>0)return 'Запуск двигателя';
+    if(st.vehicle?.ev&&st.charge<=0)return 'Тяговая батарея разряжена';
     if(st.stalled&&!st.on&&st.sel!=='N'&&st.sel!=='P')return 'Заглох · выжмите сцепление и запустите мотор';
     if(st.shiftWarning>0)return st.gearMessage;
     if(d.water>.08)return 'Вода во впуске';
@@ -182,15 +185,21 @@ const Powertrain=(()=>{
       // free rolling returns. Never credit the battery for rejected force.
       const recovery=st.abs||st.lock||((st.jammed|st.missing)&12)?0:clip(1-((st.brk||0)-.08)/.37);
       const regen=live&&!st.hb&&st.thr<.03&&st.charge<.999&&v*(reverse?-1:1)>0?
-        recovery*Math.min(1150,33500/Math.max(1,speed))*clip((speed-1)/5)*clip(st.grip??1):0;
+        recovery*(st.regenLimit??1)*Math.min(1150,33500/Math.max(1,speed))*clip((speed-1)/5)*clip(st.grip??1):0;
       const force=torque*ratio*.94-regen;
       Object.assign(st,{shift:0,g:0,clutch:1,slipRPM:0,crank:0,turbo:0,boost:0,extraBoost:0,engineNm:torque,
         driveRatio:9.14,rpm:omega*30/Math.PI,regenKW:regen*speed*.00078});
-      const kw=(st.on?.42:0)+torque*omega*.00108-st.regenKW;
+      const kw=(st.on?.42+(st.heaterKW||0):0)+torque*omega*.00108-st.regenKW;
       st.charge=clip((st.charge??1)-dt*kw/(62*3600));
+      if(st.charge<=0){st.on=false;st.cruise=0;}
       return reverse?-force:force;
     }
     st.regenKW=0;
+    if(st.on&&st.crank>st.startDuration){
+      st.crank=Math.max(st.startDuration,st.crank-dt);
+      st.engineNm=st.rpm=st.boost=st.gearHeat=0;
+      return 0;
+    }
     if(manual){
       st.g=clip(st.g,0,manualRatios.length-1);
       st.shift=Math.max(0,(st.shift||0)-dt);
@@ -251,9 +260,9 @@ const Powertrain=(()=>{
     const redline=spec?.diesel?4500:6550;
     if(spec?.diesel)st.rpm=Math.min(st.rpm,4650);
     const available=spec?.nm?Math.min(spec.nm*(.68+.32*clip((st.rpm-700)/1200)),spec.kw*9549/Math.max(1,st.rpm))*clip((redline+150-st.rpm)/150):torque(st.rpm,st.boost);
-    st.engineNm=st.on?available*(1+.055*((st.engineGrade??1)-1))*(1+.09*st.extraBoost)*(st.motorFactor??1)*st.thr:0;
+    st.engineNm=st.on&&!st.crank?available*(1-.055*(st.oilDrag||0))*(1+.055*((st.engineGrade??1)-1))*(1+.09*st.extraBoost)*(st.motorFactor??1)*st.thr:0;
     st.driveRatio=connected;
-    if((!reverse&&st.sel!=='D')||!st.on||st.free||st.impactCut)return 0;
+    if((!reverse&&st.sel!=='D')||!st.on||st.crank||st.free||st.impactCut)return 0;
     const force=st.engineNm*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.converterGain*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?

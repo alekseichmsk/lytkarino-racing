@@ -411,3 +411,79 @@ test('running the climate display between fixed steps cannot double glass heatin
  };
  assert.deepEqual(run(3),run(1));
 });
+
+function coldRig(vehicle=null,hz=60){
+ const r=rig(),{care,c,s,wx,fluids,tyres}=r;
+ Object.assign(s,{vehicle,sel:'P',on:false,charge:.7,rpm:0,brakeAmbient:-16});
+ const dt=1/hz;
+ const run=seconds=>{
+  let force;
+  for(let i=0;i<Math.round(seconds*hz);i++){
+   fluids.update(dt);care.engine(s,wx.w,dt,false,wx);
+   force=P.drive(s,dt,s.v,tyres,H.modes[s.mode]);
+  }
+  return force;
+ };
+ run(1);
+ return {...r,run,start(){s.on=care.start(s,wx.w);return s.on;}};
+}
+test('cold diesel preheats before cranking with no fuel flow, torque or vapour',()=>{
+ for(const rate of [30,60,120]){
+  const {start,run,s,c,fluids}=coldRig({diesel:true,nm:440,kw:146},rate);
+  const fuel=fluids.ratio('fuel'),battery=c.battery;
+  assert.ok(start());assert.ok(Math.abs(s.crank-s.startDuration-2.24)<1e-6);
+  s.sel='D';s.thr=.75;assert.equal(run(2),0);
+  assert.equal(s.rpm,0);assert.equal(s.engineNm+s.fuelLPH+s.vapour,0);
+  assert.equal(fluids.ratio('fuel'),fuel);assert.ok(c.battery<battery);
+  assert.match(P.warning(s),/накаливания/);
+  assert.equal(run(.5),0);assert.ok(s.rpm>0&&s.fuelLPH>0);
+  assert.match(P.warning(s),/Запуск/);
+  assert.ok(run(2)>0&&s.vapour>0);
+ }
+});
+test('after cold parking the same weak battery cannot supply enough starting current',()=>{
+ const r=coldRig(),{c,s,start,run}=r;
+ c.battery=.21;assert.ok(!start());assert.match(P.warning(s),/АКБ/);
+ c.auxC=20;assert.ok(start());assert.equal(s.shiftWarning,0);
+ s.on=false;s.crank=0;c.battery=.8;
+ run(300);assert.ok(c.auxC<0&&c.battery<.795&&c.battery>.77);
+});
+test('warm restart takes less time and fuel and produces less visible vapour',()=>{
+ const {start,s,run,c}=coldRig();
+ assert.ok(start());run(3);
+ const duration=s.startDuration,flow=s.fuelLPH,mist=s.vapour;
+ assert.ok(s.rpm>1200&&flow>2&&s.oilDrag>.6);
+ run(180);assert.ok(s.fuelLPH<flow&&s.vapour<mist&&s.oilDrag===0&&s.viscosity===0);
+ s.on=false;run(5);assert.equal(s.vapour+s.fuelLPH,0);
+ assert.ok(start()&&s.startDuration<duration&&c.oilTemp>50);
+});
+test('electric heat consumes pack energy, works before coolant heats and never draws fuel',()=>{
+ const ev={ev:true,nm:390,kw:205},a=coldRig(ev),b=coldRig(ev);
+ a.c.fan=true;
+ for(const r of [a,b]){
+  assert.ok(r.start());assert.equal(r.s.crank,0);
+  r.run(8);assert.equal(r.s.fuelLPH+r.s.vapour,0);assert.equal(r.fluids.ratio('fuel'),1);
+ }
+ assert.ok(a.c.cabin>b.c.cabin+5&&a.s.heaterKW>b.s.heaterKW&&a.s.charge<b.s.charge);
+ a.s.charge=.00000001;a.run(.25);
+ assert.ok(!a.s.on&&a.s.charge===0&&a.s.heaterKW===0&&!a.start());
+});
+test('cold EV pack limits recovery and ABS can still cut it completely',()=>{
+ const {s,c,run,start}=coldRig({ev:true,nm:390,kw:205});
+ assert.ok(start());s.sel='D';s.v=20;run(.1);
+ const cold=s.regenKW;
+ c.packC=22;run(.1);
+ assert.ok(cold>0&&cold<s.regenKW*.25);
+ s.abs=true;run(.1);assert.equal(s.regenKW,0);
+});
+test('oil viscosity slows shifts and dampers warm while driving, not on idle',()=>{
+ const a=coldRig(),b=coldRig();
+ for(const r of [a,b]){
+  r.start();r.run(3);r.s.sel='D';r.s.v=14;
+ }
+ b.c.gearTemp=65;b.c.oilTemp=65;
+ a.run(1/60);b.run(1/60);
+ assert.ok(a.s.shiftDuration>b.s.shiftDuration&&b.s.shiftDuration>0);
+ b.s.v=0;a.run(35);b.run(35);
+ assert.ok(a.c.damperC>b.c.damperC+5);
+});

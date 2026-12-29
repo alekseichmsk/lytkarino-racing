@@ -372,7 +372,7 @@ const MotorAudio=(()=>{
         param.setTargetAtTime(v,t,s);values.set(param,v);
       };
       const electric=st.vehicle?.ev,diesel=st.vehicle?.diesel;
-      const on=!!st.on&&!electric,throttle=on?st.thr:0,drive=st.sel==='D'||st.sel==='R';
+      const on=!!st.on&&!electric&&!(st.crank>st.startDuration),throttle=on?st.thr:0,drive=st.sel==='D'||st.sel==='R';
       const rpm=on?Math.max(260,st.rpm):0;
       const rev=smooth(730,6450,rpm),sport=st.mode*.5;
       clock+=dt;
@@ -448,7 +448,7 @@ const MotorAudio=(()=>{
       // the exhaust low-pass and raises the intake roar independently.
       const bank=st.vehicle?.drive===1?.75:st.vehicle?.nm?.5:1;
       set(fire.frequency,Math.max(2,pitch*bank/120),.019);
-      set(inverter.g,electric&&st.on?(.009+.027*st.thr+.0005*st.regenKW)*smooth(0,8,wheels.speed):0,.045);
+      set(inverter.g,electric&&st.on?(.009+.027*st.thr+.0005*(st.regenKW||0))*smooth(0,8,wheels.speed):0,.045);
       set(inverter.f,230+Math.min(3900,(st.rpm||0)*.26),.023);
       set(injectors.g,diesel&&on?(.083+.14*load)*(1+.28*Math.sin(clock*49)):0,.024);
       set(injectors.f,710+980*rev,.049);

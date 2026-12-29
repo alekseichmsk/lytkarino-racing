@@ -78,7 +78,7 @@ const EngineService=(()=>{
      if(s.vehicle?.ev&&['ignition','oil','intake','turbo','cooler','starter','belt','generator'].includes(id))continue;
      if(id==='ac'&&!care.c.ac||id==='fan'&&!s.fanDuty)continue;
      let rate=catalog[id][3]*load/3600;
-     if(id==='starter'&&s.crank)rate=.0012;
+     if(id==='starter')rate=(s.crank>0&&s.crank<=s.startDuration) ? .0012 : 0;
      if(id==='motor')rate+=.014*heat+(s.crank?0:.01*clip((.53-(s.fluidOilPressure??1))/.53));
      if(id==='intake'&&!s.road)rate*=3;
      r.wear=clip(r.wear+dt*rate*(r.plus?.5:1));

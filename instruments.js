@@ -13,9 +13,9 @@ const VehicleInstruments=(()=>{
   const pct=v=>v==null?'—':Math.round(v*100)+'%';
   const rows={};
   for(const [heading,labels] of [
-   ['Двигатель',['Момент','Рекуперация','Наддув','Давление масла','Износ мотора','Заряд АКБ','Вода во впуске']],
+   ['Двигатель',['Запуск','Момент','Расход, л/ч','Тяговая батарея','Обогрев, кВт','Лимит рекуперации','Рекуперация','Наддув','Давление масла','Износ мотора','Заряд АКБ','Температура АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
-   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
+   ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Амортизаторы','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
    ['Повреждения',['Ступицы','Контакт с аркой','Крепления','Тормозной контур A','Тормозной контур B','Масло редуктора','Хладагент']],
    ['Динамика',['Крен кузова','Тангаж','Боковая нагрузка','Усилие на руле','Срыв спереди','Срыв сзади']],
    ['Помощники',['ABS','EBD','BAS','Антибукс','DSC','Уклон','Старт в гору','Баланс тормозов','Скольжение оси','Аквапланирование']],
@@ -42,7 +42,11 @@ const VehicleInstruments=(()=>{
     const text=s.vehicle?.ev?'Заряд ':'Бак ';
     if(fuel.previousSibling.nodeValue!==text)fuel.previousSibling.nodeValue=text;
    }
-   put(oil,s.vehicle?.ev?'—':deg(c.oilTemp),!s.vehicle?.ev&&(c.oilTemp>=130||!!s.on&&s.fluidOilPressure<.35));
+   if(oil.previousSibling?.nodeType===3){
+    const text=s.vehicle?.ev?'Батарея ':'Масло ';
+    if(oil.previousSibling.nodeValue!==text)oil.previousSibling.nodeValue=text;
+   }
+   put(oil,deg(s.vehicle?.ev?c.packC:c.oilTemp),!s.vehicle?.ev&&(c.oilTemp>=130||!!s.on&&s.fluidOilPressure<.35));
    if(s.vehicle?.ev)put(fuel,Math.round(s.charge*100)+' %',s.charge<.12);
    else put(fuel,litres.toFixed(1)+' л',fluids.ratio('fuel')<.12);
    if(keys.hidden!==!s.manual)keys.hidden=!s.manual;
@@ -50,7 +54,15 @@ const VehicleInstruments=(()=>{
    if(panel.hidden||!d)return;
    put(rows['Момент'],Math.round(s.engineNm||0)+' Н·м');
    const ev=!!s.vehicle?.ev;
-   for(const name of ['Наддув','Давление масла','Износ мотора','Масло ДВС','Вода во впуске','Рекуперация']){
+   put(rows['Запуск'],!s.on?'Выкл':ev?'Готов':s.crank>s.startDuration?'Накал':s.crank>0?'Стартер':c.cold>.1?'Прогрев':'Работает');
+   put(rows['Температура АКБ'],deg(c.auxC));
+   put(rows['Амортизаторы'],deg(c.damperC));
+   for(const name of ['Тяговая батарея','Обогрев, кВт','Лимит рекуперации'])rows[name].parentNode.hidden=!ev;
+   put(rows['Тяговая батарея'],deg(c.packC));
+   put(rows['Обогрев, кВт'],(s.heaterKW||0).toFixed(1));
+   put(rows['Лимит рекуперации'],pct(s.regenLimit));
+   put(rows['Расход, л/ч'],(s.fuelLPH||0).toFixed(2));
+   for(const name of ['Расход, л/ч','Наддув','Давление масла','Износ мотора','Масло ДВС','Вода во впуске','Рекуперация']){
     const row=rows[name]?.parentElement;
     if(row)row.hidden=name==='Рекуперация'?!ev:ev;
    }

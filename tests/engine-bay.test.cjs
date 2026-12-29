@@ -152,3 +152,11 @@ test('road airflow compensates for a failed fan and the booster changes applied 
  for(let i=0;i<90;i++)H.integrate(s,1/60,0,0,0,false,road,s.mass);
  assert.ok(s.masterPressure>.88);
 });
+test('starter only wears while cranking, never during diesel glow or running idle',()=>{
+ const {s,b,care}=rig();
+ s.vehicle={diesel:true};assert.ok(care.start(s,4));s.on=true;
+ b.tick(.2);assert.equal(s.modules.starter.wear,0);
+ s.crank=s.startDuration;b.tick(.2);
+ const wear=s.modules.starter.wear;assert.ok(wear>0);
+ s.crank=0;b.tick(10);assert.equal(s.modules.starter.wear,wear);
+});
