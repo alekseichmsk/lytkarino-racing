@@ -249,10 +249,11 @@ const DriveEffects=(()=>{
       for(let i=recent.length-1;i>=0;i--){
         const p=recent[i];
         if(now-p.time>=.14||now<p.time){recent.splice(i,1);continue;}
+        if(e.kind!==p.kind||e.trafficId!==p.trafficId)continue;
         if(nx*p.nx+nz*p.nz>.8&&Math.hypot(p.x-x,p.z-z)<.62&&e.speed<p.speed*1.35)return false;
       }
       if(recent.length===8)recent.shift();
-      recent.push({x,z,nx,nz,time:now,speed:e.speed});
+      recent.push({x,z,nx,nz,time:now,speed:e.speed,kind:e.kind,trafficId:e.trafficId});
       const strength=Math.min(1,e.speed/23);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();

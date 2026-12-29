@@ -41,6 +41,14 @@ const CityTraffic=(()=>{
     return {edges,slots};
   }
 
+  // A second shove starts at the current displacement, not the lane centre.
+  // Use the derivative of the same damped motion for the contact velocity.
+  function recoil(k){
+    const t=k.t,d=4.3,f=Math.exp(-d*t);
+    const x=k.x+d*(k.px||0),z=k.z+d*(k.pz||0),r=k.yaw+d*(k.angle||0);
+    const px=((k.px||0)+x*t)*f,pz=((k.pz||0)+z*t)*f,angle=((k.angle||0)+r*t)*f;
+    return {px,pz,angle,x:x*f-d*px,z:z*f-d*pz,yaw:r*f-d*angle};
+  }
   function pose(a){
     const {e,s,next,prev}=a;
     const blend=Math.min(5,e.len*.49);
@@ -57,8 +65,8 @@ const CityTraffic=(()=>{
     // Displace a struck car briefly, then return it to its lane. Keep
     // path distance and lane selection intact, including on bends.
     if(a.kick){
-      const k=a.kick,f=k.t*Math.exp(-4.3*k.t);
-      a.x+=k.x*f;a.z+=k.z*f;a.h+=k.yaw*f;
+      const k=recoil(a.kick);
+      a.x+=k.px;a.z+=k.pz;a.h+=k.angle;
     }
     a.sin=Math.sin(a.h);a.cos=Math.cos(a.h);
   }
@@ -422,18 +430,26 @@ const CityTraffic=(()=>{
     function collide(st,a,hit,notify){
       const {nx,nz}=hit,dx=a.x-st.x,dz=a.z-st.z;
       contactPoint(st,a,hit);
+      const prev=a.kick&&recoil(a.kick);
+      const sin=prev?Math.sin(a.h-prev.angle):a.sin,cos=prev?Math.cos(a.h-prev.angle):a.cos;
+      if(prev){
+        hit.otherVx=sin*a.v+prev.x+(hit.cz-dz)*prev.yaw;
+        hit.otherVz=cos*a.v+prev.z-(hit.cx-dx)*prev.yaw;
+      }
       const kick=Impacts.strike(st,hit,'traffic',event=>{
         stopAfterCrash(a,event.otherDamage);
         notify?.(event);
       },a);
       if(!kick)return;
-      const along=-(a.sin*nx+a.cos*nz)*kick;
+      const along=-(sin*nx+cos*nz)*kick;
       const speed=clamp(a.v+along,-32,42),change=speed-a.v;
       a.v=speed;a.target=0;a.braking=true;
       if(kick>1.2){
         const torque=(hit.cx-dx)*nz-(hit.cz-dz)*nx;
-        a.kick={t:0,x:clamp(-nx*kick-change*a.sin,-8,8),
-          z:clamp(-nz*kick-change*a.cos,-8,8),yaw:clamp(torque*kick*.3,-3,3)};
+        a.kick={t:0,px:prev?.px||0,pz:prev?.pz||0,angle:prev?.angle||0,
+          x:clamp((prev?.x||0)-nx*kick-change*sin,-8,8),
+          z:clamp((prev?.z||0)-nz*kick-change*cos,-8,8),
+          yaw:clamp((prev?.yaw||0)+torque*kick*.3,-3,3)};
       }
       return kick;
     }

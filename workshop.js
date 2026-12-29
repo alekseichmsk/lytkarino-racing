@@ -47,6 +47,19 @@ const Workshop=(()=>{
  function create({s,wx,care,fluids,fx,service,repair,slot,storage,tow,ready=()=>true,world,move,stains}){
   let wallet=300000,current=0,parts=fresh(),bank=cars.map(()=>null),owned=1,metres=0;
   let lift=0,off=-1,cap=false,trialBackup=null;
+  // Compact per-car reports. No world references, velocities to restore or
+  // event callbacks. Older garage slots have no journal.
+  let impacts=[];
+  const validImpact=r=>r&&int(r.face,4)&&num(r.closing,500)&&num(r.deltaV,500)&&
+   num(r.mass,100000)&&int(r.faults,500)&&int(r.source,3);
+  function noteImpact(e){
+   if(trialBackup||s.competition||!e?.newFaults)return;
+   const row={face:e.face??4,closing:e.closing,deltaV:e.deltaV??0,mass:e.mass??0,
+    faults:e.newFaults.length,source:e.kind==='traffic'?1:e.kind==='parked'?2:e.kind==='kerb'?3:0};
+   if(!validImpact(row))return;
+   impacts.unshift(row);
+   if(impacts.length>3)impacts.pop();
+  }
   const removed=i=>off===i||!!(s.missing&(1<<i));
   function bind(){
    // Do not carry the previous car's filtered friction into the first stop.
@@ -57,7 +70,7 @@ const Workshop=(()=>{
   }
   function stow(){s.engineOut=false;lift=0;off=-1;cap=false;}
   function repaired(){
-   s.lastHit=null;parts.exhaust=0;parts.fixed.fill(0);s.exhaustDamage=0;stow();
+   s.lastHit=null;impacts=[];parts.exhaust=0;parts.fixed.fill(0);s.exhaustDamage=0;stow();
   }
   function hit(e){
    const sn=Math.sin(s.h),cs=Math.cos(s.h),x=e.cx*cs-e.cz*sn,z=e.cx*sn+e.cz*cs;
@@ -154,16 +167,17 @@ const Workshop=(()=>{
   function snapshot(sim=true,includeService=false){
    parts.charge=s.charge??1;
    return {id:current,parts:JSON.parse(JSON.stringify(parts)),...(sim?{sim:slot.snapshot(includeService)}:{}),
-    hubs:s.hubs.map(h=>h?{...h}:null),missing:s.missing||0,jammed:s.jammed||0};
+    impacts:impacts.map(r=>({...r})),hubs:s.hubs.map(h=>h?{...h}:null),missing:s.missing||0,jammed:s.jammed||0};
   }
   const hubKeys='inset setback tie damper rim arm dx dz camber toe sag'.split(' ');
   function good(v){
    return !!v&&int(v.id,cars.length-1)&&validParts(v.parts)&&slot.valid(v.sim)&&
+    (v.impacts===undefined||Array.isArray(v.impacts)&&v.impacts.length<=3&&v.impacts.every(validImpact))&&
     int(v.missing,15)&&int(v.jammed,15)&&arr(v.hubs,4,h=>h===null||hubKeys.every(k=>Number.isFinite(h[k])&&Math.abs(h[k])<=1));
   }
   function restore(v,sim=true,parked=true){
    if(sim&&!slot.restore(v.sim,parked))return false;
-   s.lastHit=null;
+   s.lastHit=null;impacts=(v.impacts||[]).map(r=>({...r}));
    parts=JSON.parse(JSON.stringify(v.parts));current=v.id;owned|=1<<current;
    s.missing=v.missing;s.jammed=v.jammed;
    for(let i=0;i<4;i++){s.hubs[i]=v.hubs[i]?{...v.hubs[i]}:null;fx.damage.bends[i]=v.hubs[i]?.arm||0;}
@@ -255,7 +269,7 @@ const Workshop=(()=>{
    restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {hit,step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
+  return {hit,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;

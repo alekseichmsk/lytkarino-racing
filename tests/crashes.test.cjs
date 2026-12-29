@@ -216,6 +216,10 @@ test('same-step hits on different panels register once each and retain width aft
  assert.deepEqual(Array.from(hits,h=>h.length),[8,6,8]);
  f.repair();f.restorePanels(hits);assert.deepEqual(Array.from(s.crushMap),map);
  f.repair();assert.ok(f.hit(a));
+ const car={...a,kind:'traffic',trafficId:0};
+ assert.ok(f.hit(car));assert.ok(!f.hit(car));
+ assert.ok(f.hit({...car,trafficId:1}));
+ assert.equal(f.records.length,3);
 });
 
 test('saved corner hits reconstruct a shifted left light and a failed right light even at a new heading',()=>{

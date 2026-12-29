@@ -1861,13 +1861,14 @@ function reportImpact(e){
  const prior=damage.speed>3.5&&st.brakes&&st.casings?st.diagnose?.():null;
  if(!driveFx.hit(damage))return;
  const leaks=fluids.hit(damage,st.h)||[];
- st.lastHit={kind:e.kind,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz,
+ st.lastHit={kind:e.kind,model:e.model,mass:e.mass,trafficId:e.trafficId,energy:e.energy||0,deltaV:e.deltaV||0,closing:e.speed,x:e.cx,z:e.cz,
   face:e.face,priorM:e.prior||0,heightM:damage.height,narrow:damage.narrow,damageSpeed:damage.speed,leaks};
  Powertrain.damage(st,damage);engineService.hit(damage);
  window.__tour?.impact(damage);window.__shop?.hit(damage);patrol.crash(e);
  if(prior){
   const known=new Set(prior.map(f=>f.id));
   st.lastHit.newFaults=st.diagnose().filter(f=>!known.has(f.id)).map(f=>f.id);
+  window.__shop?.shop.noteImpact(st.lastHit);
  }
  const k=Math.min(1,.17+damage.speed/23);
  rideMotion.impact(e,st.h);

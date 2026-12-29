@@ -124,3 +124,40 @@ test('queued cars sleep between decisions, settle impacts and resume the route o
  for(let i=136;i<215;i++)step(i);
  assert.ok(a.v>0&&writes>still);
 });
+
+test('a moving car pushed sideways separates once and can take a second independent hit',()=>{
+  for(const sign of [-1,1]){
+    const sim=lib.create(graph,true),events=[];
+    const a={id:0,x:sign*1.86,z:0,h:0,sin:0,cos:1,v:10};
+    const st={x:0,z:0,h:0,vx:sign*10,vz:10,r:0};
+    sim.cars.push(a);
+    const resolve=()=>sim.resolve(st,e=>events.push(e));
+    resolve();
+    assert.equal(events.length,1);assert.equal(events[0].trafficId,0);
+    const after=st.vx,k=a.kick;
+    assert.ok(sign*k.x>sign*after);
+    // Additional player substeps, before the lane solver updates its pose.
+    for(let i=0;i<3;i++){st.x+=after/240;resolve();}
+    assert.equal(st.vx,after);assert.equal(events.length,1);assert.equal(a.kick,k);
+    // The next contact happens during the return to the original lane.
+    k.t=.1;
+    const shift=k.x*k.t*Math.exp(-4.3*k.t);
+    a.x+=shift;st.x=a.x-sign*1.865;st.vx=sign*15;
+    resolve();
+    assert.equal(events.length,2);
+    assert.ok(Math.abs(events[1].speed-(15-Math.abs(k.x)*.57*Math.exp(-.43)))<1e-9);
+    assert.ok(Math.abs(a.kick.px-shift)<1e-9);
+    assert.ok(Math.abs(a.kick.x)<=8&&Math.abs(a.kick.yaw)<=3);
+  }
+});
+
+test('turning traffic can strike a stationary player with a corner while the centre is still',()=>{
+  for(const yaw of [-2,2]){
+    const sim=lib.create(graph,true),events=[];
+    sim.cars.push({id:3,x:1.86,z:1.8,h:0,sin:0,cos:1,v:0,kick:{t:0,x:0,z:0,yaw}});
+    const st={x:0,z:0,h:0,vx:0,vz:0,r:0};
+    sim.resolve(st,e=>events.push(e));
+    assert.equal(events.length,yaw>0?1:0);
+    if(yaw>0)assert.ok(st.vx<0&&events[0].speed>1.5);
+  }
+});

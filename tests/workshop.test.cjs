@@ -448,3 +448,38 @@ test('broken glass and a leaking hydraulic line remain independent of lamps and 
  assert.ok(shop.install('steering'));
  assert.equal(shop.faults()[0].target,'body');
 });
+
+test('the three latest impacts survive reload per car without replaying them or undoing a repair',()=>{
+ const a=garage(),{shop,s}=a;
+ const hit=face=>shop.noteImpact({kind:'traffic',face,closing:19+face,deltaV:7,mass:2060,newFaults:['fl.jam']});
+ for(let i=0;i<4;i++)hit(i);
+ assert.deepEqual(Array.from(shop.impacts,r=>r.face),[3,2,1]);
+ shop.startTrial();hit(0);shop.endTrial();
+ assert.deepEqual(Array.from(shop.impacts,r=>r.face),[3,2,1]);
+ assert.ok(shop.install('body')&&shop.select(1));
+ assert.equal(shop.impacts.length,0);
+ hit(0);assert.ok(shop.save());
+ const b=garage();
+ for(const [k,v] of a.data)b.data.set(k,v);
+ assert.ok(b.shop.resume());
+ assert.equal(b.shop.current,1);assert.equal(b.shop.impacts.length,1);
+ assert.ok(b.shop.select(0));
+ assert.deepEqual(Array.from(b.shop.impacts,r=>r.face),[3,2,1]);
+ assert.equal(b.s.lastHit,null);assert.equal(b.s.jammed,0);
+ assert.ok(b.slot.save());b.shop.repaired();assert.equal(b.shop.impacts.length,0);
+ assert.ok(b.slot.load());assert.equal(b.shop.impacts[0].mass,2060);
+ assert.equal(b.shop.impacts[0].faults,1);assert.ok(!s.lastHit);
+});
+
+test('legacy garage accepts missing impact logs, corrupt logs never replace the current car',()=>{
+ const {shop,data}=garage(),key='lytkarino.workshop.v1';
+ shop.noteImpact({kind:'wall',face:2,closing:17,newFaults:[]});
+ assert.ok(shop.save());
+ const v=JSON.parse(data.get(key)),car=v.bank[0],row=car.impacts[0];
+ for(const invalid of [[{...row,face:55}],[{...row,source:'bad'}],[{...row,closing:-1}],Array(4).fill(row),[null]]){
+  car.impacts=invalid;data.set(key,JSON.stringify(v));
+  assert.ok(!shop.resume());assert.equal(shop.impacts[0].face,2);
+ }
+ delete car.impacts;data.set(key,JSON.stringify(v));
+ assert.ok(shop.resume());assert.equal(shop.impacts.length,0);
+});

@@ -181,7 +181,8 @@ const Impacts=(()=>{
   }
   function strike(st,hit,kind,notify,other){
     const {nx,nz,cx,cz,depth}=hit;
-    const r=st.r||0,dx=st.vx-(other?other.sin*other.v:0),dz=st.vz-(other?other.cos*other.v:0);
+    const r=st.r||0,dx=st.vx-(hit.otherVx??(other?other.sin*other.v:0)),
+      dz=st.vz-(hit.otherVz??(other?other.cos*other.v:0));
     const arm=cz*nx-cx*nz;
     const speed=-(dx*nx+dz*nz+r*arm);
     // A millimetre of clearance can take several frames to close under
@@ -243,7 +244,7 @@ const Impacts=(()=>{
       if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
       const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
       if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,face,prior,narrow,height,...damage,
-        deltaV:j,model:p?.model,mass:p?.mass,initiated:beforeX*nx+beforeZ*nz<-.8,
+        deltaV:j,model:p?.model,mass:p?.mass,trafficId:other?.id,initiated:beforeX*nx+beforeZ*nz<-.8,
         tearAllowed:peak>31&&speed>31});
     }
     return j*invMass;

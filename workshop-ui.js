@@ -79,12 +79,27 @@ const WorkshopUI=(()=>{
     const tyre=s.casings[j],brake=s.brakes[j];
     html+='<div class="mapReading">'+(s.missing&(1<<j)?'Колесо отсутствует':tyre.pressure.toFixed(1).replace('.',',')+' бар · '+
      'Тормоз '+Math.round(brake.temperature)+' °C · Колодки '+pct(brake.wear))+'</div>';
+    const hub=s.hubs[j];
+    if(hub?.arm){
+     const degrees=a=>(a*180/Math.PI).toFixed(1).replace('.',',')+'°';
+     html+='<div class="mapReading">Смещение внутрь '+Math.round(hub.inset*1000)+' мм · Схождение '+
+      degrees(hub.toe)+' · Развал '+degrees(hub.camber)+'</div>';
+    }
    }
    const impact=s.lastHit;
-   if(zone==='all'&&impact?.newFaults){
-    const side=VehicleDiagnostics.faces[impact.face]||'Контакт';
-    html+='<div class="mapReading">Последний удар · '+side+' · '+Math.round(impact.closing*3.6)+
-     ' км/ч сближения<br>Новых замечаний при ударе · '+impact.newFaults.length+'</div>';
+   if(zone==='all'&&shop.impacts.length){
+    const reports=shop.impacts,latest=reports[0];
+    const face=r=>VehicleDiagnostics.faces[r.face]||'Контакт';
+    const source=['Препятствие','Транспорт','На стоянке','Бордюр'];
+    const speed=v=>Math.round(v*3.6)+' км/ч';
+    html+='<details class="impactLog"><summary>История ударов · '+reports.length+
+     '<span>Последний удар · '+face(latest)+' · '+speed(latest)+'</span></summary>';
+    for(const r of reports){
+     html+='<div><b>'+face(r)+' · '+source[r.source]+(r.mass?' · '+Math.round(r.mass)+' кг':'')+'</b>'+
+      '<br>Сближение '+speed(r.closing)+' · Δv '+speed(r.deltaV)+
+      '<br>Новых замечаний при ударе · '+r.faults+'</div>';
+    }
+    html+='</details>';
    }
    if(!z.count)html+='<div class="mapReading">Нет активных замечаний</div>';
    findings.forEach((f,index)=>{

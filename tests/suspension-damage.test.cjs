@@ -158,3 +158,24 @@ test('two moderate hub blows bind a previously bent arm, high blows spare the ru
  damage.restoreWheel(0,2);
  assert.ok(!st.jammed&&!st.hubs[0].toe&&st.hubs[0].rim>0);
 });
+
+test('a seized wheel uses grip on its own side and axle, including in reverse',()=>{
+ for(const i of [0,1,2,3]){
+  const side=i%2?-1:1;
+  function drive(local){
+   const {st,strike,tick}=rig();
+   strike(.97*side,i<2?1.59:-1.38);
+   st.grip=.6;st.gripFront=st.gripRear=.6;
+   st.splitF=st.splitR=0;
+   st[i<2?'splitF':'splitR']=side*(local-.6)*2;
+   tick(60);
+   const drag=st.jamDrag,yaw=st.jamYaw;
+   Object.assign(st,{v:-6,vl:0,r:0,sel:'R'});tick(1,0);
+   return {drag,yaw,reverse:st.r};
+  }
+  const slick=drive(.2),dry=drive(1);
+  assert.ok(Math.abs(dry.drag/slick.drag-5)<1e-8);
+  assert.ok(dry.yaw*side>slick.yaw*side&&slick.yaw*side>0);
+  assert.ok(dry.reverse*side<slick.reverse*side);
+ }
+});

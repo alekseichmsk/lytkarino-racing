@@ -253,7 +253,11 @@ const Touring=(()=>{
     // A seized hub still supports the chassis. Its contact patch slides
     // under load instead of generating a rolling tyre's drive and steering.
     if(t.jammed){
-     const friction=3350*Math.min(1.45,w.load)*Math.min(1.1,s.grip??1);
+     // A trapped wheel slides on its own contact patch, including a
+     // single icy rut or oil stain on only one side of the axle.
+     const mean=(i<2?s.gripFront:s.gripRear)??s.grip??1;
+     const split=(i<2?s.splitF:s.splitR)||0;
+     const friction=3350*Math.min(1.45,w.load)*Math.max(0,Math.min(1.1,mean+side*.5*split));
      jamDrag+=friction;jamYaw+=side*friction*((s.vehicle?.axles?.[i>>1].half??.84)-(s.hubs?.[i]?.inset||0));
      return;
     }

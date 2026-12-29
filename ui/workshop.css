@@ -78,6 +78,11 @@ body.inService > :not(#workshop,#gl,#ldr){visibility:hidden!important}
 #workshop .mapHeading{font-size:16px}
 #workshop .mapHeading button{min-height:34px;font-size:13px;padding:6px 10px}
 #workshop .mapReading{font-size:13px;color:#bed1de;padding:3px 0 6px;line-height:1.5}
+#workshop .impactLog{border:1px solid var(--line);border-radius:8px;margin:4px 0 10px;background:#142530;font-size:13px;line-height:1.5}
+#workshop .impactLog summary{padding:9px 12px;cursor:pointer;color:var(--blue);font-weight:650}
+#workshop .impactLog span{display:block;font-weight:400;color:#d8e5ed}
+#workshop .impactLog div{padding:8px 12px;border-top:1px solid var(--line);color:#bed1de}
+#workshop .impactLog b{color:white}
 #serviceList .finding{color:#d8e5ed;background:#192934;border-color:var(--state);border-radius:0 7px 7px 0;padding:10px 12px;line-height:1.5}
 #serviceList .finding>div{color:var(--state);font-weight:600;font-size:12px}
 #serviceList .finding b{color:#fff;font-size:15px}
