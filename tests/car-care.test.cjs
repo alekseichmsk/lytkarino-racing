@@ -84,11 +84,16 @@ test('glass in both cameras uses one wiper map and separate fog, soil and washer
  });
  G.grade(mats[0],'glass',U);
  const render=C.surfaces(T,G.patch,XM,U,c,new T.Matrix4(),new T.Vector3(0,1,0),0,0,1.6,.85,blades,true);
+ c.zones[3].fog=.57;c.zones[4].fog=.36;c.zones[8].fog=.63;c.grime.archL=.45;
  c.mist=.38;c.film=.4;c.side=.6;c.jet=.55;wx.t=2;render(wx);
  const results=mats.map((m,i)=>{
   const sh={...T.ShaderLib[i?'basic':'standard'],uniforms:{}};
   m.onBeforeCompile(sh);
   assert.match(sh.fragmentShader,/texture2D\(carePaths,q\)/);
+  assert.equal(sh.uniforms.careFog.value.z,.57);
+  assert.equal(sh.uniforms.careFog.value.x,.36);
+  assert.equal(sh.uniforms.careFogCorners.value.z,.63);
+  assert.equal(sh.uniforms.careDeposits.value.x,.45);
   assert.deepEqual(sh.uniforms.careState.value.toArray(),[.4,.6,.38,.55]);
   return sh;
  });
@@ -172,4 +177,65 @@ test('brine reaches the headlights in motion but not while parked and washes off
  s.v=14;
  for(let i=0;i<600;i++)care.engine(s,3,1/60);
  assert.ok(c.equipment.salt>.09);care.wash(6,.1);assert.equal(c.equipment.salt,0);
+});
+
+function moistCabin(){
+ const r=setup(),{s,c,care,wx}=r;
+ Object.assign(s,{on:true,crank:0,v:0,vl:0,rainfall:2,passengerCount:2,acCharge:1});
+ Object.assign(c,{started:true,cabin:17,temperature:45,humidity:.99,mist:.78,wetClothes:.8});
+ for(const zone of c.zones)zone.fog=.78;
+ c.equipment.insideWater=.27;
+ Object.assign(wx,{w:2,fall:1,liquidRate:2});
+ r.run=(sec,hz=60)=>{for(let t=0;t<Math.round(sec*hz);t++)care.engine(s,2,1/hz,false,wx,true);};
+ return r;
+}
+test('demisting separates the windshield, rear grid and side ducts across fixed rates',()=>{
+ for(const hz of [30,60,120]){
+  const r=moistCabin(),{care,c,wx}=r;
+  r.run(1,hz);assert.ok(c.mist>.75);
+  care.defrost();r.run(12,hz);
+  assert.ok(c.mist<.1&&c.zones[3].fog<.18&&c.zones[4].fog>c.mist);
+  assert.equal(wx.blower,1);assert.ok(wx.rearGrid&&r.s.acRunning);
+  assert.equal(c.mist,c.zones[0].fog);
+ }
+});
+test('recirculating moist air retains humidity, losing refrigerant removes compressor drying',()=>{
+ const fresh=moistCabin(),recirc=moistCabin(),leak=moistCabin();
+ for(const r of [fresh,recirc,leak])Object.assign(r.c,{fan:true,blower:2,ac:true,direction:1});
+ recirc.c.recirc=true;leak.s.acCharge=.1;
+ for(const r of [fresh,recirc,leak])r.run(10);
+ assert.ok(fresh.s.acRunning&&!leak.s.acRunning);
+ assert.ok(fresh.c.humidity+.1<recirc.c.humidity&&fresh.c.humidity+.1<leak.c.humidity);
+ assert.ok(fresh.c.zones[4].fog<fresh.c.zones[0].fog);
+});
+test('power loss stops blower and heater wires, washer never clears interior condensation',()=>{
+ const r=moistCabin();r.care.defrost();r.c.battery=0;r.s.chargeRate=0;
+ r.run(4);assert.equal(r.wx.blower,0);assert.ok(!r.wx.rearGrid&&!r.s.acRunning);
+ const fog=r.c.zones.map(z=>z.fog);
+ assert.ok(r.care.spray());r.care.wash(6,.1);
+ assert.deepEqual(r.c.zones.map(z=>z.fog),fog);assert.ok(r.c.mist>.6);
+});
+test('dirt follows loaded tyres, also on a spinning wheel at rest, and freezes before a thaw',()=>{
+ const {s,c,care,tyres}=setup(),g=c.grime;
+ const wx={w:3,fall:1},w=tyres.wheels;
+ for(const t of w)Object.assign(t,{kind:7,spinSpeed:12,depth:.5});
+ w[0].missing=true;w[1].weight=0;w[3].spinSpeed=0;
+ for(let i=0;i<600;i++)care.road(1/60,s,wx,0,w);
+ assert.ok(g.archL>g.mirrorL&&g.mirrorL>0&&g.lamps>0&&g.plate>0&&g.crust>0);
+ assert.equal(g.archR+g.mirrorR,0);
+ const crust=g.crust,lamp=g.lamps,side=g.archL;
+ s.roofCover=1;wx.w=2;care.road(1,s,wx,0,[]);
+ assert.equal(g.lamps,lamp);s.roofCover=0;
+ for(let i=0;i<1200;i++)care.road(1/60,s,wx,0,[]);
+ assert.ok(g.crust<crust&&g.lamps<lamp&&g.archL/side>g.lamps/lamp);
+});
+test('drying leaves mineral spots, interrupted wash retains residue and full wash clears all areas',()=>{
+ const {s,c,care}=setup(),wx={w:0};
+ c.equipment.salt=.85;care.road(1,s,wx,0,[],1);
+ assert.ok(c.grime.spots>.25&&c.film>0);
+ const dirty=c.grime.spots;
+ care.wash(1.5,.1);care.stopBay();
+ assert.ok(c.grime.spots<dirty&&c.grime.spots>0);
+ care.wash(6,.1);
+ assert.ok(Object.values(c.grime).every(x=>x===0));assert.equal(c.equipment.salt,0);
 });

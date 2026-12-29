@@ -19,7 +19,7 @@ const VehicleSave=(()=>{
    return {version:2,kit,service:[],...(service?{modules:s.modules}:{}),...(powertrain?{mechanics:s.mechanics??powertrain.fresh()}:{}),booster:s.booster??1,roadWater:pits?.fill.x??0,roadIce:pits?.fill.z??0,
     environment:{snowMode:wx.snowMode||0,slush:s.slush??0,frozenSlush:s.frozenSlush??0,windowOpen:!!s.windowOpen,windowGap:s.windowGap??0,
      rainfall:s.rainfall??(wx.w===1||wx.w===2?wx.w:0),flurry:s.flurry??(wx.w===3?1:0)},
-    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),zones:c.zones.map(z=>({...z})),
+    blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),grime:{...c.grime},zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:snowRow(pack.body),
     snowPanels:Array.from({length:4},(_,i)=>snowRow(pack.panels?.[i])),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
@@ -45,6 +45,10 @@ const VehicleSave=(()=>{
     const t=v.roadTemp;
     v={...v,care:{...v.care,auxC:t,packC:t,damperC:t}};
    }
+   if(!Object.hasOwn(v,'grime')&&v.zones.every(z=>z&&!Object.hasOwn(z,'fog'))){
+    const grime={archL:0,archR:0,mirrorL:0,mirrorR:0,lamps:0,plate:0,spots:0,crust:0};
+    v={...v,grime,zones:v.zones.map(z=>({...z,fog:v.care.mist}))};
+   }
    if(v.zones.length!==6)return v;
    const zones=[...v.zones,...Array.from({length:4},()=>({...v.zones[1]}))];
    return {...v,zones,care:{screenSnow:0,sillSnow:0,...v.care},
@@ -69,7 +73,7 @@ const VehicleSave=(()=>{
     ['auxC','packC','damperC'].every(k=>between(v.care[k],-80,125))&&
     fraction(v.blades,'wear heat damage')&&fraction(v.care,'wetClothes screenSnow sillSnow')&&
     Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
-    v.zones.every(z=>fraction(z,'ice water inside'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
+    Object.values(v.grime).every(unit)&&v.zones.every(z=>fraction(z,'ice water inside fog'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
@@ -155,6 +159,7 @@ const VehicleSave=(()=>{
    wx.bladeWear=data.blades.wear;wx.motorHeat=data.blades.heat;wx.cutout=data.blades.cutout;wx.linkDamage=data.blades.damage;
    wx.glass?.clear();wx.surface?.reset?.();
    Object.assign(care.c,data.care,{cycles:0,jet:0,delay:0,wet:0,overflow:0});
+   Object.assign(care.c.grime,data.grime);
    finish.fromArray(data.dirt);
    [pack.body.loose,pack.body.packed,pack.body.ice]=data.snow;
    pack.body.snowCover=Math.min(1,pack.body.loose+.92*pack.body.packed);

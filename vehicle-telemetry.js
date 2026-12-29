@@ -17,6 +17,7 @@ const VehicleTelemetry=(()=>{
    engineNm:s.engineNm,ratio:s.driveRatio,diffLock:s.lockedDiff,fordM:s.fordDepth,
    mechanics:s.mechanics?{...s.mechanics,axles:s.mechanics.axles.slice()}:null,
    boost:s.boost,abs:s.abs,tc:s.tc,dsc:s.dsc,absFault:s.absFault,impact:s.lastHit,crushM:s.crush?{...s.crush}:null,
+   grime:{...c.grime},humidity:c.humidity,recirc:c.recirc,blower:wx.blower,airDirection:c.direction,acRunning:!!s.acRunning,
    equipment:{...c.equipment},lightTransmission:s.lensTransmission,
    windowGap:s.windowGap,doorGap:s.doorGap,brokenWindow:s.brokenWindow,suspensionNoise:s.suspensionNoise,rattle:s.rattle,
    windMS:[s.windX,s.windZ],cover:s.roofCover,blizzard:s.blizzard,slush:s.slush,frozenSlush:s.frozenSlush||0,fall:wx.fall,

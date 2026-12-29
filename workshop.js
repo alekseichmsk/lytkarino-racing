@@ -195,6 +195,7 @@ const Workshop=(()=>{
    else{
     repair();fluids.refuel();s.modules=EngineService.fresh();parts=fresh();current=id;owned|=1<<id;bind();
     const air=s.brakeAmbient??19;
+    care.cleanCar(air);wx.stuck=false;wx.glass?.clear();wx.surface?.reset?.();
     Object.assign(care.c,{started:false,temperature:air,battery:1,oilTemp:air,gearTemp:air,auxC:air,packC:air,damperC:air});
     for(const tyre of s.casings||[])tyre.heat=air;
    }

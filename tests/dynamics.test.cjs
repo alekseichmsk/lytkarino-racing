@@ -60,6 +60,11 @@ test('soil builds up on the affected side and rain leaves a temporary water film
   for(let i=0;i<240;i++)tour.soil(mask,w,2,20,1/60);
   assert.ok(mask.x>.3&&mask.y<.03&&mask.z===1);
   tour.soil(mask,w,0,0,40);assert.equal(mask.z,0);
+  const dirt=mask.x;
+  tour.soil(mask,[{weight:0,spinSpeed:15,sf:4}],2,0,10,0);
+  assert.equal(mask.x,dirt);assert.equal(mask.z,0);
+  tour.soil(mask,[],2,0,10,1);
+  assert.ok(mask.x<dirt&&mask.z===1);
 });
 test('signals never give conflicting greens and include clearance and preparation',()=>{
   const l={off:-17},phase=t=>traffic.phase(l,0,t);

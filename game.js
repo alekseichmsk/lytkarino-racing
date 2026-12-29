@@ -1828,9 +1828,10 @@ const winterStart=new URLSearchParams(Q).has('winterdrive')&&!demo&&!/[?&](?:tst
 const nightStart=new URLSearchParams(Q).has('nightdrive')&&!winterStart&&!demo&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
 const streetStart=new URLSearchParams(Q).has('streets')&&!demo&&!winterStart&&!nightStart&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
 const coldStart=new URLSearchParams(Q).has('coldstart')&&!demo&&!streetStart&&!winterStart&&!nightStart&&!/[?&](?:on|tst=|dyno|trial|shop|hood)\b/.test(Q);
-const DEMO0=demo||streetStart||winterStart||nightStart||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
+const climateStart=new URLSearchParams(Q).has('climate')&&!coldStart&&!streetStart&&!winterStart&&!nightStart&&!demo&&!/[?&](?:tst=|dyno|trial|shop|hood)/.test(Q);
+const DEMO0=climateStart||demo||streetStart||winterStart||nightStart||new URLSearchParams(Q).has('on');const st={x:best[0][0]+Math.sin(h0)*8-Math.cos(h0)*off,z:best[0][1]+Math.cos(h0)*8+Math.sin(h0)*off,h:h0,vx:0,vz:0,r:0,v:0,vl:0,steer:0,thr:0,brk:0,g:0,rpm:800,rev:false,shift:0,along:0,alat:0,road:true,hb:0,sel:'D',mode:1,abs:0,tc:0,dsc:0,absOn:true,basOn:true,ebdOn:true,dscOn:true,tcOn:true,on:DEMO0,crank:0,ind:0,haz:false,cruise:0,hud:false,autohold:true,hillOn:true,held:false,epb:false,launch:0,pdc:9};
 if(streetStart)Object.assign(st,{x:173,z:-129.6,h:Math.PI/2});
-if(coldStart)Object.assign(st,{sel:'P',epb:true,rpm:0});
+if(coldStart||climateStart)Object.assign(st,{sel:'P',epb:true,rpm:climateStart?800:0});
 const start=JSON.parse(JSON.stringify(st));
 // road lookup grid (for grip)
 // per-surface physics: [grip dry, grip wet, rolling-resistance factor, soft-ground drag factor, bump amplitude m] for asphalt, plitka, gravel, dirt, grass
@@ -1839,6 +1840,11 @@ function segD(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz||1;let t=((
 function onRoad(x,z){return roads.covers(x,z,.8);}
 const parkedShapes=new WeakMap(PCAR.L.map(car=>[car[4],car]));
 const care=CarCare.create(street.U.soiling.value);
+if(climateStart){
+ Object.assign(care.c,{cabin:17,humidity:.99,wetClothes:.8,mist:.78,temperature:45,started:true});
+ care.c.equipment.insideWater=.27;
+ for(const z of care.c.zones)z.fog=.78;
+}
 const fluids=VehicleFluids.create(st);
 const engineService=EngineService.create(st,care,fluids);
 const fluidStains=VehicleFluids.stains(THREE,S,mobile,onRoad);
@@ -2294,6 +2300,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  if(!DYNO&&!trial.active)window.__roadTraces?.step(st,tyres.wheels,traffic.cars,pits,WX.w,dt);
  if(!DYNO)window.__wheelTrails?.tick(tyres,WX.w,dt,st.free);
  if(!DYNO)pack.bodyStep?.(WX.w,dt,st);
+ if(!DYNO)tour.deposits?.(dt);
  if(!DYNO)WX.air?.step(WX.w,dt,st,traffic.cars,pack.field,DRS.level);
  window.__rideMotion?.step(st,dt,tour.mech.ride);
  window.__vehicleLog?.tick(dt);
@@ -2616,7 +2623,11 @@ mirror(.2,.05,[0,1.42,-.452],0,[0,1.4,-.3],Math.PI,28);
 mirror(.2,.1,[-1.0,1.0,-.668],-.25,[-1.06,1.0,-.75],Math.PI-.3,40);
 mirror(.2,.1,[1.0,1.0,-.668],.25,[1.06,1.0,-.75],Math.PI+.3,40);
 MIR.forEach((o,i)=>{o.c.far=(i?110:90)*(mobile?.6:1);o.c.updateProjectionMatrix();o.side=i>0;});const mirrorFrustum=new THREE.Frustum(),mirrorVP=new THREE.Matrix4();let mfr=0,mrr=0;function renderMirrors(){mfr++;if(GSET.mir==0)return;
- for(let i=1;i<MIR.length;i++)MIR[i].mesh.material.color?.setScalar(1-.68*care.c.equipment.mirrorIce);const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
+ for(let i=1;i<MIR.length;i++){
+  const g=care.c.grime;
+  MIR[i].mesh.material.color?.setScalar((1-.68*care.c.equipment.mirrorIce)*(1-.62*(i===1?g.mirrorL:g.mirrorR)));
+ }
+ const LOWM=GSET.preset==='low';const presetInterval=mobile||LOWM?3:GSET.preset==='medium'?2:1;
  const rateInterval=(GSET.mrate|0)>=2?2:1;
  const interval=/[?&]mfull(?:=|&|$)/.test(Q)?rateInterval:
   (mobile?(rateInterval===1?2:3)+Math.floor(DRS.level/2):Math.max(presetInterval,rateInterval,1+Math.floor(DRS.level/2)));
@@ -2978,7 +2989,7 @@ setTimeout(()=>{const i=document.getElementById('info');if(i)i.style.opacity='0'
 // ---------- weather: rain / heavy rain, wet road, windshield droplets, wipers (BMW stalk modes incl. auto rain sensor) ----------
 const WX={w:+((/[?&]rain(=(\d))?/.exec(Q)||[0,0,0,'0'])[2]||(/[?&]rain/.test(Q)?1:0)),wm:/[?&]wip=(\d)/.test(Q)?+/[?&]wip=(\d)/.exec(Q)[1]:4,mu:1,a:0,from:0,cyc:0,intT:0,drops:0,ws:null,blades:[],t:0};
 WX.snowMode=Math.max(0,['auto','dry','wet','graupel'].indexOf(new URLSearchParams(Q).get('flakes')));
-WX.w=Q.includes('snow')?3:coldStart||Q.includes('iceRoad')?4:Math.min(2,WX.w);
+WX.w=climateStart?2:Q.includes('snow')?3:coldStart||Q.includes('iceRoad')?4:Math.min(2,WX.w);
 const winterScene=CityWeather.winter(THREE,S,mobile,roads,street.U);
 if(!canvasMode){
  WX.air=RoadAir.create(THREE,S,mobile,roads,street.U,nightCity?.nearby);
@@ -3401,6 +3412,7 @@ setTimeout(gsetApply,0);
   ['Дворники',()=>wiperMode((WX.wm+1)%5),()=>WX.wm>0,()=>WX.linkDamage>=1?'Нужен ремонт':['Выкл','Интервал','Медленно','Быстро','Авто'][WX.wm]],
   ['Омыватель',washer,()=>care.c.cycles>0,()=>WX.linkDamage>=1?'Нужен ремонт':care.c.frozen?'Щётки во льду':care.c.washerFrozen?'Замёрз':care.c.cycles?'Очистка':fluids.wash()?'Промыть':'Бачок пуст',true],
   ['Окно водителя',()=>st.windowOpen=!st.windowOpen,()=>!!st.windowOpen,()=>st.windowOpen?'Открыто':'Закрыто'],
+  ['Осушить стёкла',()=>care.defrost(),()=>care.c.fan&&care.c.blower===3&&!care.c.recirc&&care.c.direction===0&&care.c.electric&&care.c.rearHeat,()=>st.on?'Макс. обдув и нагрев':'После запуска',true],
   ['Обдув',defog,()=>care.c.fan,()=>care.c.fan?'Включён':'Выключен',true],
   ['Обогрев лобового',()=>care.c.electric=!care.c.electric,()=>care.c.electric,()=>care.c.electric?'Включён':'Выключен'],
   ['Обогрев заднего',()=>care.c.rearHeat=!care.c.rearHeat,()=>care.c.rearHeat],
@@ -3847,7 +3859,7 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
   return false;
  },clearDrivingInput,setChase,chasing:()=>chase,setGear,shapes:()=>window.__fleetShapes,
  ready:id=>id===0||!canvasMode&&!!window.__fleetShapes?.[Workshop.cars[id].shape],
- preview:new URLSearchParams(Q).has('shop'),autoResume:!coldStart&&!streetStart&&!winterStart&&!nightStart&&!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
+ preview:new URLSearchParams(Q).has('shop'),autoResume:!climateStart&&!coldStart&&!streetStart&&!winterStart&&!nightStart&&!DYNO&&!TST&&!demo&&!/[?&](on|hood|trial)(?:&|$)/.test(Q)});
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'),rideMotion);
 if(canvasMode)R.bind({C,lights:LIGHTS,traffic,pack,trial,parked:PCAR.L,lamps,st,WX,car,cam,dispC,tour,PED,

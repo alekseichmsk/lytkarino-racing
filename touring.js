@@ -291,12 +291,17 @@ const Touring=(()=>{
  function soil(mask,wheels,weather,speed,dt,exposure=1){
   const rain=exposure>0&&(weather===1||weather===2);
   mask.z=sat(mask.z+dt*(rain?.43:-.036));
-  if(speed<.5)return;
+  if(rain){
+   const rinse=Math.exp(-.006*exposure*weather*dt);
+   mask.x*=rinse;mask.y*=rinse;
+  }
   for(let i=0;i<4;i++){
-   const w=wheels[i];if(w.missing)continue;
+   const w=wheels[i];if(!w||w.missing||w.weight===0)continue;
+   const motion=Math.max(speed,Math.min(16,Math.abs(w.spinSpeed||0)));
+   if(motion<.5)continue;
    const key=i%2?'y':'x',loose=w.sf>1;
    const rate=loose?(rain?.005:.0018):weather>=3?.00032:rain?.00012:.000012;
-   const gain=dt*speed*rate*(1+.87*w.spin+1.1*w.depth)*.5;
+   const gain=dt*motion*rate*(1+.87*(w.spin||0)+1.1*(w.depth||0))*.5;
    mask[key]=sat(mask[key]+gain);
    mask.w+=(Number(weather>=3)-mask.w)*sat(gain*4);
   }
@@ -529,7 +534,7 @@ const Touring=(()=>{
      }
     }
    }
-   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · Включите обдув в меню':'');
+   const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · В меню нажмите «Осушить стёкла»':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
    const msg=clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidOverheat?'Двигатель перегрет':s.fluidStop==='oil'?'Двигатель остановлен · нет давления масла':s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
@@ -618,7 +623,7 @@ const Touring=(()=>{
    car.rotation.set(0,s.h,s.roll,'YXZ');
    car.position.y+=s.lift;
    if(s.landing){landing(s.landing);s.landing=null}
-   soil(finish,tyres.wheels,WX.w,s.free?0:speed,dt,WX.fall);
+
    if(trial.active){if(mode)startTrial();watch.hidden=hud.hidden=true;return}
    watch.hidden=!film.available||!!window.__PLY?.foot;
    bag.hidden=!s.bag||chasing();atmosphere(dt);film.record(clock);play(dt,speed);peer.tick();
@@ -808,6 +813,11 @@ const Touring=(()=>{
   }
   return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
+   deposits(dt){
+    const v=Math.hypot(s.v,s.vl),previous=finish.z;
+    soil(finish,s.free?[]:tyres.wheels,WX.w,v,dt,WX.fall);
+    care.road(dt,s,WX,v,tyres.wheels,Math.max(0,previous-finish.z));
+   },
    physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels);
     if(WX.linkDamage>=1||mech.wheels.some(w=>w.wear>=1)||s.mechanics?.hydrolock||s.mechanics?.wear>=.95||s.mechanics?.clutchWear>=.9)document.getElementById('restoreCar').hidden=false;if(trial.active){if(!s.missing&&!s.jammed)s.tyreF=s.tyreR=1;s.limit=s.free?0:s.missing?.44:1;s.rwd=s.fwd=false}}};
  }

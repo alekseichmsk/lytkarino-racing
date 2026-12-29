@@ -264,3 +264,15 @@ test('auxiliary, traction and damper temperatures stay with each car and migrate
  assert.ok(slot.valid(data)&&slot.restore(data));assert.equal(care.c.packC,-9);
  assert.equal(care.c.damperC,-9);assert.equal(care.c.auxC,-9);
 });
+test('garage separates grime and pane fog by car and validates old and incomplete climate saves',()=>{
+ const {slot,care,shop}=garage(),c=care.c;
+ c.grime.plate=.8;c.grime.archL=.37;c.zones[5].fog=.6;c.mist=c.zones[0].fog=.41;
+ assert.ok(shop.select(1));assert.equal(c.grime.plate+c.zones[5].fog,0);
+ assert.ok(shop.select(0));assert.equal(c.grime.plate,.8);assert.equal(c.zones[5].fog,.6);
+ const saved=slot.snapshot();
+ saved.grime.archL=1.2;assert.ok(!slot.restore(saved));assert.equal(c.grime.archL,.37);
+ delete saved.grime;assert.ok(!slot.valid(saved));
+ for(const z of saved.zones)delete z.fog;
+ assert.ok(slot.valid(saved)&&slot.restore(saved));
+ assert.equal(c.grime.plate,0);assert.ok(c.zones.every(z=>z.fog===.41));
+});
