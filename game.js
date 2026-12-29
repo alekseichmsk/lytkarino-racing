@@ -1575,12 +1575,17 @@ function x5Fallback(error){
  procShow(true);cabPH.forEach(o=>o.visible=true);XM.fail=1;XM.ready=true;
 }
 if(loadX5Model){
- const deadline=setTimeout(()=>{
+ // The first city render can block the main thread longer than the
+ // download itself. Only count ticks during which the loader could run.
+ let remaining=60;
+ const deadline=setInterval(()=>{
+  if(--remaining>0)return;
+  clearInterval(deadline);
   if(!XM.ready)x5Fallback(new Error('Vehicle download timed out'));
- },30000);
+ },500);
  const ld=new THREE.GLTFLoader();if(window.MeshoptDecoder)ld.setMeshoptDecoder(MeshoptDecoder);
  ld.load('models/x5.glb',gl=>{
-  clearTimeout(deadline);
+  clearInterval(deadline);
   if(XM.fail)return;
   const root=gl.scene;const N={};
   root.traverse(o=>{if(o.name)N[o.name]=N[o.name]||o;});
@@ -1681,7 +1686,7 @@ if(loadX5Model){
   root.traverse(o=>{if(o.isMesh&&/^Body/.test(o.name))o.layers.enable(4)});
   XM.ok=1;XM.ready=true;
   console.log('X5 model loaded in',(performance.now()-XM.t0).toFixed(0),'ms');
- },undefined,error=>{clearTimeout(deadline);if(!XM.ready)x5Fallback(error);});
+ },undefined,error=>{clearInterval(deadline);if(!XM.ready)x5Fallback(error);});
 }
 // ---------- cabin look: PMREM room environment for reflections, procedural leather grain normal, window fill + night ambient lights ----------
 const CABX={};{try{if(THREE.RoomEnvironment&&!(GSET.preset==='low'||mobile)){const pm=new THREE.PMREMGenerator(R);CABX.env=pm.fromScene(new THREE.RoomEnvironment(),.04).texture;pm.dispose();}}catch(e){}

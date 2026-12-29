@@ -9,7 +9,7 @@ from vehicle_smoke import LocalFiles
 
 def smoke(browser, origin, output):
     page = browser.new_page(viewport=dict(width=844, height=390), has_touch=True, is_mobile=True)
-    page.set_default_timeout(120_000)
+    page.set_default_timeout(240_000)
     errors = []
     page.on("pageerror", lambda e: (errors.append(str(e)), print(e, flush=True)))
     page.on("console", lambda m: (errors.append(m.text),print(m.text[:600],flush=True)) if m.type == "error" else None)
@@ -18,6 +18,8 @@ def smoke(browser, origin, output):
     }))""")
     page.goto(origin+"?coldstart&chase&gq=low&notraffic", wait_until="domcontentloaded")
     run, wait = page.evaluate, page.wait_for_function
+    wait("window.__G?.XM?.ready")
+    assert not run("!!__G.XM.fail"), "Detailed X5 unavailable"
     wait("""window.__G?.XM?.cabOk && __G.XM.ready && window.__WX?.ws
          && __ST.brakes && __WX.t>.3 && !document.getElementById('ldr')""")
 
@@ -65,6 +67,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    ThreadingHTTPServer.request_queue_size=128
     with ThreadingHTTPServer(("127.0.0.1", 0), LocalFiles) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:

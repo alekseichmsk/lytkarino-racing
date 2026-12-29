@@ -77,3 +77,29 @@ test('launcher, fallback and shader modules are supplied before their consumers'
  assert.equal(alternative.pathname,home.pathname);
  assert.equal(alternative.searchParams.get('render'),'canvas');
 });
+
+test('city render stalls do not consume the X5 timeout, network failures still release startup',()=>{
+ const source=read('game.js'),code=source.slice(source.indexOf('function x5Fallback('),source.indexOf('// ---------- cabin look:'));
+ assert.ok(code.includes("ld.load('models/x5.glb'"));
+ function rig(){
+  const XM={ready:false},cabPH=[{visible:false}];
+  let timer,failed,loaded;
+  const id={};
+  class GLTFLoader{
+   load(path,ok,progress,fail){loaded=ok;failed=fail;}
+  }
+  runInNewContext(code,{loadX5Model:true,XM,cabPH,procShow(){},console:{warn(){}},
+   THREE:{GLTFLoader},window:{},setInterval(fn,ms){assert.equal(ms,500);timer=fn;return id;},
+   clearInterval(key){assert.equal(key,id);timer=null;}});
+  return {XM,cabPH,tick:()=>timer(),failed,loaded,active:()=>!!timer};
+ }
+ const slow=rig();
+ // A single delayed callback after the main thread unblocks is just one tick.
+ slow.tick();assert.ok(!slow.XM.ready&&slow.active());
+ for(let i=1;i<59;i++)slow.tick();
+ assert.ok(!slow.XM.ready);slow.tick();
+ assert.ok(slow.XM.ready&&slow.XM.fail&&!slow.active()&&slow.cabPH[0].visible);
+ slow.loaded(null); // A late success cannot replace a running fallback.
+ const broken=rig();broken.failed(new Error('offline'));
+ assert.ok(broken.XM.ready&&!broken.active());
+});
