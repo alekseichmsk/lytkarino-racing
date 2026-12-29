@@ -48,7 +48,7 @@ const VehicleTelemetry=(()=>{
  function create(s,tyres,care,fluids,wx,enabled,motion){
   const box=document.createElement('output');
   box.id='vehicleTelemetry';
-  box.style.cssText='position:fixed;top:calc(47px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));background:#08111cec;color:#e2f0f8;font:11px/1.45 monospace;white-space:pre;padding:9px 12px;border-radius:9px;pointer-events:none;z-index:34;max-width:94vw;overflow:hidden';
+  box.style.cssText='position:fixed;top:calc(47px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));background:#08111cec;color:#e2f0f8;font:11px/1.45 monospace;padding:9px 12px;border-radius:9px;pointer-events:none;z-index:34;max-width:94vw;box-sizing:border-box;white-space:pre-wrap;overflow:hidden';
   box.hidden=!enabled;document.body.append(box);
   const log=new Array(1200);
   let count=0,clock=0,next=0,lastDraw=0;
@@ -69,8 +69,11 @@ const VehicleTelemetry=(()=>{
    const rows=f.wheels.map(w=>[w.wheel,String(n(w.loadN)).padStart(5),w.bar.toFixed(1),
     String(n(w.brakeC)).padStart(3),String(n(w.torqueNm)).padStart(4),
     String(pct(w.hydro)).padStart(3),w.missing?'×':w.jam?'КЛИН':w.lock?'БЛОК':w.abs?'ABS':''].join(' '));
+   const stats=f.frameStats;
    box.textContent=[
     f.frameStats?.samples?'Кадр '+n(f.frameStats.median)+' мс · p95 '+n(f.frameStats.p95)+' · CPU '+n(f.frameStats.cpuMs)+(f.frameStats.gpuMs==null?'':' · GPU '+n(f.frameStats.gpuMs)):'',
+    stats?.samples&&stats.width?'Рендер '+stats.width+'×'+stats.height+' · DRS '+stats.level+'/5'+
+     (stats.heapMB==null?'':' · JS '+stats.heapMB+' МБ'):'',
     n(f.speedKmh)+' км/ч   '+n(f.massKg)+' кг   '+(f.accel||0).toFixed(1)+' м/с²',
     n(f.rpm)+' об/мин   '+n(f.engineNm)+' Н·м   КПП '+n(f.gearbox)+'°   Масло '+n(f.oil)+'°',
     '   Нагр.Н бар  °C  Н·м  Аква%',

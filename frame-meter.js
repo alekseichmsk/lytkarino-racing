@@ -1,8 +1,8 @@
 // Fixed storage, optional asynchronous GPU timers. Never force GPU completion.
 const FrameMeter=(()=>{
  function create(renderer,canvas){
-  const values=new Float32Array(180);
-  const stats={samples:0,median:0,p95:0,cpuMs:0,gpuMs:null,heapMB:null,calls:0,triangles:0,level:0};
+  const values=new Float32Array(180),ordered=new Float32Array(values.length);
+  const stats={samples:0,median:0,p95:0,cpuMs:0,gpuMs:null,heapMB:null,calls:0,triangles:0,level:0,width:0,height:0,textures:0,geometries:0};
   let counting=false,index=0,stamp=0,cpu=0,gl,ext,pending,active,frames=0;
   function reset(){
    if(pending&&!gl.isContextLost())gl.deleteQuery(pending);
@@ -33,9 +33,14 @@ const FrameMeter=(()=>{
    if(!ready||!(ms>0)||!Number.isFinite(ms))return;
    values[index++%values.length]=ms;cpu+=performance.now()-stamp;frames++;
    if(frames<15)return;
-   const count=stats.samples=Math.min(values.length,index),a=values.slice(0,count).sort();
-   stats.median=a[(count-1)>>1];stats.p95=a[Math.ceil(.95*count)-1];
+   const count=stats.samples=Math.min(values.length,index);
+   ordered.set(values);
+   if(count===values.length)ordered.sort();
+   else ordered.subarray(0,count).sort();
+   stats.median=ordered[(count-1)>>1];stats.p95=ordered[Math.ceil(.95*count)-1];
    stats.level=level;stats.cpuMs=cpu/frames;frames=cpu=0;
+   stats.width=renderer.domElement?.width||0;stats.height=renderer.domElement?.height||0;
+   stats.textures=renderer.info?.memory?.textures||0;stats.geometries=renderer.info?.memory?.geometries||0;
    stats.calls=renderer.info?.render?.calls||0;stats.triangles=renderer.info?.render?.triangles||0;
    stats.heapMB=performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576):null;
   }

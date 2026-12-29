@@ -188,15 +188,17 @@ const Potholes=(()=>{
     });
     const mesh=new T.Mesh(g,mat);
     mesh.name='Road depressions';mesh.frustumCulled=false;mesh.userData.__noc=true;scene.add(mesh);
-    let gx,gz;
+    const covered=new Uint8Array(cap);
+    let gx,gz,refreshLoss=false;
     function move(x,z){
       const ax=Math.floor(x/(step*4))*4-6,az=Math.floor(z/(step*4))*4-6;
       if(gx===ax&&gz===az)return;
-      gx=ax;gz=az;origin.set(ax*step,az*step);
+      gx=ax;gz=az;refreshLoss=true;origin.set(ax*step,az*step);
       data.fill(0);cells.length=0;let v=0;
       for(let j=0;j<size;j++)for(let i=0;i<size;i++){
         const p=holes.cell(ax+i,az+j);
         if(!p)continue;
+        covered[cells.length]=road.roof?.(p.x,p.z)?1:0;
         cells.push(p);data.set([p.a,p.b,p.c,p.d],(j*size+i)*4);
         for(const r of rings)for(let k=0;k<slices;k++){
           const a=k*2*Math.PI/slices,u=Math.cos(a),v0=Math.sin(a),s=r*edge(u,v0);
@@ -238,12 +240,26 @@ const Potholes=(()=>{
     }
     function tick(st,w,dt,rain,depth){
       move(st.x,st.z);
-      const stride=rings.length*slices;
-      for(let i=0;i<cells.length;i++){
-        const p=cells[i],loss=road.roof?.(p.x,p.z)?1:Math.fround(local.get(p)||0);
-        if(displaced.array[i*stride]===loss)continue;
-        displaced.array.fill(loss,i*stride,(i+1)*stride);
-        displaced.needsUpdate=true;
+      if(refreshLoss||local.size){
+        // The roof mask is static within the streamed window. Flush the
+        // last depleted cells once more when rain fills them or a trip resets.
+        refreshLoss=local.size>0;
+        const stride=rings.length*slices,range=displaced.updateRange;
+        let first=cells.length,last=-1;
+        for(let i=0;i<cells.length;i++){
+          const loss=covered[i]||Math.fround(local.get(cells[i])||0);
+          if(displaced.array[i*stride]===loss)continue;
+          displaced.array.fill(loss,i*stride,(i+1)*stride);
+          first=Math.min(first,i);last=i;
+        }
+        if(last>=0){
+          // Keep pending writes if the renderer skipped this pass.
+          const start=first*stride,end=(last+1)*stride;
+          const pending=range.count>0?range.offset+range.count:0;
+          range.offset=pending?Math.min(range.offset,start):start;
+          range.count=Math.max(pending,end)-range.offset;
+          displaced.needsUpdate=true;
+        }
       }
       if(dt)advance(st,w,dt,rain);
       fill.y=w===3?Math.max(0,depth-.028):0;

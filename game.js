@@ -3077,7 +3077,7 @@ function blendSky(){
   GND.U.uWet.value=wet(0,.6,1);
   const L=WX.L;
   L.visible=w>0;
-  L.geometry.setDrawRange(0,2*Math.round(WX.N*.5*w*GSET.rain));
+  L.geometry.setDrawRange(0,CityWeather.rainVertices(WX.N,w,GSET.rain,DRS.level));
   L.material.uniforms.uL.value=wet(.7,.85,1.15);
   L.material.uniforms.uA.value=wet(.18,.31,.51)*(1-.14*night);
  }
@@ -3088,7 +3088,7 @@ function weatherApply(){
  street.U.winter.value=w===3?1:w===4?2:0;
  GND.U.uWet.value=[0,.6,1,0,.2][w];
  WX.L.visible=rain>0;
- WX.L.geometry.setDrawRange(0,Math.round((rain===2?WX.N:WX.N*.5)*GSET.rain)*2);
+ WX.L.geometry.setDrawRange(0,CityWeather.rainVertices(WX.N,rain,GSET.rain,DRS.level));
  WX.L.material.uniforms.uL.value=rain===2?1.15:.85;
  WX.L.material.uniforms.uA.value=(rain===2?.51:.31)*(t===2?.86:1);
  if(w){
@@ -3150,7 +3150,7 @@ function weatherTick(dt){dt=Math.max(0,Math.min(dt||0,.1));if(!(WX.cyc>0))WX.cyc
  const strength=st.rainfall??w;
  L.visible=strength>.01&&WX.w<3;
  if(L.visible){
-  L.geometry.setDrawRange(0,Math.round(WX.N*.5*Math.min(2,strength)*GSET.rain)*2);
+  L.geometry.setDrawRange(0,CityWeather.rainVertices(WX.N,strength,GSET.rain,DRS.level));
   L.material.uniforms.uA.value=(.23+.14*strength)*(tod===2?.86:1);
  }
  snowbanks.tick(WX.w,st,dt);

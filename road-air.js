@@ -254,7 +254,7 @@ const RoadAir=(()=>{
         }
       }
       shafts.instanceCount=k;beams.visible=k>0;
-      if(k)source.needsUpdate=true;
+      if(k){source.updateRange.count=k*4;source.needsUpdate=true;}
     }
     const center=new T.InstancedBufferAttribute(new Float32Array(dust.pool.length*4),4);
     const param=new T.InstancedBufferAttribute(new Float32Array(dust.pool.length*3),3);
@@ -311,7 +311,9 @@ const RoadAir=(()=>{
         center.setXYZW(i,p.x,p.y,p.z,p.width*(1+age*1.7));
         param.setXYZ(i++,p.phase,age,p.opacity);
       }
-      sprites.instanceCount=i;center.needsUpdate=param.needsUpdate=true;
+      sprites.instanceCount=i;
+      center.updateRange.count=i*4;param.updateRange.count=i*3;
+      center.needsUpdate=param.needsUpdate=true;
     }
     return {step:dust.step,render,mist,beams,trails,reset:dust.reset};
   }

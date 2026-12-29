@@ -366,7 +366,8 @@ const CityTraffic=(()=>{
       for(const a of cars){
         if(a.plow){a.lowered=sim.winter===3;a.salting=!!sim.winter;}
         if(t<a.hazardUntil)a.target=0;
-        if(a.kick){
+        const settling=!!a.kick;
+        if(settling){
           a.kick.t+=dt;
           if(a.kick.t<.62)a.target=0;
           if(a.kick.t>1.8)a.kick=null;
@@ -386,7 +387,9 @@ const CityTraffic=(()=>{
           a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):a.plow?a.e.next[0]:choose(a.e);
         }
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
-        pose(a);
+        // Queued vehicles still make decisions, accrue wait time and
+        // receive impacts. Only skip re-evaluating an identical lane pose.
+        if(a.s!==s||a.lane!==lane||a.e!==e||settling)pose(a);
         const obstacle=(a.v||a.lane!==lane||a.kick)&&blocked(a,st,x,z,h);
         if(obstacle){
           const {b,hit}=obstacle;
@@ -547,6 +550,7 @@ const CityTraffic=(()=>{
     const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
     const fleet=kit?.geometry&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile,kit.wet);
     if(fleet)all.push(...fleet.meshes);
+    const luminous=[flares,bulbs,spill];
     let truck;
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
@@ -639,15 +643,18 @@ const CityTraffic=(()=>{
         o.visible=!!o.count;
         if(!o.count)continue;
         if(o.geometry.attributes.snowLoad){
+          o.geometry.attributes.crush.updateRange.count=o.count*4;
+          o.geometry.attributes.snowLoad.updateRange.count=o.count;
           o.geometry.attributes.crush.needsUpdate=true;
           o.geometry.attributes.snowLoad.needsUpdate=true;
         }
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
       fleet?.upload();
-      if(flares.count)flares.instanceColor.needsUpdate=true;
-      if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
-      if(spill.count)spill.instanceColor.needsUpdate=true;
+      for(const o of luminous)if(o.count){
+        o.instanceColor.updateRange.count=o.count*3;
+        o.instanceColor.needsUpdate=true;
+      }
       sim.stats.visible=shadow.count-sim.stats.parkedFleet;
     };
   }

@@ -3,6 +3,12 @@ const CityWeather=(()=>{
   const names=['Ясно','Дождь','Ливень','Снег','Гололёд'];
   const speed=[1,.89,.74,.61,.46];
   const rain=w=>w===1||w===2?w:0;
+  // Keep the same prefix of the existing random buffer when load changes.
+  // This only controls rendering. Tyres, glass and sound use the actual rain.
+  const rainBudget=[1,.92,.8,.68,.56,.46];
+  function rainVertices(capacity,strength,quality,level){
+    return 2*Math.round(capacity*Math.min(1,Math.max(0,strength*.5*quality))*rainBudget[level]);
+  }
   // The ice bands are world-locked. The identical field in the asphalt
   // shader makes the polished stretches visible before the tyres reach them.
   function ice(x,z){
@@ -446,5 +452,5 @@ const CityWeather=(()=>{
     }
     return {tick,flakes,tread};
   }
-  return {covers,coverShader,headlightShader,atmosphere,moisture,names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
+  return {rainVertices,covers,coverShader,headlightShader,atmosphere,moisture,names,rain,speed,ice,grip,pools,puddle,contact,winter,cycle,depthScale};
 })();

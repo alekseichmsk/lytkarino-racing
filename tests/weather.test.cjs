@@ -237,3 +237,18 @@ test('winter front moves from powder to pellets and wet snow, fixed trials ignor
  wx.w=0;weather.atmosphere(s,wx,1/60,false,false);
  assert.equal(s.snowAir,undefined);assert.equal(s.snowWater,undefined);
 });
+test('rain budgets scale only whole streaks, restore the selected quality and leave rainfall unchanged',()=>{
+ for(const size of [3000,9000])for(const q of [.5,.75,1]){
+  const base=weather.rainVertices(size,2,q,0);
+  assert.equal(base,2*size*q);
+  let previous=base;
+  for(let level=1;level<=5;level++){
+   const count=weather.rainVertices(size,2,q,level);
+   assert.ok(count>0&&count<previous);assert.equal(count%2,0);
+   assert.equal(weather.rainVertices(size,0,q,level),0);
+   previous=count;
+  }
+  assert.equal(weather.rainVertices(size,2,q,0),base);
+ }
+ assert.equal(weather.rain(2),2);
+});

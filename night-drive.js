@@ -119,7 +119,17 @@ const NightDrive=(()=>{
   function create(T,scene,lamps,road,hit,cab,light,sim,mobile){
     const nearby=streetGrid(lamps),interior=cabin(T,cab,light);
     const mat=new T.Matrix4(),size=new T.Vector3(),rgb=new T.Color();
-    const position=new T.Vector3(),clip=new T.Matrix4();
+    const position=new T.Vector3(),clip=new T.Matrix4(),frustum=new T.Frustum();
+    // Project the entire wet streak onto each plane. A lamp outside the
+    // frame may still have a visible reflection near the bottom of the view.
+    function visibleStreak(x,z,ux,uz,width,length){
+      for(const plane of frustum.planes){
+        const n=plane.normal;
+        const radius=.5*(length*Math.abs(ux*n.x+uz*n.z)+width*Math.abs(uz*n.x-ux*n.z));
+        if(n.x*x+n.y*.086+n.z*z+plane.constant < -radius-.001)return false;
+      }
+      return true;
+    }
     function batch(name,capacity,flat){
       const geom=new T.PlaneGeometry(1,1);
       if(flat)geom.rotateX(-Math.PI/2);
@@ -171,16 +181,18 @@ const NightDrive=(()=>{
       mesh.setMatrixAt(mesh.count++,mat);
     }
     function reflect(x,y,z,colour,gain,pole){
-      if(wet<=.01||level>=4||road.roof?.(x,z))return;
-      const dx=x-eye.x,dz=z-eye.z,dist=Math.hypot(dx,dz);
-      if(dist<2||dist>62||!clear(eye.x,eye.z,dx,dz,hit))return;
+      if(wet<=.01||level>=4||streak.count>=streak.instanceMatrix.count)return;
+      const dx=x-eye.x,dz=z-eye.z,d2=dx*dx+dz*dz;
+      if(d2<4||d2>62*62)return;
+      const dist=Math.sqrt(d2);
       const t=bounce(eye.y,y);
       const X=eye.x+dx*t,Z=eye.z+dz*t;
-      if(!road.covers(X,Z,-.09)||road.roof?.(X,Z))return;
       let length=Math.min(pole?13:8,dist*.43)*(.68+.72*wet);
       // Keep the mirror point fixed as the car approaches the kerb.
       const width=(pole?.91:.45)+.012*dist;
       const ux=dx/dist,uz=dz/dist;
+      if(!visibleStreak(X,Z,ux,uz,width,length)||road.roof?.(x,z)||
+         !road.covers(X,Z,-.09)||road.roof?.(X,Z)||!clear(eye.x,eye.z,dx,dz,hit))return;
       for(let i=1;i<=4;i++){
         const step=length*i/8;
         const ax=X+ux*step,az=Z+uz*step,bx=X-ux*step,bz=Z-uz*step;
@@ -198,6 +210,7 @@ const NightDrive=(()=>{
       eye=position.setFromMatrixPosition(camera.matrixWorld);view=camera.matrixWorld.elements;
       if(eye.y>9||eye.y<.12)return;
       clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      if(level<4&&wet>.01)frustum.setFromProjectionMatrix(clip);
       if(level<4&&wet>.01&&poles>.01)for(const p of nearby(eye.x,eye.z)){
         reflect(p.x,6.89,p.z,0xffa34e,.74*poles,true);
       }
@@ -227,7 +240,11 @@ const NightDrive=(()=>{
       }
       for(const mesh of [streak,glow]){
         mesh.visible=mesh.count>0;
-        if(mesh.visible)mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true;
+        if(mesh.visible){
+          mesh.instanceMatrix.updateRange.count=mesh.count*16;
+          mesh.instanceColor.updateRange.count=mesh.count*3;
+          mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true;
+        }
       }
     }
     const previous=scene.onBeforeRender;

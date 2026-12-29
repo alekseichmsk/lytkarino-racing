@@ -104,3 +104,23 @@ test('an approaching vehicle can jolt a stationary player from behind',()=>{
   sim.resolve(st,e=>events.push(e));
   assert.ok(st.v>4&&events[0].cz<0&&events[0].nz>0);
 });
+test('queued cars sleep between decisions, settle impacts and resume the route on green',()=>{
+ let red=true;
+ const traffic=lib.create(graph,true,()=>red?0:Infinity);
+ const step=i=>traffic.tick(player,1/60,i/60,0,235);
+ step(0);
+ const a=traffic.cars[0];
+ let h=a.h,writes=0;
+ Object.defineProperty(a,'h',{get:()=>h,set:v=>{h=v;writes++;}});
+ for(let i=1;i<=20;i++)step(i);
+ assert.equal(writes,0);assert.ok(a.wait>.3&&a.braking);
+ a.kick={t:0,x:.1,z:0,yaw:.03};
+ step(21);assert.ok(writes>0);
+ for(let i=22;i<135;i++)step(i);
+ assert.equal(a.kick,null);
+ const still=writes;
+ step(135);assert.equal(writes,still);
+ red=false;
+ for(let i=136;i<215;i++)step(i);
+ assert.ok(a.v>0&&writes>still);
+});

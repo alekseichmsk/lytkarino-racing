@@ -147,3 +147,17 @@ test('streaks shorten at the edge of cover, retain the mirror point and fade wit
  normal.draw(.23);normal.streak.getMatrixAt(0,other);
  assert.ok(other.elements[10]<m.elements[10]);
 });
+test('rejects hidden wet streaks before obstacle tests but retains a streak crossing the frame',()=>{
+ let probes=0;
+ const check=()=>{probes++;return false;};
+ const {draw,streak,C}=setup([],[[0,-48,0]],road,check);
+ draw();assert.equal(probes,0);assert.equal(streak.count,0);
+ C.lookAt(0,1,-10);C.updateMatrixWorld();draw();
+ assert.ok(probes>0);assert.equal(streak.count,1);
+ assert.equal(streak.instanceMatrix.updateRange.count,16);
+ assert.equal(streak.instanceColor.updateRange.count,3);
+ // At this height the mirror point lies outside the horizontal view.
+ // Its near edge is clipped, but the far end extends into the camera.
+ const crossing=setup([],[[14,10,0]]);
+ crossing.draw();assert.equal(crossing.streak.count,1);
+});

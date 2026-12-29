@@ -20,7 +20,7 @@ const Snowpack=(()=>{
         t=tiles.get(id);tiles.delete(id);
         t.polish.fill(0);t.rut.fill(0);t.cut.fill(0);t.rim.fill(0);
       }else t={polish:new Float32Array(area),rut:new Float32Array(area),cut:new Float32Array(area),rim:new Float32Array(area),road:new Uint8Array(area)};
-      t.used=serial;t.ready=false;
+      t.used=serial;t.ready=false;t.until=0;
       tiles.set(k,t);return t;
     }
     function advance(dt,fall=1){
@@ -68,6 +68,7 @@ const Snowpack=(()=>{
       for(const [x,z,...life] of v.rows){
         const t=tile(Math.floor(x/side),Math.floor(z/side)),i=(x&15)+(z&15)*side;
         layers.forEach((k,n)=>{t[k][i]=life[n]?time+life[n]/10:0;});
+        t.until=Math.max(t.until,t.rut[i],t.cut[i],t.rim[i]);
       }
     }
     // Store expiry times. A tile refills under snowfall even when off screen.
@@ -104,6 +105,7 @@ const Snowpack=(()=>{
             t.rut[k]=Math.max(t.rut[k],time+38*weight);t.rim[k]=0;
           }else if(t.rut[k]<=time)t.rim[k]=Math.max(t.rim[k],time+21*(1-d2)*1.5);
         }
+        t.until=Math.max(t.until,t.rut[k],t.rim[k],t.cut[k]);
       }
     }
     // Sweep each wheel between poses. Never bridge a reset or traffic respawn.
@@ -176,9 +178,14 @@ const Snowpack=(()=>{
       st.snowDrag=(h>0?(st.road?90:650):0)+.25*resistance*(3800+Math.min(30,speed)*190);
       st.snowPull=bias*3000*Math.min(1,speed/5);
     }
-    function write(out,ox,oz,n){
+    // Only skip unchanged tiles when reusing the exact same texture window.
+    // Compare with the previous write time, so expired tracks are erased once.
+    function write(out,ox,oz,n,since=-1){
+      let changed=false;
       for(let z=0;z<n;z+=side)for(let x=0;x<n;x+=side){
         const t=tile((ox+x)/side,(oz+z)/side);
+        if(t.ready&&t.until<=since)continue;
+        changed=true;
         if(!t.ready){
           for(let j=0;j<side;j++)for(let i=0;i<side;i++)
             {
@@ -197,8 +204,9 @@ const Snowpack=(()=>{
           }
         }
       }
+      return changed;
     }
-    return {advance,clear,snapshot,valid,restore,sample,polish,stamp,trace,contact,write,get depth(){return depth},get size(){return tiles.size}};
+    return {get time(){return time},advance,clear,snapshot,valid,restore,sample,polish,stamp,trace,contact,write,get depth(){return depth},get size(){return tiles.size}};
   }
 
   // Loose snow blows off first. A compressed layer adheres, and a thin
@@ -311,14 +319,16 @@ const Snowpack=(()=>{
     const m=new T.Mesh(g,mat);
     m.name='Packed snow';m.renderOrder=-2;m.frustumCulled=false;m.userData.__noc=true;
     scene.add(m);
-    let lastX,lastZ,elapsed=1;
+    let lastX,lastZ,elapsed=1,written=-1;
     function update(f,player,dt,urgent){
       const x=Math.round(player.x/tileSize)*side-n/2,z=Math.round(player.z/tileSize)*side-n/2;
       elapsed+=dt;
-      if(!urgent&&x===lastX&&z===lastZ&&elapsed<.05)return;
-      f.write(texture.image.data,x,z,n);
-      U.powderTile.value.set(x*unit,z*unit,span);U.powderDepth.value=f.depth;
-      texture.needsUpdate=true;elapsed=0;lastX=x;lastZ=z;
+      U.powderDepth.value=f.depth;
+      const reuse=!urgent&&x===lastX&&z===lastZ;
+      if(reuse&&elapsed<.05)return;
+      if(f.write(texture.image.data,x,z,n,reuse?written:-1))texture.needsUpdate=true;
+      U.powderTile.value.set(x*unit,z*unit,span);
+      written=f.time;elapsed=0;lastX=x;lastZ=z;
     }
     return {mesh:m,update};
   }
@@ -359,7 +369,10 @@ const Snowpack=(()=>{
         mesh.setMatrixAt(n++,m);
       }
       mesh.visible=n>0;mesh.count=n;
-      if(n)mesh.instanceMatrix.needsUpdate=true;
+      if(n){
+        mesh.instanceMatrix.updateRange.count=n*16;
+        mesh.instanceMatrix.needsUpdate=true;
+      }
     }
     tick(0,true);scene.add(mesh);return {burst,tick,mesh};
   }
@@ -522,7 +535,7 @@ const Snowpack=(()=>{
         // A weather transition must not connect old and new wheel poses.
         poses.delete(player);
         for(const a of cars)poses.delete(a);
-        season=w;
+        season=w;urgent=true;
       }
     }
     function roadStep(w,dt,player,cars=[]){

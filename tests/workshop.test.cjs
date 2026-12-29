@@ -40,10 +40,11 @@ test('telemetry ring computes percentiles and retires a GPU query without blocki
  const gl={getExtension:()=>({TIME_ELAPSED_EXT:100}),isContextLost:()=>false,createQuery:()=>({}),
   beginQuery(){},endQuery(){ended++;},getQueryParameter:(q,k)=>k===1?true:5000000,QUERY_RESULT_AVAILABLE:1,QUERY_RESULT:2,
   getParameter:()=>false,deleteQuery:()=>deleted++};
- const r={getContext:()=>gl,info:{autoReset:true,reset(){},render:{calls:7,triangles:99}}};
+ const r={domElement:{width:812,height:390},getContext:()=>gl,info:{memory:{textures:38,geometries:24},autoReset:true,reset(){},render:{calls:7,triangles:99}}};
  const m=M.create(r,false);
  for(let i=0;i<195;i++){m.begin(true);m.end(i>=15?i-14:999,3,true);}
  assert.equal(m.stats.median,90);assert.equal(m.stats.p95,171);assert.equal(m.stats.samples,180);
+ assert.equal(m.stats.width,812);assert.equal(m.stats.height,390);assert.equal(m.stats.textures,38);assert.equal(m.stats.geometries,24);
  assert.equal(m.stats.gpuMs,5);assert.ok(r.info.autoReset&&ended===deleted);m.reset();assert.equal(m.stats.samples,0);
 });
 test('wheel axes can swap accelerator and brake without mapping an invalid device',()=>{

@@ -90,10 +90,12 @@ test('rain shafts follow the nearest bulbs, fade with the storm, respect roofs a
  assert.ok(mesh.visible&&air.mist.visible);
  assert.equal(g.instanceCount,36);assert.equal(bulb.getX(0),2);
  assert.equal(mesh.material.uniforms.streetLamps,U.streetLamps);
+ assert.equal(bulb.updateRange.count,g.instanceCount*4);
  const rain=bulb.getW(0);
  s.rainfall=2;air.render(2,s,false,0);
  assert.ok(bulb.getW(0)>rain);
  air.render(2,s,false,2);assert.equal(g.instanceCount,9);
+ assert.equal(bulb.updateRange.count,36);
  air.render(2,s,false,3);assert.ok(!mesh.visible);
  U.streetLamps.value=0;air.render(2,s,false,0);
  assert.ok(!mesh.visible&&g.instanceCount===0&&air.mist.visible);

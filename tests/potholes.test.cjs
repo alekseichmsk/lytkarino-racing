@@ -122,3 +122,24 @@ test('trip restores displaced water per depression and rejects impossible loss',
  pits.restore(rows);assert.equal(read(),low);
  assert.ok(!pits.valid([...rows,rows[0]])&&!pits.valid([[1,1,.69]]));
 });
+test('roof mask is reused within a streamed window and partial water uploads clear on reset',()=>{
+  const {pits,candidates:[a,b]}=fixture();
+  const old=road.roof;
+  let probes=0;
+  road.roof=(x,z)=>{probes++;return x===a.x&&z===a.z;};
+  try{
+    pits.tick(a,2,25,2,0);
+    const loss=pits.mesh.geometry.attributes.displaced,n=probes;
+    assert.ok(n>0&&loss.array.some(q=>q===1));
+    for(let i=0;i<20;i++)pits.tick(a,2,0,2,0);
+    assert.equal(probes,n);
+    loss.updateRange.count=-1;
+    pits.displace(b.x,b.z,.32,17,1,0);pits.tick(a,2,0,2,0);
+    assert.ok(loss.updateRange.count>0&&loss.updateRange.count<loss.array.length);
+    assert.ok(loss.array.some(q=>q>0&&q<1));
+    pits.reset();pits.tick(a,2,0,2,0);
+    assert.ok(!loss.array.some(q=>q>0&&q<1));
+    assert.ok(loss.array.some(q=>q===1));
+    const before=probes;pits.tick({x:40,z:0},2,0,2,0);assert.ok(probes>before);
+  }finally{road.roof=old;}
+});

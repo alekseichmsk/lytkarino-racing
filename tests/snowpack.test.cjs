@@ -270,3 +270,36 @@ test('snow saves keep the closest 4096 active cells',()=>{
  assert.equal(v.rows.length,4096);assert.ok(f.valid(v));f.restore(v);
  assert.ok(f.sample(0,0,true)>.9);
 });
+test('undisturbed snow grows without rewriting its map and a thaw invalidates the cached window',()=>{
+  const {pack,U,player}=setup();
+  player.v=0;
+  const tick=(w=3)=>pack.tick(w,.05,player,[]);
+  tick();
+  const texture=U.powderMap.value,first=texture.version,depth=U.powderDepth.value;
+  for(let i=0;i<20;i++)tick();
+  assert.equal(texture.version,first);
+  assert.ok(U.powderDepth.value>depth);
+  pack.field.stamp(0,0,.5);tick();
+  assert.ok(texture.version>first);
+  const marked=texture.image.data.some((n,i)=>i%4===1&&n>0);
+  assert.ok(marked);
+  tick(0);tick();
+  assert.ok(!texture.image.data.some((n,i)=>i%4===1&&n>0));
+});
+test('incremental snow texture matches a full write after expiry, movement and trip restoration',()=>{
+  const {pack,U,player}=setup(),f=pack.field;
+  const compare=()=>{
+    pack.tick(3,.05,player,[]);
+    const img=U.powderMap.value.image,ref=new Uint8Array(img.data.length),tile=U.powderTile.value;
+    f.write(ref,Math.round(tile.x/.16),Math.round(tile.y/.16),img.width);
+    assert.deepEqual(new Uint8Array(img.data),ref);
+  };
+  compare();f.stamp(-2.55,-.03,.42);f.stamp(2.55,.03,.64,true);compare();
+  const v=f.snapshot(player);
+  f.advance(38);compare();f.advance(30);compare();
+  const version=U.powderMap.value.version;
+  compare();assert.equal(U.powderMap.value.version,version);
+  pack.restoreField(v);compare();
+  player.x=-3;compare();player.z=6;compare();
+  pack.restoreField(null);compare();
+});
