@@ -107,8 +107,8 @@ test('spills use bounded instancing and rain washes marks away',()=>{
  const scene=new T.Scene(),visual=fluid.stains(T,scene,true,()=>true);
  const st={h:0,x:0,z:0},r={x:0,z:0,color:0x89ce6e};
  for(let i=0;i<100;i++){st.x=i;visual.drop(r,.03,st);}
- visual.render(1,0);assert.equal(scene.children[0].count,48);
- visual.render(20,2);assert.equal(scene.children[0].count,0);assert.equal(visual.active,0);
+ visual.advance(1,0);visual.render();assert.equal(scene.children[0].count,48);
+ visual.advance(20,2);visual.render();assert.equal(scene.children[0].count,0);assert.equal(visual.active,0);
 });
 test('repair seals an empty tank without adding fuel, refuelling is explicit',()=>{
  const s={on:true},f=fluid.create(s);f.hit(rear(33),0);f.update(200);
@@ -152,4 +152,30 @@ test('height, residual crush, local brake hoses and installed equipment constrai
  sedan.hit(event(21,.96,1.1,-1,0),0);
  assert.equal(sedan.reservoirs.brakeA.z,cars[1].axles[0].arm);
  assert.ok(s.fluidBrakeA<1&&s.fluidBrakeB===1);
+});
+
+test('render frequency cannot change a saved oil patch or its grip as the rain arrives',()=>{
+ const clock=load('simulation-clock','SimulationClock');
+ function drive(hz){
+  const surface=fluid.stains(T,new T.Scene(),true,()=>true);
+  const car={h:0,x:0,z:0,road:true};
+  surface.drop({id:'oil',x:.838,z:1.45,color:0x333},.1,car);
+  const scene=new T.Scene(),copy=fluid.stains(T,scene,false,()=>true);
+  assert.ok(copy.restore(surface.snapshot()));
+  const timer=clock.create(),history=[];
+  for(let frame=0;frame<20*hz;frame++){
+   timer.advance(1/hz,dt=>{
+    copy.advance(dt,history.length<60?0:2);
+    Object.assign(car,{gripFront:1,gripRear:1,splitF:0,splitR:0});
+    copy.contact(car,0,1);
+    history.push(car.splitF);
+   });
+   copy.render();
+  }
+  assert.equal(scene.children[0].count,0);
+  assert.ok(history[0]<history[60]&&history[60]<history[600]&&history[600]<0);
+  assert.equal(history.at(-1),0);
+  return history;
+ }
+ assert.deepEqual(drive(20),drive(144));
 });

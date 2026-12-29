@@ -52,3 +52,45 @@ test('pause/reset and early trial completion discard leftover time',()=>{
   for(const delay of [0,-1,NaN,Infinity])assert.equal(timer.advance(delay,tick),0);
   assert.equal(timer.lastSteps,0);
 });
+
+test('a collision inside a frame slows only its remaining time, even on the third tick',()=>{
+  const t=clock.create(),s={slow:0},h=clock.step;
+  let n=0;
+  const tick=()=>{if(++n===3)s.slow=.74;};
+  t.advance(h*.75,tick,s);
+  assert.equal(t.advance(h*3,tick,s),3);
+  assert.ok(Math.abs(t.elapsed-(2.25+.75*.32)*h)<1e-12);
+  assert.ok(Math.abs(s.slow-(.74-.75*h))<1e-12);
+  assert.equal(t.advance(2.375*h,tick,s),1);
+  t.reset();
+  assert.equal(t.elapsed,0);
+  s.slow=.01;
+  assert.equal(t.advance(.03,tick,s),1);
+  assert.ok(Math.abs(t.elapsed-.0232)<1e-12);
+  assert.equal(s.slow,0);
+});
+
+test('impact duration, repeat hits, pauses and capped stalls use the same real-time budget',()=>{
+  for(const hz of [20,30,60,90,120,144]){
+    for(const repeat of [false,true]){
+      const timer=clock.create(),s={slow:0};
+      let ticks=0,time=0;
+      const tick=()=>{if(++ticks===1||(repeat&&ticks===8))s.slow=.74;};
+      for(let i=0;i<3*hz;i++){
+        timer.advance(1/hz,tick,s);
+        time+=timer.elapsed;
+      }
+      const expected=3-(.74+(repeat?7/60/.32:0))*.68;
+      assert.equal(ticks,Math.floor(expected*60));
+      assert.ok(Math.abs(time-expected)<1e-10);
+      assert.equal(s.slow,0);
+    }
+  }
+  const s={slow:.74},timer=clock.create();
+  timer.advance(5,()=>{},s);
+  assert.ok(Math.abs(s.slow-.69)<1e-12);
+  timer.reset();
+  assert.equal(timer.advance(.05,()=>false),1);
+  assert.equal(timer.elapsed,clock.step);
+  assert.ok(Math.abs(s.slow-.69)<1e-12);
+});

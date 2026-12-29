@@ -17,6 +17,20 @@ def smoke(browser, origin):
     wait("window.__boot?.ready && window.__WX?.ws && __ST.brakes && __traffic.cars.length && !document.getElementById('ldr')")
     print(browser.version, run("[__boot.version,__G.mobile,__WX.w,__traffic.cars.length]"), flush=True)
     assert run("__boot.version && __G.mobile && __WX.w===1 && __ST.nightDrive")
+    # Check the live loop, including slow frames with several simulation steps.
+    run("""() => {
+        window.tickPairs=[];
+        for(const [target,name,index] of [[__trial,'car',0],[__traffic,'traffic',1]]){
+            const original=target.tick;
+            target.tick=function(...args){
+                tickPairs.push([name,args[index]]);
+                if(tickPairs.length>=11)target.tick=original;
+                return original.apply(this,args);
+            };
+        }
+    }""")
+    wait("tickPairs.length>=12")
+    assert run("tickPairs") == [["car", 1/60], ["traffic", 1/60]]*6
     wait("document.querySelector('#vehicleTelemetry').textContent.includes('DRS ')")
     result = run("""() => {
         const hud=document.querySelector('#vehicleTelemetry');

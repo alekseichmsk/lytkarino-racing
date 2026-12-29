@@ -196,14 +196,20 @@ const VehicleFluids=(()=>{
       Object.assign(spot,{x,z,y:onRoad(x,z)?.088:.025,h:st.h,color:r.color,radius:rr,life:1,oil:r.id==='steering'||r.id==='oil'||r.id==='atf'||r.id==='differential'});
       cursor=(cursor+1)%limit;
     }
-    function render(dt,weather){
-      if(!active){mesh.count=0;return;}
+    function advance(dt,weather){
+      if(!active)return;
       const decay=weather===2?.055:weather===1?.025:.009;
-      let count=0;
       for(const p of spots){
         if(p.life<=0)continue;
         p.life=Math.max(0,p.life-dt*decay);
-        if(!p.life){active--;continue;}
+        if(!p.life)active--;
+      }
+    }
+    function render(){
+      if(!active){mesh.count=0;return;}
+      let count=0;
+      for(const p of spots){
+        if(p.life<=0)continue;
         const r=p.radius*Math.sqrt(p.life);
         obj.position.set(p.x,p.y,p.z);obj.rotation.y=p.h;obj.scale.set(r,1,r*1.35);
         obj.updateMatrix();
@@ -257,7 +263,7 @@ const VehicleFluids=(()=>{
       }
       return true;
     }
-    return {drop,render,contact,clear,snapshot,restore,valid,get active(){return active;}};
+    return {drop,advance,render,contact,clear,snapshot,restore,valid,get active(){return active;}};
   }
   return {create,stains};
 })();

@@ -154,7 +154,8 @@ test('road stain snapshot is bounded on mobile, preserves slippery oil and rejec
  assert.ok(small.restore(marks.snapshot()));assert.equal(small.active,48);
  const rows=small.snapshot();assert.equal(rows[0][0],12);assert.ok(rows[0][6]);
  rows[0][3]=999;assert.ok(!small.restore(rows));assert.equal(small.active,48);
- small.render(100,2);assert.equal(small.active,0);
+ small.render();assert.equal(small.active,48);
+ small.advance(100,2);assert.equal(small.active,0);
 });
 test('service cannot create money, run against a moving car or charge an unaffordable purchase',()=>{
  const {s,shop}=garage();s.on=true;s.v=25;s.vx=25;shop.step(4,false);

@@ -1947,7 +1947,7 @@ addEventListener('keyup',e=>K[e.code]=0);
 const CA=(+(/ca=(-?\d+)/.exec(Q)||[0,0])[1])*Math.PI/180;const TST=(/tst=(\w+)/.exec(Q)||[])[1];const AID=!/aid=0/.test(Q);let tT0=0,tT=0,tPh=0,tX0=0,tZ0=0,tH0=0,tLog=0,tMax=0,tSpin=0,tSpinN=0,tLockN=0,tAbsN=0;const DRIFT=Q.includes('drift'),HBT=Q.includes('hbt');let dT=0;const T={steer:0,gas:0,brk:0,hb:0,clutch:0,shiftRequest:0};{const m=/at=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?/.exec(Q);if(m){st.x=+m[1];st.z=+m[2];if(m[3]!==undefined)st.h=+m[3]*Math.PI/180;}}let swAng=0,swHeld=false;
 function resetToRoad(){
  traces.reset();pits.reset();wheelTrails.reset();
- cityLife.reset();cityClock.reset();
+ cityLife.reset();physicsClock.reset();
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();
  Object.assign(st,JSON.parse(JSON.stringify(start)));
  st.drove=false;st.roadGrade=0;if(st.transmission===2)st.sel='N';
@@ -2260,6 +2260,7 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.tyreContacts=tyres.wheels;
  st.clearance=.21+(trial.active?0:tour.c.height*.01);
  if(WX.w===3&&!DYNO)pack.contact(st,s,c,dt);
+ fluidStains.advance(dt,WX.w);
  if(!DYNO&&!trial.active)fluidStains.contact(st,s,c);
  const depth=!st.road&&!DYNO&&!trial.active&&window.__fordDepth?window.__fordDepth(st.x+1.9*s,st.z+1.9*c):0;
  Powertrain.intake(st,depth,dt);
@@ -2309,7 +2310,6 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  window.__vehicleLog?.tick(dt);
 }
 let TNOW=0;function updAI(dt){
- cityClock.advance(dt,cityStep);
  updLights(TNOW);
  pursuitHud();patrolAudio(AU,patrol.state,TNOW,!chase,soundMix.siren);
  pb.visible=ph.visible=pl.visible=!PED.ready&&!/[?&]noped/.test(Q)&&!trial.active;
@@ -2317,7 +2317,16 @@ let TNOW=0;function updAI(dt){
  ped.forEach((p,i)=>{const L=p.o.c[p.o.c.length-1];p.s+=p.d*p.v*dt;if(p.s>L-1||p.s<1)p.d*=-1;const q=at(p.o.r,p.o.c,p.s,p.side),t=TNOW*3.33+i;
   M.makeRotationY(q[2]+(p.d<0?Math.PI:0)).setPosition(q[0],Math.abs(Math.sin(t))*.05,q[1]);pb.setMatrixAt(i,M);ph.setMatrixAt(i,M);pl.setMatrixAt(i,M);});
  pb.instanceMatrix.needsUpdate=ph.instanceMatrix.needsUpdate=pl.instanceMatrix.needsUpdate=true;}
-const cityClock=SimulationClock.create();
+// Keep the next player contact in sync with moving traffic, even when
+// one frame contains two or three simulation ticks.
+function driveStep(dt){
+ advanceSky(dt);
+ trial.tick(dt);
+ if(trial.paused)return false;
+ if(!window.__shop?.active){
+  PF.m(1);cityStep(dt);PF.m(2);
+ }
+}
 const cityLife=window.__cityLife=CityLife.create(C.cr,LIGHTS);
 function cityStep(dt){
  TNOW+=dt;
@@ -2333,7 +2342,7 @@ if(/ff=(\d+)/.test(Q)){const n=+/ff=(\d+)/.exec(Q)[1];for(let i=0;i<n;i++){step(
 let LK=null;{const m=/view=(-?\d+),(-?\d+)(?:,(-?[\d.]+))?(?:,([\d.]+))?/.exec(Q);if(m){const a=+(m[3]||0.8),k=+(m[4]||1.6);LK=[+m[1],+m[2],Math.cos(a)*k,Math.sin(a)*k,k];}}{const m=/lm=([^&]+)/.exec(Q);if(m){const n=decodeURIComponent(m[1]),b=C.b.find(b=>b.n&&b.n.includes(n));if(b){let cx=0,cz=0;b.p.forEach(q=>{cx+=q[0];cz+=q[1];});cx/=b.p.length;cz/=b.p.length;const ang=+(/ang=([-\d.]+)/.exec(Q)||[0,0.6])[1];LK=[cx,cz,Math.cos(ang),Math.sin(ang)];}}}
 let last=performance.now(),fr=0,cabinGear='',cabinNext=0,cabinV=0;
 const physicsClock=SimulationClock.create();
-document.addEventListener('visibilitychange',()=>{cityClock.reset();physicsClock.reset();last=performance.now();});
+document.addEventListener('visibilitychange',()=>{physicsClock.reset();last=performance.now();});
 // static-transform freezer: top-level leaf meshes that never move skip per-frame matrix compose; any later move is detected same frame and applied
 const FRZ={a:[],snap:[],cand:new Map(),t:0};window.__FRZ=FRZ;
 function frzTick(){const A=FRZ.a,P=FRZ.snap;for(let i=0,j=0;i<A.length;i++,j+=7){const o=A[i],p=o.position,q=o.quaternion,c=o.scale;if(p.x!==P[j]||p.y!==P[j+1]||p.z!==P[j+2]||q.y!==P[j+3]||q.x!==P[j+4]||q.w!==P[j+5]||c.x!==P[j+6]||c.y!==c.x||c.z!==c.x||q.z!==o.userData.__fzq){o.updateMatrix();P[j]=p.x;P[j+1]=p.y;P[j+2]=p.z;P[j+3]=q.y;P[j+4]=q.x;P[j+5]=q.w;P[j+6]=c.x;o.userData.__fzq=q.z;}}
@@ -2405,8 +2414,7 @@ function frame(t){
  PF.b();
  if(!canvasMode)blocks.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,S.fog.far,DRS.level,st.vx,st.vz,topv);
  if(!PCAR.sp&&PCAR.clear){PCAR.sp=1;PCAR.clear(st.x,st.z,14);}if(!canvasMode)GSTR.tick(LK?LK[0]:st.x,LK?LK[1]:st.z,LK&&!LK.g?(LK.g=1):0);WIND.value=t/1000;if(!canvasMode){const wp=LK?null:(chase?chaseCam:cam).getWorldPosition(_v3),cx=LK?LK[0]:wp.x,cz=LK?LK[1]:wp.z;NEAR.tick(cx,cz);satTick(cx,cz);district.tick(cx,cz,DRS.level,tour.c.autumn);ridge.tick(cx,cz,S.fog.far,WIND.value);if(GRASS.tick&&WX.w<3)GRASS.tick(cx,cz);}PF.m(0);if(!window.__cabNS){window.__cabNS=1;cab.traverse(o=>{if(o.isMesh)o.castShadow=false;});}if(/pf/.test(Q)){R.info.autoReset=false;R.info.reset();}const elapsed=t-last,wall=Math.max(0,Math.min(.05,elapsed*.001));
- st.slow=Math.max(0,st.slow-wall);
- const dt=st.slow&&!trial.active?wall*.32:wall;last=t;advanceSky(dt);
+ last=t;let dt=wall;
  // A sandboxed iframe may explicitly disallow controller access.
  if(!frame.padDenied){
   // Optional standard haptics, rate limited and never required for input.
@@ -2421,11 +2429,13 @@ function frame(t){
   catch{frame.padDenied=true;window.__drivingPad=null;}
  }
  if(TST&&/fast/.test(Q)){
-  physicsClock.reset();
+  advanceSky(dt);
   const fd=+(Q.match(/fdt=([\d.]+)/)||[0,1/60])[1];
   for(let i=0;i<Math.round(.2/fd);i++)step(fd);
+  physicsClock.advance(dt,cityStep);
  }else{
-  physicsClock.advance(dt,h=>{trial.tick(h);if(trial.paused)return false;});
+  physicsClock.advance(wall,driveStep,trial.active?null:st);
+  dt=physicsClock.elapsed;
   trial.render();
  }
  PF.m(1);if(!window.__shop?.active)updAI(dt);PF.m(2);
@@ -2471,7 +2481,7 @@ function frame(t){
  __facadeNight.tick(TNOW,tour.outage);
  lanterns.visible=sunlight>0&&!tour.outage;
  if(lanterns.visible)lanterns.material.uniforms.viewportHeight.value=R.domElement.height;
- if(SKY.tick)SKY.tick(Math.min(dt,.05));if(skySample)blendSky();EXH.tick(Math.min(dt,.05));SGN.tick(Math.min(dt,.05));COLX.tick(Math.min(dt,.05));fluidStains.render(dt,WX.w);WPT.tick(Math.min(dt,.05));window.__CURB&&__CURB.tick(dt);featTick(dt);weatherTick(dt);
+ if(SKY.tick)SKY.tick(Math.min(dt,.05));if(skySample)blendSky();EXH.tick(Math.min(dt,.05));SGN.tick(Math.min(dt,.05));COLX.tick(Math.min(dt,.05));fluidStains.render();WPT.tick(Math.min(dt,.05));window.__CURB&&__CURB.tick(dt);featTick(dt);weatherTick(dt);
  const supply=street.U.streetLamps.value;
  head.material.color.copy(streetHeadOff).lerp(streetHeadDark,Math.min(1,sunlight)).lerp(streetHeadOn,supply);
  if(window.__entLamp)__entLamp.emissiveIntensity=tour.outage?0:.05+1.55*supply;
@@ -3483,8 +3493,7 @@ setTimeout(gsetApply,0);
 let previousDestination;
 function trialStop(){
  traces.reset();pits.reset();wheelTrails.reset();
- cityLife.reset();cityClock.reset();
- physicsClock.reset();
+ cityLife.reset();physicsClock.reset();
  pack.roadStep(0,0,st,traffic.cars);
  WX.air?.reset();
  clearDrivingInput();Impacts.reset(st);tyres.reset();repairCar();fluids.refuel();fluidStains.clear();st.moisture=undefined;

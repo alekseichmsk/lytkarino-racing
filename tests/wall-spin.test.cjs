@@ -11,19 +11,19 @@ const modules=['impacts','handling','tyres','touring','weather','winter-service'
 // Keep only a flat road with one wall, no rendering or surrounding traffic.
 const game=read('game');
 const step=game.slice(game.indexOf('function step(dt){if(window.__PHYHOLD'),game.indexOf('let TNOW=0;function updAI'));
-function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,snowMode=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber,treated=false}={}){
+function rig({marks,reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,snowMode=0,rate=60,wall=true,road=true,depth=0,withSnow=false,rubber,treated=false}={}){
   const st={on:true,g:0,sel:reverse?'R':'D',rpm:800,x:0,z:0,vx:0,vz:0,h:0,r:0,v:0,vl:0,
     mode:1,steer:0,brk:0,thr:0,absOn:true,tcOn:tc,dscOn:tc,impactCut:0};
   const inputs={gas,steer:0,brk:0,hb:0},z=reverse?-2.45:2.45;
   const grid={'0,0':wall?[[[-10,z],[10,z]]]:[]};
   const noop=()=>{},impacts=[];
-  const ctx={st,treated,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
+  const ctx={marks,st,treated,T:inputs,withSnow,rubber,Gd:grid,rwd,frontDrive,reportImpact:e=>impacts.push(e),MASS:2420,window:{__fordDepth:()=>depth},GND:{surf:()=>0},swHeld:false,
     swAng:0,swTick:noop,K:{},TST:false,HBT:false,DRIFT:false,demo:false,DYNO:false,onRoad:()=>road,
     SURF:[[1,.75,0,0,0]],WX:{w:weather,snowMode},pits:{pool:()=>0,wheel:noop},pack:{field:{sample:()=>0},contact:noop},
     care:{engine:noop},trial:{active:false},CS:20,parkedShapes:new WeakMap(),COLX:{resolve:noop},
     traffic:{resolve:noop,cars:[]},tyreSurface:()=>0};
   const run=runInNewContext(modules+'\n'+step+`
-    const fluids=VehicleFluids.create(st);const leaveFluidMark=()=>{},fluidStains={contact(){}};
+    const fluids=VehicleFluids.create(st);const leaveFluidMark=(r,v)=>marks?.drop(r,v,st),fluidStains=marks||{advance(){},contact(){}};
     const tyres=Tyres.create(),c={...Touring.presets,drive:frontDrive?2:rwd?1:0},mech=Touring.vehicle(st,c);
     if(rubber!=null)c.rubber=rubber;
     const strip={covers:()=>true};
@@ -41,7 +41,7 @@ function rig({reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weather=0,s
       pack.field=field;pack.contact=(s,sin,cos)=>field.contact(s,sin,cos,true);
     }
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
-    ({step,tyres,DriveEffects,Impacts,field:pack.field})`,ctx);
+    ({step,tyres,mech,fluids,DriveEffects,Impacts,field:pack.field})`,ctx);
   function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
   return {...run,st,inputs,grid,impacts,tick};
 }
@@ -337,3 +337,70 @@ test('60 km/h with ABS on loose dry snow, graupel and wet snow at equal depth',(
  assert.ok(Math.abs(dry.st.snowDepth-wet.st.snowDepth)<1e-5);
  assert.ok(runs.every(r=>r.st.v<.1&&r.ticks<1800));
 });
+
+// Use the frame's real tick order. Inject just the component stress, not
+// a lateral impulse, so both runs begin braking with the same velocity.
+const driveStep=game.slice(game.indexOf('function driveStep(dt)'),game.indexOf('const cityLife='));
+function damagedStop(weather,damaged,hz){
+  const marks=spillModel.stains(T,new T.Scene(),true,()=>true);
+  const car=rig({weather,wall:false,withSnow:weather===3,gas:0,marks});
+  const {st,inputs,fluids,mech}=car;
+  Object.assign(st,{x:74.07,z:30,h:Math.PI,v:60/3.6,vz:-60/3.6,g:3,rpm:2400});
+  const timer=clock.create();
+  let city=0,ticks=0,sky=0,distance=0,stop=0,peakYaw=0,minGrip=Infinity;
+  const frameTick=runInNewContext(driveStep+'\ndriveStep',{
+    window:{},PF:{m(){}},advanceSky(){sky++;},
+    trial:{tick(dt){
+      assert.equal(ticks,city);
+      assert.equal(sky,ticks+1);
+      inputs.brk=ticks?1:0;
+      inputs.steer=ticks>=4&&ticks<12?.06:0;
+      const speed=Math.hypot(st.v,st.vl);
+      car.step(dt);
+      ticks++;
+      const now=Math.hypot(st.v,st.vl);
+      if(!stop&&ticks>1){
+        distance+=(speed+now)*dt/2;
+        if(now<.1)stop=ticks;
+      }
+      minGrip=Math.min(minGrip,st.gripFront);
+      peakYaw=Math.max(peakYaw,Math.abs(st.h-Math.PI));
+    }},
+    cityStep(){
+      if(++city===1&&damaged){
+        const hit={speed:24,cx:-.96,cz:-1.56,nx:1,nz:0,tearAllowed:false};
+        mech.crash(hit);
+        fluids.hit(hit,st.h);
+      }
+    }
+  });
+  // Every group is 50 ms. Include frames shorter than a physics tick.
+  const frame=dt=>{timer.advance(dt,frameTick,st);marks.render();};
+  if(hz)for(let i=0;i<hz*10;i++)frame(1/hz);
+  else for(let i=0;i<200;i++)for(const ms of [8,25,17])frame(ms/1000);
+  assert.equal(city,ticks);
+  assert.equal(ticks,damaged?569:600);
+  assert.ok(stop&&Math.hypot(st.v,st.vl)<.1,JSON.stringify({weather,damaged,hz,stop,v:st.v}));
+  assert.equal(st.casings[0].puncture,damaged);
+  assert.equal(st.brakes[0].sensor,!damaged);
+  assert.equal(fluids.ratio('brakeB'),1);
+  assert.equal(fluids.ratio('brakeA')<1,damaged);
+  assert.equal(marks.active>0,damaged);
+  return [stop,distance,st.x,st.z,peakYaw,minGrip,fluids.ratio('brakeA'),st.brakes[1].temperature,
+    ...marks.snapshot().flat()];
+}
+const spillModel=runInNewContext(read('vehicle-fluids')+'\nVehicleFluids');
+for(const weather of [0,1,2,3,4]){
+  test('braking, wheel damage, leaks and traffic stay synchronized across frame rates, weather '+weather,()=>{
+    const distances=[];
+    for(const damaged of [false,true]){
+      const reference=damagedStop(weather,damaged,60);
+      for(const hz of [20,30,90,120,144,0]){
+        assert.deepEqual(damagedStop(weather,damaged,hz),reference,'fps '+(hz||'mixed'));
+      }
+      distances.push(reference[1]);
+    }
+    console.log('60 km/h healthy / damaged (m)',weather,...distances.map(d=>d.toFixed(2)));
+    assert.ok(distances[1]>distances[0]);
+  });
+}

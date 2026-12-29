@@ -132,7 +132,7 @@ test('only oil beneath a wheel reduces grip, rain washes the spot away',()=>{
  sample();assert.equal(s.grip,1);
  stains.drop({id:'oil',x:.838,z:1.45,color:0x333},.12,s);
  sample();assert.ok(s.gripFront<1&&s.splitF<0&&s.gripRear===1);
- stains.render(21,2);sample();assert.equal(s.grip,1);
+ stains.advance(21,2);sample();assert.equal(s.grip,1);
 });
 test('split road oil changes yaw in opposite directions when mirrored',()=>{
  const run=side=>{
