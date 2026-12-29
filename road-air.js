@@ -117,7 +117,7 @@ const RoadAir=(()=>{
     const dust=powder(mobile,road);
     const uniforms={
       roofPose:U.roofPose,roofSize:U.roofSize,beam:U.beamPose,power:U.beamStrength,
-      lampHealth:U.lampHealth,highBeam:U.highBeam,streetMap:U.streetMap,
+      beamOrigin:U.beamOrigin,beamAim:U.beamAim,lampHealth:U.lampHealth,highBeam:U.highBeam,streetMap:U.streetMap,
       streetOrigin:U.streetOrigin,streetLamps:U.streetLamps,fill:U.cityFill,
       tint:{value:scene.fog.color},noiseMap:{value:texture(T)},
       drift:{value:new T.Vector2()},density:{value:0},gust:{value:0},slices:{value:1}

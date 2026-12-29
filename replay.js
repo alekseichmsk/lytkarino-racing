@@ -28,7 +28,7 @@ const CrashReplay=(()=>{
     const a=frames[lo],b=frames[hi];
     return {a,b,k:clamp((time-a.t)/Math.max(.0001,b.t-a.t),0,1)};
   }
-  function create(T,{car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER,fx,lights,street,shadow,wind,stream,quiet}){
+  function create(T,{syncHeadlights,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER,fx,lights,street,shadow,wind,stream,quiet}){
     const tape=timeline(),cam=new T.PerspectiveCamera(52,1,.1,570);
     const target=new T.Vector3(),delta=new T.Vector3(),rear=new T.Vector3();
     const names=['Режиссёр','Погоня','На уровне фар','Сверху'];
@@ -85,6 +85,7 @@ const CrashReplay=(()=>{
       const frame={t,p:pose(car),b:pose(body),ax:XM.axles&&pose(XM.axles),heading:s.h,rev:damage.revision,
         wheels:WH.map(w=>[pose(w.g),w.g.scale.clone(),w.sp.rotation.x,w.sp.visible]),
         shadow:pose(shadow),shards,health:street.lampHealth.value.clone(),
+        aim:street.beamAim?.value.clone(),origin:street.beamOrigin?.value.clone(),high:street.highBeam?.value,
         beamStrength:street.beamStrength.value,lamps:XM.L?.lamps.value.clone(),turn:XM.L?.turn.value.clone(),
         soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
         kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,plow,lowered,salting,badge,police,indicator,braking,travel,dent})=>({x,z,h,id,bus,plow,lowered,salting,badge,police,indicator,braking,travel,dent})),
@@ -110,6 +111,10 @@ const CrashReplay=(()=>{
       if(a.ax&&b.ax)put(XM.axles,a.ax,b.ax,k);
       put(shadow,a.shadow,b.shadow,k);
       street.lampHealth.value.copy(a.health);street.beamStrength.value=a.beamStrength;
+      if(a.aim){
+        street.beamAim.value.copy(a.aim);street.beamOrigin.value.copy(a.origin);
+        street.highBeam.value=a.high;syncHeadlights?.();
+      }
       if(a.lamps&&XM.L){XM.L.lamps.value.copy(a.lamps);XM.L.turn.value.copy(a.turn)}
       street.soiling.value.lerpVectors(a.soil,b.soil,k);
       wind.value=mix(a.wind,b.wind,k);

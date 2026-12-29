@@ -295,18 +295,18 @@ const CityWeather=(()=>{
   // Same two lobes in falling flakes, drifting powder and road mist.
   // beam.zw is the car's forward axis, x/y are the two front lenses.
   const headlightShader=`
-    uniform vec4 beam,lampHealth;
+    uniform vec4 beam,lampHealth;uniform vec3 beamOrigin;uniform vec2 beamAim;
     uniform float power,highBeam;
     float headlight(vec3 p){
       vec2 d=p.xz-beam.xy;
-      float z=dot(d,beam.zw)-2.15;
+      float z=dot(d,beam.zw)-beamOrigin.z;
       float x=dot(d,vec2(beam.w,-beam.z));
       float range=mix(21.,39.,highBeam);
       if(z<=0.||z>=range||power<=0.)return 0.;
       float reach=smoothstep(.02,1.1,z)*(1.-smoothstep(.27*range,range,z));
       float width=.23+mix(.255,.18,highBeam)*z;
-      vec2 sides=(vec2(x)+vec2(-.76,.76))/width;
-      float y=(p.y-.82+z*mix(.045,.009,highBeam))/(.16+z*mix(.095,.135,highBeam));
+      vec2 sides=(vec2(x)-vec2(beamOrigin.x,-beamOrigin.x)-z*beamAim)/width;
+      float y=(p.y-beamOrigin.y+z*mix(.045,.009,highBeam))/(.16+z*mix(.095,.135,highBeam));
       vec2 cones=1.-smoothstep(vec2(.02),vec2(1.),sides*sides+y*y);
       return reach*power*min(1.2,dot(cones,lampHealth.xy));
     }`;
@@ -322,6 +322,7 @@ const CityWeather=(()=>{
     const mat=new T.ShaderMaterial({
       depthWrite:false,transparent:true,
       uniforms:{roofPose:U.roofPose,roofSize:U.roofSize,driftWind:{value:new T.Vector2()},squall:{value:0},wetFlake:{value:0},pellets:{value:0},dropTime:{value:0},clock:{value:0},pixels:{value:0},speed:{value:0},ambient:U.cityFill,beam:U.beamPose,
+        beamOrigin:U.beamOrigin||{value:new T.Vector3(.76,.82,2.15)},beamAim:U.beamAim||{value:new T.Vector2()},
         power:U.beamStrength||{value:0},highBeam:U.highBeam||{value:0},
         lampHealth:U.lampHealth||{value:new T.Vector4(1,1,1,1)},airVelocity:{value:new T.Vector2()}},
       vertexShader:`

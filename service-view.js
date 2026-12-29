@@ -46,12 +46,17 @@ const ServiceView=(()=>{
    }
    const brake=s.brk>.06||s.held||s.hb,signal=blink?(s.haz?2:s.ind||0):0;
    const mask=(lamplit?1:0)+(brake?2:0)+(signal+1)*4+(s.brokenLamps||0)*16;
-   if(lastMask===mask)return;lastMask=mask;
+   const l=Math.round((s.lensL??1)*40),r=Math.round((s.lensR??1)*40);
+   const key=mask+l*256+r*16384;
+   if(lastMask===key)return;lastMask=key;
    for(const j of lamps){
     const front=buckets[0].roles[j]===5,side=stock[3*j]>0?1:2;
     if((s.brokenLamps||0)&(front?side:side<<2))color.setXYZ(j,.03,.03,.03);
     else if(signal===2||signal===(side===1?-1:1))color.setXYZ(j,2,.48,.025);
-    else if(front&&lamplit)color.setXYZ(j,1.5,1.7,2);
+    else if(front&&lamplit){
+     const power=(side===1?l:r)/40;
+     color.setXYZ(j,1.5*power,1.7*power,2*power);
+    }
     else if(!front&&(brake||lamplit))color.setXYZ(j,brake?2:.73,.022,.008);
     else color.setXYZ(j,base[j*3],base[j*3+1],base[j*3+2]);
    }

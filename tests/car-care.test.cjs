@@ -239,3 +239,21 @@ test('drying leaves mineral spots, interrupted wash retains residue and full was
  care.wash(6,.1);
  assert.ok(Object.values(c.grime).every(x=>x===0));assert.equal(c.equipment.salt,0);
 });
+
+test('local tyre dirt and passing spray dim only the exposed side more, washing restores both optics',()=>{
+ const {s,c,care}=setup();
+ s.v=13;s.vl=0;
+ const wx={w:0};
+ care.road(1,s,wx,13,[{kind:7,weight:1,depth:.62}]);
+ care.engine(s,0,1/60);
+ assert.ok(c.grime.lampL>c.grime.lampR&&s.lensL<s.lensR);
+ care.wash(6,.1);care.engine(s,0,1/60);
+ assert.equal(s.lensL,1);assert.equal(s.lensR,1);
+ wx.roadSpray={side:-1,strength:.7,dirt:.53};
+ care.climate(.016,s,wx,13,[],true);care.engine(s,0,1/60);
+ assert.ok(s.lensR<s.lensL&&c.grime.lampR>c.grime.lampL);
+ c.equipment.lensIce=c.equipment.salt=c.grime.lampR=1;
+ s.snowPanels=[{snowCover:1}];care.engine(s,4,1/60);
+ assert.ok(s.lensR>0&&s.lensR<.1);
+ assert.equal(s.lensTransmission,.5*(s.lensL+s.lensR));
+});

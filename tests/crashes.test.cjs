@@ -217,3 +217,20 @@ test('same-step hits on different panels register once each and retain width aft
  f.repair();f.restorePanels(hits);assert.deepEqual(Array.from(s.crushMap),map);
  f.repair();assert.ok(f.hit(a));
 });
+
+test('saved corner hits reconstruct a shifted left light and a failed right light even at a new heading',()=>{
+ const T=require('../lib/three.r149.min.js'),s=driver();
+ const document={body:{appendChild(){}},createElement:()=>({setAttribute(){},addEventListener(){}})};
+ const fx=runInNewContext(source+'\n'+readFileSync(require.resolve('../drive-effects.js'),'utf8')+'\nDriveEffects',{window:{},document});
+ const scene=new T.Scene(),body=new T.Group(),root=new T.Group();
+ scene.add(body);body.add(root);
+ const f=fx.create(T,scene,{root,ready:true},body,s,()=>[],()=>{},()=>{});
+ assert.ok(f.hit({speed:8,nx:0,nz:-1,cx:.75,cz:2.35,height:.82}));
+ assert.ok(f.hit({speed:11,nx:0,nz:-1,cx:-.75,cz:2.35,height:.82}));
+ assert.ok(s.aimL>.05);assert.equal(s.brokenLamps,2);
+ const aim=s.aimL,events=JSON.parse(JSON.stringify(f.records));
+ f.repair();assert.equal(s.aimL+s.aimR+s.brokenLamps,0);
+ s.h=Math.PI/2;f.restorePanels(events);
+ assert.equal(s.aimL,aim);assert.equal(s.aimR,0);assert.equal(s.brokenLamps,2);
+ assert.equal(s.dark,false);
+});

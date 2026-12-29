@@ -60,12 +60,12 @@ test('pool stays bounded, pauses freeze the simulation and thaw or quality limit
 });
 test('fog uses shared lamp uniforms, world drift and separate quality budgets in the two cameras',()=>{
  const scene=new T.Scene();scene.fog=new T.Fog(0x739ab2,22,240);
- const U={beamPose:{value:new T.Vector4()},beamStrength:{value:.68},lampHealth:{value:new T.Vector4(1,1,1,1)},
+ const U={beamOrigin:{value:new T.Vector3(.76,.82,2.15)},beamAim:{value:new T.Vector2()},beamPose:{value:new T.Vector4()},beamStrength:{value:.68},lampHealth:{value:new T.Vector4(1,1,1,1)},
   highBeam:{value:0},cityFill:{value:.5},winter:{value:1}};
  const snow=CityWeather.winter(T,scene,true,{},U);
  const air=RoadAir.create(T,scene,true,{},U),fog=air.mist.material.uniforms;
  const s={x:0,z:0,h:0,v:16,flurry:.82,driftX:11,driftZ:-3,blizzard:0};
- for(const k of ['power','lampHealth','highBeam','beam'])assert.equal(fog[k],snow.flakes.material.uniforms[k]);
+ for(const k of ['power','lampHealth','highBeam','beam','beamOrigin','beamAim'])assert.equal(fog[k],snow.flakes.material.uniforms[k]);
  air.render(3,s,false,0);
  assert.equal(air.mist.geometry.instanceCount,8);assert.ok(air.mist.visible);
  const before=fog.density.value;s.blizzard=1;s.h=Math.PI;

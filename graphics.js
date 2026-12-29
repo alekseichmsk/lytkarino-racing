@@ -628,6 +628,7 @@ const RacingGraphics = (() => {
       winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},rainFlux:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
+      beamOrigin:{value:new THREE.Vector3(.76,.82,2.15)},beamAim:{value:new THREE.Vector2()},
       beamStrength:{value:0},highBeam:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
       streetMap: {value:map}, streetOrigin: {value:new THREE.Vector2()},
@@ -828,7 +829,8 @@ const RacingGraphics = (() => {
             uniform mat4 waterVP;
             uniform float waterMix,rainClock,rainFlux;
             uniform vec4 beamPose;
-            uniform float beamStrength;uniform vec4 lampHealth;
+            uniform float beamStrength,highBeam;uniform vec4 lampHealth;
+            uniform vec3 beamOrigin;uniform vec2 beamAim;
           ` : ''}
         `+sh.fragmentShader.replace('#include <output_fragment>',`
           vec2 tileUV=(streetCoord-streetOrigin)/${span}.;
@@ -937,13 +939,24 @@ const RacingGraphics = (() => {
             }
             if(beamStrength>.0) {
               vec2 toRoad=streetCoord-beamPose.xy;
-              float along=dot(toRoad,beamPose.zw);
-              float across=dot(toRoad,vec2(-beamPose.w,beamPose.z));
-              float spread=abs(across)/max(1.,1.+.23*along);
-              float beam=(1.-smoothstep(.37,1.38,spread))*smoothstep(2.,5.,along)
-                *(1.-smoothstep(6.,31.*beamStrength,along));
-              float reach=mix(lampHealth.x,lampHealth.y,smoothstep(-1.9,1.9,across));
-              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*reach*(.29+diffuseColor.rgb*.94);
+              float along=dot(toRoad,beamPose.zw)-beamOrigin.z;
+              // Local +X is the driver's left, as in the lamp mesh and spray.
+              float across=dot(toRoad,vec2(beamPose.w,-beamPose.z));
+              float rangeM=mix(29.,48.,highBeam);
+              if(along>.0 && along<rangeM){
+                vec2 offset=vec2(across)-vec2(beamOrigin.x,-beamOrigin.x)-along*beamAim;
+                float width=.48+mix(.235,.174,highBeam)*along;
+                vec2 lobes=1.-smoothstep(vec2(.12),vec2(1.24),abs(offset)/width);
+                float falloff=smoothstep(.22,2.95,along)*(1.-smoothstep(rangeM*.29,rangeM,along));
+                float pool=dot(lobes,lampHealth.xy)*.56;
+                // Broad diffuse return and narrow wet streaks. Both terms are
+                // additive and evaluated on the asphalt, never on a cone mesh.
+                vec2 line=1.-smoothstep(vec2(.02),vec2(.33+.056*along),abs(offset+(an-.5)*.34));
+                float wet=clamp(uWetA*(.23+.77*aPud),0.,1.)*(.45+.55*rh.b);
+                float streak=dot(line,lampHealth.xy)*wet*(1.-.34*rainFlux);
+                outgoingLight+=vec3(.72,.84,1.)*falloff*beamStrength*
+                  (pool*(.25+diffuseColor.rgb*.88)+vec3(max(.0,streak)*.36));
+              }
             }
           ` : ''}
           outgoingLight*=1.-mask.b*.57;
@@ -997,6 +1010,47 @@ const RacingGraphics = (() => {
 
   // The closest edge of the receiver is behind the bumper in car space.
   // The two lights have independent mirror points and damage masks.
+  // Two fixed lights. The street, airborne particles and replay use the
+  // same optical centres, lateral slopes and transmission as the spotlights.
+  function headlights(car,U,maps,shadows){
+    const pair=[1,-1].map(side=>{
+      const light=new THREE.SpotLight(0xfff4d8,0,60,.52,.5,1.2);
+      light.name=side>0?'Low/high left':'Low/high right';
+      light.map=maps.lo;
+      if(shadows){
+        light.castShadow=true;light.shadow.mapSize.set(512,512);light.shadow.bias=-.0008;
+        light.shadow.camera.near=.5;light.shadow.camera.far=180;
+      }
+      car.add(light,light.target);
+      return light;
+    });
+    function sync(){
+      const high=U.highBeam.value,origin=U.beamOrigin.value,aim=U.beamAim.value;
+      const health=U.lampHealth.value,reach=high?45:16;
+      for(let i=0;i<2;i++){
+        const l=pair[i],x=i?-origin.x:origin.x;
+        l.position.set(x,origin.y,origin.z);
+        l.target.position.set(x+(i?aim.y:aim.x)*reach,high?origin.y-.009*reach:-1.5,origin.z+reach);
+        l.map=high?maps.hi:maps.lo;l.distance=high?170:60;
+        l.angle=high?.42:.52;l.penumbra=high?.35:.5;
+        l.intensity=U.beamStrength.value>0?(high?2.3:1.3)*(i?health.y:health.x):0;
+      }
+    }
+    function update(s,enabled,high,tod,shape){
+      const mask=s.brokenLamps||0,working=U.lampHealth.value;
+      const lens=shape?.userData?.lenses?.[0];
+      U.beamOrigin.value.set(lens?.x??.76,lens?.y??.82,lens?.z??2.15);
+      U.beamAim.value.set(.018+(s.aimL||0),-.018+(s.aimR||0));
+      working.set(mask&1||s.dark?0:s.lensL??s.lensTransmission??1,
+                  mask&2||s.dark?0:s.lensR??s.lensTransmission??1,mask&4?0:1,mask&8?0:1);
+      s.lampPower=!!enabled&&(working.x>0||working.y>0);
+      U.beamPose.value.set(s.x,s.z,Math.sin(s.h),Math.cos(s.h));
+      U.highBeam.value=high&&s.lampPower?1:0;
+      U.beamStrength.value=s.lampPower?(high?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
+      sync();
+    }
+    return {update,sync};
+  }
   function tailPool(car,U){
     const lens=new THREE.Vector3();
     const uniforms={
@@ -1111,5 +1165,5 @@ const RacingGraphics = (() => {
     car.add(m);
     return m;
   }
-  return {asphaltWear,governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool};
+  return {asphaltWear,governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool,headlights};
 })();

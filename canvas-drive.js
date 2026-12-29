@@ -85,7 +85,18 @@ const CanvasDrive=(()=>{
    }
    if(world.headlamps){
     const {x,z,h:theta}=world.st;
-    street({a:[x,z],u:Math.sin(theta),v:Math.cos(theta)},0,.04,2.7,2,23,night?'#fff9ce46':'#fff7dc0a');
+    const opt=world.optics,r={a:[x,z],u:Math.sin(theta),v:Math.cos(theta)};
+    const origin=opt.beamOrigin.value,aim=opt.beamAim.value,health=opt.lampHealth.value;
+    for(const sign of [1,-1]){
+     const k=sign>0?health.x:health.y;
+     if(!k)continue;
+     const slope=sign>0?aim.x:aim.y,length=opt.highBeam.value?39:22;
+     for(let i=0;i<10;i++){
+      const t=(i+.5)/10;
+      street(r,origin.x*sign+t*length*slope,.04,.51+3.1*t,origin.z+i*length/10,
+       origin.z+(i+1)*length/10,'rgba(255,249,206,'+k*(1-t)*(night?.26:.045)+')');
+     }
+    }
    }
   }
   function wall(b,d){

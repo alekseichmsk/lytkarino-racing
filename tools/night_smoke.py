@@ -10,7 +10,7 @@ from vehicle_smoke import LocalFiles
 def smoke(browser, origin, output, portrait=False):
     dimensions=(390,844) if portrait else (940,440)
     page=browser.new_page(viewport=dict(zip(("width","height"),dimensions)),has_touch=True,is_mobile=True)
-    page.set_default_timeout(150000)
+    page.set_default_timeout(240000)
     errors=[]
 
     def fail(text):
@@ -82,6 +82,33 @@ def smoke(browser, origin, output, portrait=False):
         rear.lamps.value===__G.XM.L.lamps.value;
     }""")
     photo('wet-brakes')
+    run("""()=>{
+      window.lampL=__G.car.getObjectByName('Low/high left');
+      window.lampR=__G.car.getObjectByName('Low/high right');
+      window.optics=haze.material.uniforms;
+      Object.assign(brakeState,{aimL:__ST.aimL,lensR:__ST.lensR});
+      Object.assign(__ST,{brokenLamps:1,lensR:.6});
+    }""")
+    wait("lampL.intensity===0 && Math.abs(lampR.intensity-.78)<.001 && optics.lampHealth.value.y===.6")
+    assert run("lampR.target.position.x<0 && rear.lampHealth===optics.lampHealth")
+    photo('right-only')
+    run("Object.assign(__ST,{brokenLamps:2,aimL:.1})")
+    wait("lampR.intensity===0 && lampL.intensity>0 && optics.beamAim.value.x>.11")
+    assert run("lampL.target.position.x>2.4")
+    photo('left-shift')
+    run("__ST.brokenLamps=3")
+    wait("!lampR.intensity && !lampL.intensity && !optics.power.value")
+    run("Object.assign(__ST,{brokenLamps:0,aimL:0,lensR:1})")
+    wait("lampR.intensity>0 && lampL.intensity>0 && optics.power.value>0")
+    page.keyboard.press('l')
+    page.keyboard.press('l')
+    wait("optics.highBeam.value===1 && lampR.distance===170")
+    photo('high')
+    page.keyboard.press('l')
+    wait("!lampR.intensity && !lampL.intensity && !optics.power.value")
+    page.keyboard.press('l')
+    wait("optics.highBeam.value===0 && lampL.distance===60 && optics.power.value>0")
+    print("individual lamps, aim, high beam and switch OK",flush=True)
     run("__ST.brokenLamps=4")
     wait("pool.visible&&rear.lampHealth.value.z===0&&rear.lampHealth.value.w===1")
     run("__ST.brokenLamps=12")
@@ -125,20 +152,61 @@ def smoke(browser, origin, output, portrait=False):
     page.close()
 
 
+def weather_sweep(browser, origin, output):
+    """Hold the same pose while comparing two cameras, weather and lamp failures."""
+    page = browser.new_page(viewport={"width":740,"height":360}, is_mobile=True, has_touch=True)
+    page.set_default_timeout(240000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type=="error" else None)
+    page.add_init_script("""localStorage.setItem('x5gfxset',JSON.stringify({
+        preset:'low',dres:0,gv:5,grade:0,cap:1,mir:0
+    }))""")
+    page.goto(origin+"?night&on&notraffic&chase&beam=2", wait_until="domcontentloaded")
+    page.wait_for_function("window.__G?.XM?.cabOk&&__G.XM.ready&&__WX.t>.3&&!document.getElementById('ldr')")
+    print(page.evaluate("""()=>{
+      window.__PHYHOLD=true;__G.setChase(true);
+      window.l=__G.car.getObjectByName('Low/high left');
+      window.r=__G.car.getObjectByName('Low/high right');
+      return [l.intensity,r.intensity,__G.chase,__WX.w,__G.R.getContext().getParameter(7938)];
+    }"""))
+    for label, weather, mask, aim, chase in [
+        ("dry",0,0,0,True), ("snow",3,0,0,True), ("left",3,2,.1,True),
+        ("right",3,1,0,True), ("snow-cabin",3,0,0,False), ("rain-cabin",2,0,0,False)
+    ]:
+        state = page.evaluate("""async ([w,m,a,c])=>{
+          __WX.w=w;__ST.brokenLamps=m;__ST.aimL=a;__G.setChase(c);
+          for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
+          return [l.intensity,r.intensity,l.target.position.x,__G.chase,__WX.w,__G.R.getContext().getError()];
+        }""", [weather, mask, aim, chase])
+        print(label,state)
+        assert (state[0]>0)==(not mask&1) and (state[1]>0)==(not mask&2)
+        assert state[3:]==[chase,weather,0]
+        page.screenshot(path=output/f"contrast-{label}.jpg",quality=92)
+    assert not errors,errors[:2]
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--chromium")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--portrait", action="store_true")
+    parser.add_argument("--weather", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    ThreadingHTTPServer.request_queue_size=128
     with ThreadingHTTPServer(("127.0.0.1", 0), LocalFiles) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=args.chromium,
                     args=["--disable-dev-shm-usage", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
-                smoke(browser, f"http://127.0.0.1:{server.server_port}/", args.output, args.portrait)
+                origin = f"http://127.0.0.1:{server.server_port}/"
+                if args.weather:
+                    weather_sweep(browser, origin, args.output)
+                else:
+                    smoke(browser, origin, args.output, args.portrait)
                 browser.close()
         finally:
             server.shutdown()

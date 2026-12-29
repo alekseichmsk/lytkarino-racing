@@ -29,9 +29,12 @@ const CarDamage=(()=>{
     const transfer=direct?1:(front||rear) ? .54 : clamp((1.32-distance)*.53,0,.46);
     const jam=direct&&speed>(throughHub?19.5:21.5);
     const shear=tear&&(throughHub&&speed>33||intoArch&&speed>38);
+    // A moderate knock can move one bracket before the lens fails.
+    const lampAim=(front||(!rear&&z>1.77))&&Math.abs(x)>.31&&height>.3&&height<1.38&&speed<=10
+      ?Math.sign(x)*clamp((speed-5)/5,0,1)*.105:0;
     const lampZone=height>.3&&height<1.38&&(front||rear||Math.abs(z)>1.77)&&speed>10;
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
-    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,direct,bend:corner&&low?severity*transfer:0,
+    return {window,side,wheel,shear,lampAim,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,direct,bend:corner&&low?severity*transfer:0,
       jam:jam&&!shear,
       crack:speed>(front?10:7),shatter:tear&&!front,
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
@@ -455,6 +458,10 @@ const CarDamage=(()=>{
       const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed,st.vehicle?.axles,e.height);
       const oldSize=removed.size;
       if(d.shear)shedWheel(d.wheel,e);
+      if(d.lampAim){
+        const key=x>0?'aimL':'aimR';
+        if(Math.abs(st[key]||0)<Math.abs(d.lampAim))st[key]=d.lampAim;
+      }
       const broken=d.lampMask&~(st.brokenLamps||0);
       if(broken){
         st.brokenLamps=(st.brokenLamps||0)|broken;
@@ -551,7 +558,7 @@ const CarDamage=(()=>{
       pending.length=0;
       for(const a of flying)if(a.wheel)a.group.removeFromParent();else dispose(a.group);
       for(const w of model.wheels||[])w.sp.visible=true;
-      st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=0;hubs.fill(null);st.dark=false;
+      st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=st.aimL=st.aimR=0;hubs.fill(null);st.dark=false;
       for(const {group} of cracked.values())dispose(group);
       if(glass)dispose(glass);
       glass=null;cracked.clear();flying.length=0;

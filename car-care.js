@@ -7,7 +7,7 @@ const CarCare=(()=>{
  // Deposition per metre, indexed by Tyres.codes.
  const deposits=[.000009,.000014,.00046,.0014,.00068,.00010,.00035,.003,.00047,.00021];
  const outside=[19,11,7,-8,-16];
- const cleanGrime=()=>({archL:0,archR:0,mirrorL:0,mirrorR:0,lamps:0,plate:0,spots:0,crust:0});
+ const cleanGrime=()=>({archL:0,archR:0,mirrorL:0,mirrorR:0,lampL:0,lampR:0,lamps:0,plate:0,spots:0,crust:0});
  const ambientFor=(s,w)=>w===3?s.snowAir??-8:outside[w]??19;
  // Centre, edge, sill, rear, sides, then top L/R and lower L/R corners. Temperatures in
  // degrees C and coverage fractions in [0,1]. Ice is never a wiper mask.
@@ -32,7 +32,10 @@ const CarCare=(()=>{
   k.salt=clamp(k.salt+dt*((winter||s.slush>.01)?(.004+.022*(s.brine||0))*splash:0)-dt*(.035*c.rinse+(!winter?.003*fall:0)));
   k.insideWater=clamp(k.insideWater+dt*(.009*open*fall*(1+v*.034)-
    (.002+(c.fan&&power?c.blower/3*(.008+(s.acRunning?.011:0)):0))*k.insideWater));
-  s.lensTransmission=clamp(1-.53*k.lensIce-.23*k.salt-.31*c.grime.lamps)*(1-.28*(s.snowPanels?.[0]?.snowCover||0));
+  const clean=1-.53*k.lensIce-.23*k.salt,cover=1-.28*(s.snowPanels?.[0]?.snowCover||0);
+  s.lensL=Math.max(.06,clean-.31*c.grime.lampL)*cover;
+  s.lensR=Math.max(.06,clean-.31*c.grime.lampR)*cover;
+  s.lensTransmission=.5*(s.lensL+s.lensR);
   if(!power)return;
   const rear=c.zones[3];
   const enabled=k.rearWiper||s.sel==='R'&&fall>.1;
@@ -248,7 +251,9 @@ const CarCare=(()=>{
     const zone=c.zones[side>0?4:5];
     const mirror=side>0?'mirrorL':'mirrorR';
     c.grime[mirror]=clamp(c.grime[mirror]+dirt*.73);
-    c.grime.lamps=clamp(c.grime.lamps+dirt*.46);
+    c.grime.lampL=clamp(c.grime.lampL+dirt*(side>0?.78:.14));
+    c.grime.lampR=clamp(c.grime.lampR+dirt*(side>0?.14:.78));
+    c.grime.lamps=.5*(c.grime.lampL+c.grime.lampR);
     zone.water=clamp(zone.water+.48*strength);
     c.zones[0].water=clamp(c.zones[0].water+.55*strength+.32*mist);
     c.zones[2].water=clamp(c.zones[2].water+.73*strength+.46*mist);
@@ -288,7 +293,9 @@ const CarCare=(()=>{
    g.archR=clamp(g.archR*sheltered+right*5);
    g.mirrorL=clamp(g.mirrorL*flush+left*1.34);
    g.mirrorR=clamp(g.mirrorR*flush+right*1.34);
-   g.lamps=clamp(g.lamps*flush+dose*.94);
+   g.lampL=clamp(g.lampL*flush+left*1.52+right*.36);
+   g.lampR=clamp(g.lampR*flush+right*1.52+left*.36);
+   g.lamps=.5*(g.lampL+g.lampR);
    g.plate=clamp(g.plate*sheltered+dose*1.45);
    // Mineral residue forms only when an existing water film evaporates.
    const residue=evaporated*(1-freeze)*(.095+.28*c.equipment.salt);
@@ -315,6 +322,7 @@ const CarCare=(()=>{
    finish.z=1;
    const loss=dt*(c.foam*.26+c.rinse*.13);
    for(const key in c.grime)c.grime[key]=clamp(c.grime[key]-loss*(key==='crust'?1.2:1));
+   c.grime.lamps=.5*(c.grime.lampL+c.grime.lampR);
    c.equipment.salt=clamp(c.equipment.salt-loss);
    finish.x=clamp(finish.x-loss);finish.y=clamp(finish.y-loss);
    c.film=clamp(c.film-loss);c.side=clamp(c.side-loss);
@@ -385,7 +393,7 @@ const CarCare=(()=>{
   const opening={value:0},glassFilm={value:new T.Vector4()},rearBlade={value:new T.Vector2()};
   const inner={value:new T.Vector4()},lateral={value:new T.Vector4()};
   const fogPanes={value:new T.Vector4()},fogCorners={value:new T.Vector4()};
-  const deposits={value:new T.Vector4()},residue={value:new T.Vector3()};
+  const optics={value:new T.Vector2()},deposits={value:new T.Vector4()},residue={value:new T.Vector3()};
   const corners={value:new T.Vector4()},innerCorners={value:new T.Vector4()};
   const ice={value:new T.Vector4()},weather={value:new T.Vector4()},service={value:new T.Vector4()};
   const patched=new Set();
@@ -393,7 +401,7 @@ const CarCare=(()=>{
    if(!mat||patched.has(mat))return;
    patched.add(mat);
    patch(mat,'care-'+kind,sh=>{
-    Object.assign(sh.uniforms,{careFog:fogPanes,careFogCorners:fogCorners,careDeposits:deposits,careResidue:residue,careCorner:corners,careCornerInner:innerCorners,careRunoff:runoff,careOpening:opening,glassFilm,rearBlade,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
+    Object.assign(sh.uniforms,{careFog:fogPanes,careFogCorners:fogCorners,careDeposits:deposits,careOptics:optics,careResidue:residue,careCorner:corners,careCornerInner:innerCorners,careRunoff:runoff,careOpening:opening,glassFilm,rearBlade,careInner:inner,careLateral:lateral,careIce:ice,careState:weather,careWash:service,careNoise:U.grimeMap,careSun:U.cityFill,
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
@@ -508,7 +516,7 @@ const CarCare=(()=>{
       float archDirt=mix(careDeposits.y,careDeposits.x,step(0.,careP.x));
       float arches=smoothstep(.6,.92,abs(careP.x))*(1.-smoothstep(.34,.83,abs(abs(careP.z)-1.5)))*
         (1.-smoothstep(.53,1.06,careP.y));
-      float grime=${kind==='plate'?'careDeposits.w':kind==='lamp'?'careDeposits.z':'archDirt*arches'};
+      float grime=${kind==='plate'?'careDeposits.w':kind==='lamp'?'(careP.z>0.?mix(careOptics.y,careOptics.x,step(0.,careP.x)):careDeposits.z)':'archDirt*arches'};
       float halo=1.-smoothstep(.015,.075,abs(spots.b-.68));
       float stain=careResidue.x*halo*(1.-careSoil.z)*.44;
       float flecks=smoothstep(.36,.87,.54*area+.46*spots.r);
@@ -519,7 +527,7 @@ const CarCare=(()=>{
       float suds=smoothstep(.25,.82,careWash.x*.99+area*.34+spots.b*.2-.32);
       outgoingLight=mix(outgoingLight,vec3(.76,.86,.9)*(.23+.77*careSun)*(.76+.24*spots.g),suds);
      }`;
-    sh.fragmentShader=`uniform vec4 careDeposits,careFog,careFogCorners; uniform vec3 careResidue;
+    sh.fragmentShader=`uniform vec2 careOptics;uniform vec4 careDeposits,careFog,careFogCorners; uniform vec3 careResidue;
      uniform vec4 careInner,careLateral,careIce,careState,careWash,careBounds,careSoil;
      uniform float careSun; uniform vec3 careAxis;
      uniform sampler2D careNoise,carePaths;
@@ -566,6 +574,7 @@ const CarCare=(()=>{
    weather.value.set(c.film,c.side,c.mist,c.jet);
    const [centre,edge,base,rear,left,right]=c.zones;
    const g=c.grime;
+   optics.value.set(g.lampL,g.lampR);
    deposits.value.set(g.archL,g.archR,g.lamps,g.plate);
    residue.value.set(g.spots,g.crust,base.fog);
    fogPanes.value.set(left.fog,right.fog,rear.fog,edge.fog);

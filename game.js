@@ -1140,7 +1140,7 @@ const SGN={L:[],T:{},fall:[]};window.__SGN=SGN;{
    m.instanceMatrix.needsUpdate=true;
   }
   // headlight uniforms for the retroreflective sheeting
-  const on=typeof lights!='undefined'&&(lights||HB.flash);const s2=Math.sin(st.h),c2=Math.cos(st.h);U.uHL.value.set(st.x+s2*2.3,.7,st.z+c2*2.3,on?(HB.hi?1.7:1):0);U.uHD.value.set(s2,-.02,c2,HB.hi?160:60);};
+  const on=typeof lights!='undefined'&&(lights||HB.flash);const s2=Math.sin(st.h),c2=Math.cos(st.h);U.uHL.value.set(st.x+s2*2.3,.7,st.z+c2*2.3,on?(HB.hi?1.7:1)*.5*(street.U.lampHealth.value.x+street.U.lampHealth.value.y):0);U.uHD.value.set(s2,-.02,c2,HB.hi?160:60);};
  const cnt={};SGN.L.forEach(q=>cnt[q.type]=(cnt[q.type]||0)+1);SGN.cnt=cnt;console.log('signs',N,JSON.stringify(cnt));}
 // split huge merged static meshes (roads, curbs, markings, junction discs...) into 400 m spatial chunks for culling
 function splitBig(){const CS2=mobile?160:250;[...S.children].forEach(o=>{if(o.isInstancedMesh&&!o.userData.noSplit&&(o.count>150||(o.userData.fr&&o.count>8))&&!TREECH.includes(o)){const parts={},M4=new THREE.Matrix4(),v=new THREE.Vector3();for(let i=0;i<o.count;i++){o.getMatrixAt(i,M4);v.setFromMatrixPosition(M4);const key=Math.floor(v.x/250)+','+Math.floor(v.z/250);(parts[key]=parts[key]||[]).push(i);}
@@ -1704,18 +1704,14 @@ const chaseCam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.3,2000);le
 const LTQ={brk:/[?&]brk/.test(Q),ih:/[?&]indhold/.test(Q)};if(/[?&]indl/.test(Q))setTimeout(()=>{st.ind=-1;},0);
 function lightTick(){
  const mask=st.brokenLamps||0;
- const lamps=street.U.lampHealth.value;
- st.lampPower=lights&&!st.dark;
- const transmission=st.lensTransmission??1;
- lamps.set(transmission*(1-(mask&1)),transmission*(1-((mask>>1)&1)),1-((mask>>2)&1),1-((mask>>3)&1));
- if(typeof HB!='undefined'&&((fr&7)===0||mask!==lightTick.mask)){lightTick.mask=mask;lightsUpd();}
- street.U.beamPose.value.set(st.x,st.z,Math.sin(st.h),Math.cos(st.h));
- street.U.highBeam.value=HB.hi?1:0;
- street.U.beamStrength.value=lights&&!st.dark?(HB.hi?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
+ if((fr&7)===0||mask!==lightTick.mask||st.dark!==lightTick.dark){
+  lightTick.mask=mask;lightTick.dark=st.dark;lightsUpd();
+ }
+ const shape=st.vehicle?window.__fleetShapes?.[st.vehicle.shape]:null;
+ headPair.update(st,lights,HB.hi,tod,shape);
  const L=XM.L;if(!XM.ok||!L)return;const indOn2=indOn||LTQ.ih,brk=st.brk>.1||st.held||st.hillTime>0||st.hb||LTQ.brk,tail=lights||tod==2,iL=(st.haz||st.ind===-1)&&indOn2,iR=(st.haz||st.ind===1)&&indOn2,rev=st.sel==='R',night=tod==2?1:tod==1?.6:.25;
  BMW.updateLights(L,st.on&&!st.dark,lights&&!st.dark,HB.hi&&!st.dark,tail,brk,iL,iR,rev);
  const film=st.roofCover||WX.w===3?0:window.__ROADU.uWetA.value;
- const shape=st.vehicle?window.__fleetShapes?.[st.vehicle.shape]:null;
  rearGlow(chase&&!st.free,L.lamps.value,film,night,rideHeight,shape);
 }
 let rideSetting;
@@ -2541,7 +2537,6 @@ const SKY={};window.__SKY=SKY;if(!/oldsky/.test(Q)){const L=new THREE.TextureLoa
  const dome=new THREE.Mesh(new THREE.SphereGeometry(900,32,16),m);dome.frustumCulled=false;dome.renderOrder=90;dome.onBeforeRender=(r,sc,cm)=>{dome.matrixWorld.copyPosition(cm.matrixWorld);};dome.layers.enable(4);S.add(dome);SKY.dome=dome;
  SKY.U=U;SKY.set=()=>{let wet=0;try{wet=WX.w===4?0:WX.w===3?1:WX.w;}catch(e){}U.uW.value.set(tod==0?1:0,tod==1?1:0,tod==2?1:0,wet?(wet>=2?.85:.6):0);U.uHz.value.copy(S.fog.color);U.uZ.value.setHex(tod==0?0x3d7cc9:tod==1?0x2b2f5a:0x02040c);if(wet)U.uZ.value.lerp(new THREE.Color(tod==2?0x0a0c10:0x7a838c),.7);S.background=null;};
  SKY.tick=dt=>{U.uT.value+=dt;let w=0;try{w=WX.w;}catch(e){}if(SKY.lt!==tod*10+w||S.background!==null){SKY.lt=tod*10+w;SKY.set();}};}
-const hl=new THREE.SpotLight(0xfff4d8,0,90,.5,.45,1.2);hl.position.set(0,1,2.2);const hlT=new THREE.Object3D();hlT.position.set(0,0,22);car.add(hl,hlT);hl.target=hlT;
 // BMW LED low beam: asymmetric cookie (flat cut-off on the left/oncoming side, 15deg rise to the right kerb side), high beam cookie = wide even spot
 const HLX={};{const ck=(hi)=>{const N=256,c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,N,N);
   if(hi){const r=g.createRadialGradient(N/2,N/2,4,N/2,N/2,N/2);r.addColorStop(0,'#fff');r.addColorStop(.55,'#cfd6e0');r.addColorStop(1,'#000');g.fillStyle=r;g.fillRect(0,0,N,N);}
@@ -2549,11 +2544,9 @@ const HLX={};{const ck=(hi)=>{const N=256,c=document.createElement('canvas');c.w
    // cut-off: everything above the line is dark; line flat on the left half, rising 15deg on the right (cookie x is mirrored: spot looks forward)
    g.globalCompositeOperation='destination-out';g.fillStyle='#000';g.beginPath();g.moveTo(0,0);g.lineTo(N,0);g.lineTo(N,N*.52);g.lineTo(N*.5,N*.52);g.lineTo(N*.5+N*.5,N*.52-N*.5*Math.tan(.26));g.lineTo(N,0);g.closePath();
    g.beginPath();g.moveTo(0,0);g.lineTo(N,0);g.lineTo(N,N*.52-N*.5*Math.tan(.26));g.lineTo(N*.5,N*.52);g.lineTo(0,N*.52);g.closePath();g.filter='blur(3px)';g.fill();g.filter='none';g.globalCompositeOperation='source-over';}
-  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;};HLX.lo=ck(0);HLX.hi=ck(1);try{hl.map=HLX.lo;}catch(e){}
- if(GSET.shadow>=2&&!mobile){hl.castShadow=true;hl.shadow.mapSize.set(512,512);hl.shadow.bias=-.0008;hl.shadow.camera.near=.5;hl.shadow.camera.far=120;}
- // Keep the spotlight and road lighting. Transparent beam geometry
- // becomes a solid silhouette in the SSAO and depth-of-field passes.
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t;};HLX.lo=ck(0);HLX.hi=ck(1);
 }
+const headPair=RacingGraphics.headlights(car,street.U,HLX,GSET.shadow>=2&&!mobile);
 function skyTex(a,b,c){return tex(cv(2,256,(g)=>{const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,a);gr.addColorStop(.6,b);gr.addColorStop(1,c);g.fillStyle=gr;g.fillRect(0,0,2,256);}));}
 const TOD=[{n:'☀️',sky:S.background,fog:0xc2d9ea,sun:1.22,sc:0xffefda,hemi:.93,lamp:0xfff6d8},
  {n:'🌆',sky:skyTex('#2b2f5a','#d9875a','#f2c48a'),fog:0xffb474,sun:1.46,sc:0xff9b54,hemi:.72,lamp:0xffd890},
@@ -2569,7 +2562,7 @@ const HB={lm:+((/[?&]beam=(\d)/.exec(Q)||[0,1])[1]),hi:false,flash:false,latch:f
 function setLights(v){HB.lm=v?2:0;lightsUpd();}
 function setLM(m){HB.lm=m;HB.latch=m==3;lightsUpd();}
 function lightsUpd(){const kmh=Handling.groundSpeed(st)*3.6;lights=HB.flash||HB.lm>=2||(HB.lm==1&&(tod>0||window.__WX?.w>0));HB.hi=HB.flash||(lights&&(HB.lm==3||HB.latch||(HB.lm==1&&tod==2&&kmh>40)));
- if(st.dark){lights=false;HB.hi=false;}const working=street.U.lampHealth.value;hl.intensity=(HB.hi?4.6:lights?2.6:0)*.5*(working.x+working.y);if(typeof HLX!='undefined'){try{hl.map=HB.hi?HLX.hi:HLX.lo;}catch(e){}}hl.distance=HB.hi?170:60;hl.angle=HB.hi?.42:.52;hl.penumbra=HB.hi?.35:.5;hlT.position.set((working.x-working.y)*(HB.hi?4:1.7),HB.hi?1.2:-1.5,HB.hi?45:16);
+ if(st.dark){lights=false;HB.hi=false;}
  const b=document.getElementById('bLt');if(b&&b.dataset.state!==HB.lm+'-'+HB.hi+'-'+lights){b.dataset.state=HB.lm+'-'+HB.hi+'-'+lights;b.classList.toggle('a',lights);b.innerHTML=ICO('light')+(HB.lm?'<i>'+['','A','≡D','≣D'][HB.lm]+'</i>':'');b.style.color=HB.hi?'#6af':'';}}
 
 window.__PHY={step,K,T,tyres,setMode:m=>setMode(m)};function setMode(m){st.mode=m;st.dscOn=st.tcOn=m<2;const b=document.getElementById('bMode');b.style.color=['#8cf','#fb6','#f66'][m];}document.getElementById('bMode').onclick=()=>setMode((st.mode+1)%3);addEventListener('keydown',e=>{if(e.code=='KeyM'&&e.shiftKey&&!e.repeat)setMode((st.mode+1)%3);});setMode(st.mode);{const m=/mode=(\d)/.exec(Q);if(m)setMode(+m[1]);}
@@ -3827,7 +3820,7 @@ fit();
 window.__tourRoll=()=>reportImpact({speed:10,nx:Math.sin(st.h),nz:Math.cos(st.h),cx:0,cz:0,kind:'kerb'});
 const garageSlot=VehicleSave.create({s:st,shop:()=>window.__shop?.shop,service:EngineService,powertrain:Powertrain,care,wx:WX,fx:driveFx,fluids,pack,pits,finish:street.U.soiling.value,
  repair:repairCar,weather:setWeather,storage:()=>localStorage});
-const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
+const tour=window.__tour=Touring.create(THREE,{S,garageSlot,filmOptions:{syncHeadlights:headPair.sync,audio:()=>AU,fx:driveFx,lights:updLights,street:street.U,shadow:carShadow,wind:WIND,
  stream:(x,z)=>{
    blocks.tick(x,z,S.fog.far,DRS.level);GSTR.tick(x,z);NEAR.tick(x,z);satTick(x,z);district.tick(x,z,DRS.level,tour.c.autumn);
    if(GRASS.tick&&WX.w<3)GRASS.tick(x,z);
@@ -3863,7 +3856,7 @@ window.__shop=WorkshopUI.create(THREE,{s:st,wx:WX,care,fluids,fx:driveFx,body,ca
 window.__instruments=VehicleInstruments.create(st,T,care,fluids,onInputReset,WX);
 window.__vehicleLog=VehicleTelemetry.create(st,tyres,care,fluids,WX,new URLSearchParams(Q).has('telemetry'),rideMotion);
 if(canvasMode)R.bind({C,lights:LIGHTS,traffic,pack,trial,parked:PCAR.L,lamps,st,WX,car,cam,dispC,tour,PED,
- get phase(){return tod;},get back(){return lookBack;},get headlamps(){return lights;}});
+ get phase(){return tod;},get back(){return lookBack;},get headlamps(){return lights;},optics:street.U});
 window.__G={S,R,car,cab,body,st,K,XM,cam,chaseCam,C,COLX,WH,damage:driveFx.damage,setGear,setChase,RENDER,mobile,get chase(){return chase;}};
 if(winterStart||nightStart){toggleDrive(winterStart);setChase(true);}
 requestAnimationFrame(frame);

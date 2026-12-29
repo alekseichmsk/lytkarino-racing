@@ -49,6 +49,9 @@ const VehicleSave=(()=>{
     const grime={archL:0,archR:0,mirrorL:0,mirrorR:0,lamps:0,plate:0,spots:0,crust:0};
     v={...v,grime,zones:v.zones.map(z=>({...z,fog:v.care.mist}))};
    }
+   if(v.grime&&!Object.hasOwn(v.grime,'lampL')&&!Object.hasOwn(v.grime,'lampR')){
+    v={...v,grime:{...v.grime,lampL:v.grime.lamps,lampR:v.grime.lamps}};
+   }
    if(v.zones.length!==6)return v;
    const zones=[...v.zones,...Array.from({length:4},()=>({...v.zones[1]}))];
    return {...v,zones,care:{screenSnow:0,sillSnow:0,...v.care},

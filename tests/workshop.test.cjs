@@ -276,3 +276,15 @@ test('garage separates grime and pane fog by car and validates old and incomplet
  assert.ok(slot.valid(saved)&&slot.restore(saved));
  assert.equal(c.grime.plate,0);assert.ok(c.zones.every(z=>z.fog===.41));
 });
+
+test('saved headlamp grime migrates as a pair and rejects missing or invalid sides',()=>{
+ const {slot,care,shop}=garage(),g=care.c.grime;
+ Object.assign(g,{lampL:.8,lampR:.2,lamps:.5});
+ assert.ok(shop.select(1));assert.equal(g.lampL+g.lampR,0);
+ assert.ok(shop.select(0));assert.equal(g.lampL,.8);assert.equal(g.lampR,.2);
+ const saved=slot.snapshot();saved.grime.lampR=-.1;
+ assert.ok(!slot.restore(saved));assert.equal(g.lampR,.2);
+ delete saved.grime.lampR;assert.ok(!slot.valid(saved));
+ delete saved.grime.lampL;assert.ok(slot.restore(saved));
+ assert.equal(g.lampL,.5);assert.equal(g.lampR,.5);
+});

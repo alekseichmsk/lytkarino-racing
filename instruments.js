@@ -22,8 +22,8 @@ const VehicleInstruments=(()=>{
    ['Жидкости и климат',['Масло ДВС','Антифриз','Масло коробки','Омыватель','Воздух','Салон','Асфальт','Ветер','Снегопад','Влажность снега','Глубина снега','Очищено под колёсами','Действие реагента','Слякоть','Глубина воды']],
    ['Снег на кузове',['Крыша','Капот','Багажник','Левый борт','Правый борт']],
    ['Микроклимат',['Влажность воздуха','Точка росы','Кондиционер','Поток воздуха','Запотевание спереди','Запотевание сзади','Боковые Л / П']],
-   ['Загрязнение',['Фары','Зеркала Л / П','Номера','Арки Л / П','Следы воды','Мёрзлый налёт']],
-   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Верхние углы Л / П','Нижние углы Л / П','Зона щёток','Нагрузка щёток','Дворники','Износ щёток','Урон привода','Свет фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
+   ['Загрязнение',['Фары Л / П','Зеркала Л / П','Номера','Арки Л / П','Следы воды','Мёрзлый налёт']],
+   ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Верхние углы Л / П','Нижние углы Л / П','Зона щёток','Нагрузка щёток','Дворники','Износ щёток','Урон привода','Свет фар Л / П','Крепления фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
    h.textContent=heading;group.append(h);panel.append(group);
@@ -136,7 +136,7 @@ const VehicleInstruments=(()=>{
     put(rows['Запотевание сзади'],pct(c.zones[3].fog));
     put(rows['Боковые Л / П'],pct(c.zones[4].fog)+' / '+pct(c.zones[5].fog));
     const g=c.grime;
-    put(rows['Фары'],pct(g.lamps));put(rows['Номера'],pct(g.plate));
+    put(rows['Фары Л / П'],pct(g.lampL)+' / '+pct(g.lampR));put(rows['Номера'],pct(g.plate));
     put(rows['Зеркала Л / П'],pct(g.mirrorL)+' / '+pct(g.mirrorR));
     put(rows['Арки Л / П'],pct(g.archL)+' / '+pct(g.archR));
     put(rows['Следы воды'],pct(g.spots));put(rows['Мёрзлый налёт'],pct(g.crust));
@@ -147,7 +147,11 @@ const VehicleInstruments=(()=>{
     put(rows['Нижние углы Л / П'],pair(8));
     put(rows['Зона щёток'],deg(c.zones[2].temp),!!wx.stuck);
     put(rows['Нагрузка щёток'],pct(wx.bladeLoad||0),wx.bladeLoad>.75);
-    put(rows['Свет фар'],pct(s.lensTransmission),s.lensTransmission<.6);
+    const failed=(s.brokenLamps||0)|(s.dark?3:0);
+    const left=failed&1?'Разбита':pct(s.lensL),right=failed&2?'Разбита':pct(s.lensR);
+    put(rows['Свет фар Л / П'],left+' / '+right,!!(failed&3)||Math.min(s.lensL,s.lensR)<.6);
+    const shiftLeft=!(failed&1)&&s.aimL,shiftRight=!(failed&2)&&s.aimR;
+    put(rows['Крепления фар'],failed&3?'Нужен ремонт':shiftLeft&&shiftRight?'Сбиты обе':shiftLeft?'Сбита левая':shiftRight?'Сбита правая':'В норме',!!((failed&3)||shiftLeft||shiftRight));
     put(rows['Лёд на зеркалах'],pct(kit.mirrorIce));
     put(rows['Руль'],deg(kit.wheelC));put(rows['Сиденье'],deg(kit.seatC));
     put(rows['Влага в салоне'],pct(kit.insideWater));put(rows['Соль'],pct(kit.salt));
