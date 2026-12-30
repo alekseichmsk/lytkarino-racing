@@ -34,7 +34,7 @@ const Workshop=(()=>{
   grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
- const prices={align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
+ const prices={bead:900,align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
   clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
  // Group contacts by the struck zone. Several hits in one zone are
  // one job, even when they have separate rows in the damage history.
@@ -267,7 +267,7 @@ const Workshop=(()=>{
    }
    if(!available())return false;
    const b=s.brakes[i],w=s.casings[i],g=parts.grades[i],axle=fx.damage;
-   const needWheel=['tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
+   const needWheel=['bead','tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
    if(needWheel&&(!lift||!removed(i)))return false;
    if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
    if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
@@ -280,7 +280,10 @@ const Workshop=(()=>{
      service.tick(0);
      break;
     }
-    case 'tyre':Object.assign(w,{puncture:false,sidewall:0,wear:0,flat:0,pressure:2.4,tread:1,studs:1});g[0]=tier;break;
+    case 'bead':
+     if(!w.leak||w.bulge||w.puncture||w.wear>=1||s.missing&(1<<i))return false;
+     w.leak=w.flat=0;s.syncTyre(w);break;
+    case 'tyre':s.renewTyre(w);g[0]=tier;break;
     case 'align':
      if(!canAlign(i))return false;
      axle.restoreWheel(i,8);break;

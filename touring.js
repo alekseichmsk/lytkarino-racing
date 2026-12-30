@@ -15,10 +15,71 @@ const Touring=(()=>{
  const presets={paint:'#173f80',rim:'#969da6',plate:'X005MM',tint:24,height:0,freight:0,passengers:0,deadzone:8,wheelInput:0,feedback:false,inflation:24,rubber:6,drive:0,transmission:0,diffLock:0,turbo:0,power:0,pipe:0,size:0,autumn:false,storm:false,rush:false,pursuit:false,works:false,mist:false,dayCycle:0,showers:false};
  const compounds=[[1,.99,.97,.78,.7],[.93,.98,.98,1.27,1.15],[.86,.92,.89,1.17,1.52],
   [.97,.98,.94,.88,.78],[1.08,.91,.84,.51,.43],[.86,.9,.85,1.11,.86]];
+ function tyreWarning(s){
+  let text='',priority=0;
+  for(let i=0;i<4;i++){
+   const w=s.casings[i];
+   if(s.missing&(1<<i))continue;
+   const rank=w.puncture?4:w.bulge?3:w.leak?2:w.wear>.9?1:0;
+   if(rank<=priority)continue;
+   priority=rank;
+   const fault=rank===4?'Прокол':rank===3?'Грыжа':rank===2?'Утечка':'Износ';
+   text=fault+' · '+wheelNames[i]+' · '+w.pressure.toFixed(1).replace('.',',')+' бар';
+  }
+  return text;
+ }
  function vehicle(s,c){
   const wheels=Array.from({length:4},()=>({heat:20,wear:0,flat:0,puncture:false,y:0,v:0}));
   s.contactLoad=[1,1,1,1];s.casings=wheels;
   let roll=0,omega=0,air=0,dy=0,bag=0;
+  // Pressure and drainage must also be current on the first parked
+  // frame after loading, changing a wheel or repairing a bead seal.
+  function syncTyre(w){
+   const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
+   w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
+   w.wear=Math.max(w.innerWear,w.centreWear,w.outerWear);
+   w.tread=1-w.wear;
+  }
+  function renewTyre(w){
+   Object.assign(w,{flat:0,puncture:false,sidewall:0,innerWear:0,centreWear:0,outerWear:0,
+    leak:0,bulge:0,thump:null,studs:1,heat:s.brakeAmbient??20});
+   syncTyre(w);
+  }
+  s.syncTyre=syncTyre;s.renewTyre=renewTyre;
+  // A pinched bead can leak even with the sidewall cords intact.
+  // A stronger or repeated pinch damages the cords as well.
+  function pinchTyre(w,amount){
+   if(amount<=0||s.competition)return;
+   w.sidewall=sat(w.sidewall+amount);
+   w.leak=Math.max(w.leak,sat((amount-.06)/.30));
+   if(w.sidewall>.22)w.bulge=Math.max(w.bulge,sat((w.sidewall-.18)/.48));
+   if(w.sidewall>.9)w.puncture=true;
+  }
+  function wearTyre(w,t,hub,i,dt,speed,snow){
+   // Slip can consume tread against a wall, but a freely spinning
+   // wheel off the road cannot scrub rubber away.
+   if(!s.free&&w.load>0){
+    const grade=s.competition?1:1-.23*((s.upgrades?.[i]?.[0]??1)-1);
+    const travel=dt*(speed/180000+t.slip*(speed+14*t.spin)/2900)*(snow?.32:1)*grade;
+    const low=sat((2.25-w.pressure)/.85),high=sat((w.pressure-2.65)/.8);
+    const toe=sat(Math.abs(hub?.toe||0)/.04);
+    // Convert the world angle to a signed angle relative to this side.
+    const tilt=Math.max(-1,Math.min(1,(i%2?-1:1)*(hub?.camber||0)/.05));
+    const shoulder=1+1.5*low+1.7*toe;
+    w.innerWear=sat(w.innerWear+travel*(shoulder+2.1*Math.max(0,tilt)));
+    w.centreWear=sat(w.centreWear+travel*(1+1.65*high+toe));
+    w.outerWear=sat(w.outerWear+travel*(shoulder+2.1*Math.max(0,-tilt)));
+    // Repeated flexing can rupture a bulge under load. A parked
+    // tyre still leaks, but standing time does not grow the bulge.
+    if(w.bulge&&!w.puncture&&speed>0){
+     w.bulge=sat(w.bulge+dt*speed/8000*(.4+w.bulge)*(1+low+sat((w.heat-55)/50))*Math.min(2,w.load));
+    }
+   }
+   if(w.bulge>=1||Math.max(w.innerWear,w.centreWear,w.outerWear)>=1)w.puncture=true;
+   const loss=w.puncture?.64:w.leak*(.004+.005*sat(speed/28));
+   w.flat=sat(w.flat+dt*loss);
+   syncTyre(w);
+  }
   // Towing settles the chassis but keeps the condition of each assembly.
   function recover(){
    flight=elapsed=vy=vp=vb=flutter=roll=omega=air=dy=bag=0;
@@ -28,7 +89,7 @@ const Touring=(()=>{
    s.roadHits=[null,null,null,null];
    for(const w of wheels){
     w.y=w.v=w.stroke=w.bump=w.height=w.rate=w.dip=w.toe=w.camber=0;
-    w.exiting=w.atStop=false;
+    w.exiting=w.atStop=false;w.thump=null;
    }
   }
   function repair(){
@@ -39,7 +100,10 @@ const Touring=(()=>{
    s.wheelVibration=s.archRub=s.suspensionNoise=s.mountTravel=s.rattle=0;
    s.missing=s.brokenLamps=0;
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,limit:1,steam:0});
-   wheels.forEach(w=>Object.assign(w,{flat:0,puncture:false,sidewall:0,wear:0,heat:20,pressure:2.4,tread:1,width:1,studs:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bufferN:0,bump:0,height:0,rate:0,load:1}));
+   wheels.forEach(w=>{
+    renewTyre(w);
+    Object.assign(w,{width:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bufferN:0,bump:0,height:0,rate:0,load:1});
+   });
   }
   // Suspension states are displacements from static equilibrium in metres.
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
@@ -55,10 +119,7 @@ const Touring=(()=>{
    if(pit)a.v+=.8*Math.sqrt(19.62*depth)*sat(speed/18);
    const k=sat((severity-1.18)/1.1);
    if(!k||s.competition||s.jammed&(1<<i))return;
-   if(pit){
-    a.sidewall=sat(a.sidewall+k*(.10+.15*soft));
-    if(a.sidewall>.9)a.puncture=true;
-   }
+   if(pit)pinchTyre(a,k*(.19+.15*soft));
    s.onRoadStrike?.(i,k);
   }
   function vertical(dt,speed,tyres){
@@ -125,8 +186,13 @@ const Touring=(()=>{
      // A bare hub supports the car much lower than an inflated tyre.
      const radiusLoss=missing?.183:.093*a.flat;
      const omega=missing||s.jammed&(1<<i)?0:(t.omega??speed/.377);
-     a.angle=(a.angle+omega*h)%(2*Math.PI);
+     const next=a.angle+omega*h,turn=2*Math.PI;
+     if(a.thump&&(a.thump.age+=h)>.1)a.thump=null;
+     if(a.bulge&&!free&&a.load>0&&Math.abs(omega)>4&&Math.floor(next/turn)!==Math.floor(a.angle/turn))
+      a.thump={age:0,level:a.bulge*sat(Math.abs(omega)/25)*(1-a.flat)};
+     a.angle=next%turn;
      a.runout=hub?.rim&&omega?.012*hub.rim*sat(Math.abs(omega)/14)*Math.sin(a.angle):0;
+     if(a.bulge&&omega)a.runout+=.009*a.bulge*(1-a.flat)*sat(Math.abs(omega)/8)*Math.max(0,Math.cos(a.angle))**12;
      const staticN=(s.vehicle?.mass??2420)*9.81/4;
      const normal=free?0:Math.max(0,staticN+215000*(surface+bump+a.runout-radiusLoss-a.y)-1700*a.v);
      a.load=missing?0:normal/staticN;
@@ -252,8 +318,7 @@ const Touring=(()=>{
     a.bump=1;a.height=Math.min(.112,.044+impact*.004);a.rate=Math.min(16,6+impact*.76);
     // A sharp kerb can bruise the sidewall without an instant blowout.
     const pinch=sat((impact-7)/12)*(.22+.56*sat((2.5-a.pressure)/1.4));
-    a.sidewall=sat(a.sidewall+pinch);
-    if(a.sidewall>.9)a.puncture=true;
+    pinchTyre(a,pinch);
     if(impact>16&&Math.abs(s.vl)>12&&!s.road&&!flight){
      launch(Math.sign(s.vl)*5.7,2.9);s.rollover=true;
     }
@@ -286,17 +351,14 @@ const Touring=(()=>{
     const air=s.competition||s.brakeAmbient==null?(wx>=3?0:20):
       .55*s.brakeAmbient+.45*(s.roadTemp??s.brakeAmbient);
     w.heat+=(Math.min(40,v+t.spin*14)*(.08+1.3*t.slip)-(w.heat-air)*(wx?.19:.086))*dt;
-    w.wear=sat(w.wear+dt*(v/180000+t.slip*(v+14*t.spin)/2900)*(wx>=3?.32:1)*(s.competition?1:1-.23*((s.upgrades?.[i]?.[0]??1)-1)));
-    if(w.puncture||w.wear>=1)w.flat=sat(w.flat+dt*.64);
+    wearTyre(w,t,hub,i,dt,v,wx>=3);
     drag+=w.flat*1450;pull+=w.flat*side*(i<2?.038:.014);
-    const cold=s.competition?2.4:Math.max(1.6,Math.min(3.3,(c.inflation||24)/10));
-    w.pressure=Math.max(0,((cold+1)*(w.heat+273.15)/293.15-1)*(1-w.flat));
-    w.tread=1-w.wear;w.width=s.competition?1:(s.vehicle?.axles?.[i>>1].mm??275)/275*(1+(c.size||0)*.08);
+    w.width=s.competition?1:(s.vehicle?.axles?.[i>>1].mm??275)/275*(1+(c.size||0)*.08);
     // Keep the selected tyres but blend their snow/ice advantage out
     // where the blade or salt has exposed hard, wet pavement.
     const exposed=wx===3?(s.clearedTyres?.[i]||0):wx===4?.68*(s.saltedTyres?.[i]||0):0;
     w.studs=Math.max(0,w.studs-dt*(rubber===2?v*(1+10*t.slip)*(wx<3?1:exposed)/120000:0));
-    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall;
+    const casing=1-.14*sat(Math.abs(w.pressure-2.4)/1.3)-.12*w.sidewall-.09*w.bulge;
     const compound=rubber===2&&wx===4?.75+.25*w.studs:rubber===5&&t.sf>=2?1.32:1;
     // Residual film still wets the tyres after the rain ends. Blend
     // ploughed/salted contacts toward wet pavement independently.
@@ -602,7 +664,7 @@ const Touring=(()=>{
    }
    const warning=s.driveWarning||(s.vaporLock?'Перегрев тормозной жидкости':WX.linkDamage>=1?'Сломан привод дворников · нужен ремонт':WX.cutout?'Защита дворников · выключите щётки и прогрейте стекло':WX.blocked?'Щётки примерзли · включите обогрев лобового':s.absFault?'Датчик ABS повреждён':care.c.mist>.46&&!care.c.fan&&!window.__PLY?.foot?'Запотевание · В меню нажмите «Осушить стёкла»':'');
    const locked=s.jammed?wheelNames.filter((_,i)=>s.jammed&(1<<i)).join(', '):'';
-   const msg=failureWarning(s)||(clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||(mech.wheels.some(w=>w.flat>.05)?'Прокол шины':warning)));
+   const msg=failureWarning(s)||(clock<until?notice:locked?'Заклинило · '+locked:info?names[mode]+'  /  '+info:s.fluidStop==='fuel'?'Нет топлива':(fluids.warning()||tyreWarning(s)||warning));
    hud.hidden=!msg;if(hud.textContent!==msg)hud.textContent=msg;
   }
   const film=CrashReplay.create(T,{...filmOptions,car,body,XM,WH,s,traffic,watch,trial,hit,chasing,setChase,clearDrivingInput,RENDER});

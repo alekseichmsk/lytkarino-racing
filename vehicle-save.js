@@ -4,7 +4,8 @@ const VehicleSave=(()=>{
  'use strict';
  const key='lytkarino.x5.condition.v1';
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
- const tyre='wear heat puncture flat studs sidewall';
+ const bands='innerWear centreWear outerWear leak bulge';
+ const tyre='wear heat puncture flat studs sidewall '+bands;
  const brake='temperature fluidC wear discWear damage seized wet sensor';
  const climate='auxC damperC packC temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
  const spills='level hole x z';
@@ -41,6 +42,12 @@ const VehicleSave=(()=>{
   // without changing the parked car if another part of the save is invalid.
   function upgradeWinter(v){
    if(v?.version!==2||!Array.isArray(v.zones)||!v.care)return v;
+   // Only migrate a completely old set. Partial new records must fail
+   // validation before either the live car or its garage bank is touched.
+   if(Array.isArray(v.tyres)&&v.tyres.every(t=>t&&typeof t==='object'&&
+    !bands.split(' ').some(k=>Object.hasOwn(t,k)))){
+    v={...v,tyres:v.tyres.map(t=>({...t,innerWear:t.wear,centreWear:t.wear,outerWear:t.wear,leak:0,bulge:0}))};
+   }
    if(!['auxC','packC','damperC'].some(k=>Object.hasOwn(v.care,k))){
     const t=v.roadTemp;
     v={...v,care:{...v.care,auxC:t,packC:t,damperC:t}};
@@ -85,7 +92,8 @@ const VehicleSave=(()=>{
     ['auxC','packC','damperC'].every(k=>between(v.care[k],-80,125))&&
     fraction(v.blades,'wear heat damage')&&fraction(v.care,'wetClothes screenSnow sillSnow')&&
     Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
-    Object.values(v.grime).every(unit)&&v.zones.every(z=>fraction(z,'ice water inside fog'))&&v.tyres.every(t=>fraction(t,'flat wear studs sidewall'))&&
+    Object.values(v.grime).every(unit)&&v.zones.every(z=>fraction(z,'ice water inside fog'))&&v.tyres.every(t=>
+     fraction(t,'flat wear studs sidewall '+bands)&&t.wear===Math.max(t.innerWear,t.centreWear,t.outerWear))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
@@ -182,7 +190,8 @@ const VehicleSave=(()=>{
    s.roofSnow=pack.body.snowCover;s.snowPanels=pack.panels;s.roofSlide=wx.roofSlide=0;
    data.zones.forEach((z,i)=>Object.assign(care.c.zones[i],z));
    for(let i=0;i<4;i++){
-    Object.assign(s.casings[i],data.tyres[i]);Object.assign(s.brakes[i],data.brakes[i]);
+    Object.assign(s.casings[i],data.tyres[i]);s.syncTyre?.(s.casings[i]);
+    Object.assign(s.brakes[i],data.brakes[i]);
    }
    fluids.restore(data.fluids,data.oilWear);
    s.fluidOverheat=data.overheated;s.diffTemp=data.diffTemp;

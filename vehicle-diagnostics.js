@@ -41,8 +41,14 @@ const VehicleDiagnostics=(()=>{
    const issue=(key,cause,result,target,critical=false)=>add(wheels[i]+'.'+key,wheels[i],names[i],cause,result,target,critical,i);
    if(s.missing&(1<<i))issue('missing','Колесо оторвано','Нет контакта с дорогой','rim',true);
    if(s.jammed&(1<<i))issue('jam','Ступица заклинила','Колесо тормозит машину','arm',true);
-   if(w.puncture)issue('puncture','Прокол','Падение давления и увод','tyre',true);
-   else if(w.wear>.9||w.sidewall>.5)issue('tyre',w.wear>.9?'Износ шины '+pct(w.wear):'Повреждена боковина','Потеря сцепления','tyre');
+   if(!(s.missing&(1<<i))){
+    if(w.puncture)issue('puncture',w.bulge>=1?'Разрыв боковины':w.wear>=1?'Протектор стёрт':'Прокол','Падение давления и увод','tyre',true);
+    else if(w.bulge)issue('bulge','Грыжа боковины','Биение и риск разрыва · Замените шину','tyre',true);
+    else if(w.leak)issue('leak','Медленная утечка воздуха','Давление '+w.pressure.toFixed(1).replace('.',',')+' бар','bead',w.pressure<1.5);
+    else if(w.wear>.9||w.sidewall>.5)issue('tyre',w.wear>.9?'Износ шины '+pct(w.wear):'Повреждена боковина','Потеря сцепления','tyre');
+    else if(w.wear-Math.min(w.innerWear,w.centreWear,w.outerWear)>.12)
+     issue('tread','Неравномерный износ','Проверьте давление и углы установки',null);
+   }
    if(!b.sensor)issue('sensor','Отказ датчика ABS','ABS этого колеса и EBD недоступны','caliper',true);
    if(b.seized)issue('seized',drum?'Цилиндр заедает':'Суппорт заедает','Тормоз подклинивает','caliper',true);
    if(b.damage)issue('brake','Повреждение тормоза '+pct(b.damage),b.damage>=1?'Нет отклика на педаль':b.temperature>300&&b.damage>.2?'Разрушается под нагрузкой':'Меньше тормозное усилие','caliper',b.damage>.55);

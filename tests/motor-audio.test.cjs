@@ -402,3 +402,12 @@ test('road strikes follow each corner once, with a distinct compression knock an
  st.v=0;st.roadHits[0]={kind:'pit',level:1};tick();st.v=12;tick();
  assert.equal(tones(114).length,1);
 });
+
+test('a bulge pulse plays once at its own wheel and stays silent when stopped',async()=>{
+ const {st,tick,sources}=await fixture(false,true);
+ st.v=-12;st.casings=[null,{thump:{level:.8}},null,null];tick();tick();
+ const pulses=()=>sources.filter(s=>s.to.frequency?.value===83);
+ assert.equal(pulses().length,1);assert.ok(pulses()[0].to.to.to.pan.value>0);
+ st.v=0;st.casings[1].thump={level:1};tick();st.v=10;tick();
+ assert.equal(pulses().length,1);
+});

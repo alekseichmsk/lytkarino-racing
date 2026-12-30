@@ -369,7 +369,7 @@ const MotorAudio=(()=>{
       if(!bus)return rubber;
       bus.pan.value=value;bus.connect(rubber);return bus;
     });
-    const heard=[null,null,null,null];
+    const heard=[null,null,null,null],heardTyre=[null,null,null,null];
     let dropIn=0,pressure=0,vent=0,snowPlume=0;
     // The flash is visible immediately. Measure the delay from the bolt
     // to the listener, then send one crack and two low tails to weather.
@@ -649,12 +649,17 @@ const MotorAudio=(()=>{
       // Physics can run several steps between audio updates. Consume each
       // corner independently, even when both axles cross the same hole.
       for(let i=0;i<4;i++){
-        const hit=st.roadHits?.[i];
-        if(!hit||heard[i]===hit)continue;
-        heard[i]=hit;
+        const hit=st.roadHits?.[i],pulse=st.casings?.[i]?.thump;
+        const knock=hit&&heard[i]!==hit,thud=pulse&&heardTyre[i]!==pulse;
+        if(!knock&&!thud)continue;
+        heard[i]=hit;heardTyre[i]=pulse;
         if(st.free||sp<1||st.missing&(1<<i))continue;
         const pan=left*(i%2?-1:1)+front*(i<2?1:-1);
-        const bus=sides[pan<-.25?0:pan>.25?2:1],stop=hit.kind==='stop';
+        const bus=sides[pan<-.25?0:pan>.25?2:1];
+        if(thud&&!wheels.wheels[i].jammed&&wheels.wheels[i].weight!==0)
+          burst(83,1.35,.085,.22*pulse.level*(inside?.8:1)*(1-.7*powder),bus,t);
+        if(!knock)continue;
+        const stop=hit.kind==='stop';
         const gain=hit.level*(inside?.72:1)*(1-.82*a1[8]*powder);
         burst(stop?184:i<2?114:93,1.1,stop?.105:.17,.51*gain,bus,t);
         if(stop||hit.kind==='kerb'||st.hubs?.[i]?.rim>.15)

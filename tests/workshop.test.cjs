@@ -688,3 +688,78 @@ test('road damage survives earlier repairs, alignment is a separate ground-only 
  assert.ok(!s.hubs[0].toe&&!s.hubs[0].camber&&s.hubs[0].damper);
  assert.ok(!shop.faults().some(f=>f.target==='align'));
 });
+
+test('a bead service preserves tyre history and cannot mask a bulge or repair a different wheel',()=>{
+ const {shop,s,slot}=garage(),a=s.casings[2],cash=shop.cash;
+ Object.assign(a,{innerWear:.31,outerWear:.14,centreWear:.11,sidewall:.16,studs:.65,flat:.2,leak:.34});
+ s.syncTyre(a);
+ assert.ok(shop.faults().some(f=>f.wheel===2&&f.target==='bead'));
+ assert.ok(!shop.install('bead',2)&&shop.raise(1)&&shop.wheel(2)&&!shop.install('bead',1));
+ assert.ok(shop.install('bead',2)&&!shop.install('bead',2));
+ assert.equal(shop.cash,cash-900);assert.ok(!a.leak&&!a.flat&&a.wear===.31&&a.studs===.65&&a.sidewall===.16);
+ s.onRoadStrike(2,.4);a.bulge=.4;a.leak=.6;
+ assert.ok(!shop.install('bead',2)&&shop.faults().some(f=>f.id==='rl.bulge'&&f.target==='tyre'));
+ assert.ok(shop.wheel(2)&&shop.raise(0)&&slot.save());
+ a.bulge=0;a.leak=0;assert.ok(slot.load());
+ assert.ok(a.bulge===.4&&a.leak===.6&&a.innerWear===.31&&a.centreWear===.11&&a.outerWear===.14);
+ assert.ok(shop.raise(1)&&shop.wheel(2)&&shop.install('tyre',2));
+ assert.ok(!a.leak&&!a.flat&&!a.sidewall&&!a.bulge&&!a.wear&&a.tread===1&&a.studs===1);
+ assert.ok(s.hubs[2].rim&&s.hubs[2].toe);
+});
+test('legacy tread migrates evenly, corrupted zone data and partial upgrades leave the garage untouched',()=>{
+ const {s,slot,data}=garage(),key='lytkarino.x5.condition.v1';
+ assert.ok(slot.save());
+ const v=JSON.parse(data.get(key));
+ for(const t of v.tyres)for(const k of ['innerWear','centreWear','outerWear','bulge','leak'])delete t[k];
+ v.tyres[1].wear=.37;v.tyres[1].flat=.25;
+ data.set(key,JSON.stringify(v));assert.ok(slot.load());
+ const a=s.casings[1];
+ assert.ok(a.innerWear===.37&&a.outerWear===.37&&a.centreWear===.37&&a.tread===.63&&a.pressure<2&&!a.leak);
+ assert.ok(slot.save());
+ for(const bad of [{bulge:1.1},{leak:-.1},{innerWear:.77},{outerWear:undefined},{centreWear:null}]){
+  const broken=slot.snapshot();assert.ok(slot.valid(broken));Object.assign(broken.tyres[1],bad);
+  assert.ok(!slot.restore(broken)&&a.innerWear===.37&&!a.bulge&&a.flat===.25);
+ }
+ v.tyres[1].leak=0;data.set(key,JSON.stringify(v));assert.ok(!slot.load());
+});
+test('a sidewall bulge changes only its own rotating mesh, never shared geometry or the metal centre',()=>{
+ const original=new T.SphereGeometry(.37,24,24);original.scale(.39,1,1);
+ const wheel=new T.Mesh(original),other=new T.Mesh(original),shape=ServiceView.tyreShape(T);
+ const rim=new T.Mesh(new T.CylinderGeometry(.23,.23,.2));rim.rotation.z=Math.PI/2;wheel.add(rim);
+ const metal=rim.geometry;
+ shape(wheel,1,.7);
+ assert.notEqual(wheel.geometry,original);assert.equal(other.geometry,original);assert.equal(rim.geometry,metal);
+ const pos=wheel.geometry.attributes.position,src=original.attributes.position;
+ let changed=0;
+ for(let i=0;i<src.count;i++)if(src.getX(i)!==pos.getX(i)){
+  changed++;assert.ok(src.getX(i)>0&&pos.getX(i)>src.getX(i)&&src.getY(i)<0);
+ }
+ assert.ok(changed>0);
+ const cached=wheel.geometry;shape(wheel,1,.7);assert.equal(wheel.geometry,cached);
+ shape(wheel,1,0);assert.equal(wheel.geometry,original);
+});
+
+test('a parked car keeps independent wear and leakage through a garage reload and a car switch',()=>{
+ const {shop,s,data}=garage(),a=s.casings[3];
+ Object.assign(a,{innerWear:.18,centreWear:.56,outerWear:.13,leak:.44,flat:.1});
+ s.syncTyre(a);
+ assert.ok(shop.select(1));assert.ok(!s.casings[3].wear&&!s.casings[3].leak);
+ assert.ok(shop.save());
+ const other=garage();
+ for(const [k,v] of data)other.data.set(k,v);
+ assert.ok(other.shop.resume()&&other.shop.select(0));
+ const t=other.s.casings[3];
+ assert.ok(t.centreWear===.56&&t.innerWear===.18&&t.outerWear===.13&&t.flat===.1&&t.leak===.44);
+ assert.ok(!other.s.casings[2].wear&&!other.s.casings[2].leak);
+});
+test('a scaled GLB wheel can grow beyond its normalized bounding coordinates without wrapping',()=>{
+ const g=new T.BufferGeometry(),p=new T.Int16BufferAttribute([11000,-32767,0,11500,-29000,300,10000,-28000,-900],3,true);
+ g.setAttribute('position',p);
+ const spin=new T.Group(),mesh=new T.Mesh(g);
+ spin.scale.setScalar(.377);spin.add(mesh);
+ const shape=ServiceView.tyreShape(T);shape(spin,1,1);
+ const out=mesh.geometry.attributes.position;
+ assert.ok(out.array instanceof Float32Array&&out.getY(0)<-1&&out.getY(0)>-1.03);
+ assert.ok((out.getX(1)-p.getX(1))*.377>.04);
+ shape(spin,1,0);assert.equal(mesh.geometry,g);assert.equal(p.getY(0),-1);
+});

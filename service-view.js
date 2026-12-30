@@ -115,7 +115,75 @@ const ServiceView=(()=>{
   }
   return {root,wheels,refresh};
  }
+ // Deform only the rotating tyre shoulder. Keep the original buffers
+ // intact for shared fleet geometry, the opposite wheel and repairs.
+ function tyreShape(T){
+  const changed=new WeakMap();
+  return function update(spin,side,bulge){
+   if(!spin)return;
+   const level=Math.ceil((bulge||0)*12),old=changed.get(spin);
+   if((old?.level||0)===level)return;
+   if(old){
+    for(const {mesh,source} of old.parts){
+     mesh.geometry.dispose();mesh.geometry=source;
+    }
+    changed.delete(spin);
+   }
+   if(!level)return;
+   const parts=[],v=new T.Vector3(),toWheel=new T.Matrix4();
+   spin.updateWorldMatrix(true,true);
+   // X5 stores unit wheels with a scale at the pivot. Work in metres.
+   const local=new T.Matrix4().makeScale(spin.scale.x,spin.scale.y,spin.scale.z)
+    .multiply(spin.matrixWorld.clone().invert());
+   let radius=0;
+   spin.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    const pos=mesh.geometry.attributes.position;
+    toWheel.multiplyMatrices(local,mesh.matrixWorld);
+    for(let j=0;j<pos.count;j++){
+     v.fromBufferAttribute(pos,j).applyMatrix4(toWheel);
+     radius=Math.max(radius,Math.hypot(v.y,v.z));
+    }
+   });
+   if(!radius)return;
+   spin.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    const source=mesh.geometry,pos=source.attributes.position;
+    toWheel.multiplyMatrices(local,mesh.matrixWorld);
+    const back=toWheel.clone().invert();
+    let copy;
+    for(let j=0;j<pos.count;j++){
+     v.fromBufferAttribute(pos,j).applyMatrix4(toWheel);
+     const r=Math.hypot(v.y,v.z)/radius;
+     if(v.x*side<.04||r<.76||v.y>=0)continue;
+     const falloff=1-((r-.89)/.16)**2-(v.z/(.32*radius))**2;
+     if(falloff<=0)continue;
+     const swell=falloff*falloff*level/12;
+     v.x+=side*.045*swell;v.y-=.009*swell;
+     v.applyMatrix4(back);
+     if(!copy){
+      copy=source.clone();
+      // The GLB uses normalized integer positions. A raised shoulder
+      // may extend beyond the encoded radius, so expand the private copy.
+      if(pos.normalized||pos.isInterleavedBufferAttribute){
+       const xyz=new T.Float32BufferAttribute(new Float32Array(3*pos.count),3);
+       for(let k=0;k<pos.count;k++)xyz.setXYZ(k,pos.getX(k),pos.getY(k),pos.getZ(k));
+       copy.setAttribute('position',xyz);
+      }
+      copy.deleteAttribute('normal');
+     }
+     copy.attributes.position.setXYZ(j,v.x,v.y,v.z);
+    }
+    if(copy){
+     copy.computeVertexNormals();copy.computeBoundingBox();copy.computeBoundingSphere();
+     parts.push({mesh,source});mesh.geometry=copy;
+    }
+   });
+   changed.set(spin,{level,parts});
+  };
+ }
  function create(T,{s,body,car,XM,fx,fluids,shop,shapes,lighting}){
+  const shapeTyre=tyreShape(T);
   let room;
   const camera=new T.PerspectiveCamera(42,1,.04,600);
   const pivot=new T.Group(),hoist=new T.Group(),tools=new T.Group(),cap=new T.Group(),hub=new T.Group();
@@ -242,6 +310,10 @@ const ServiceView=(()=>{
   }
   function frame(dt,stage,i){
    fleet();streams(dt);
+   for(let j=0;j<4;j++){
+    const spin=active?.wheels[j]??XM.wheels?.[j]?.sp;
+    shapeTyre(spin,j%2?-1:1,s.casings[j].bulge);
+   }
    if(!stage)return null;
    // The game writes the absolute ride height before each render.
    const wanted=[0,.24,1.19][shop.lift];
@@ -290,5 +362,5 @@ const ServiceView=(()=>{
   return {frame,render,panel,clear,finish,focus,rotate(dx,dy){yaw-=dx*.009;pitch=Math.max(-.24,Math.min(1.38,pitch+dy*.007));},
    zoom(n){distance=Math.max(1.6,Math.min(10,distance+n));},get open(){return opening;}};
  }
- return {create,buildCar};
+ return {create,buildCar,tyreShape};
 })();

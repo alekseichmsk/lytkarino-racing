@@ -116,7 +116,7 @@ const WorkshopUI=(()=>{
    life('Щётки',wx.bladeWear||0);
    return html+'<div class="serviceHint">Для колёс показан минимум по четырём точкам. Прогноз ТО зависит от нагрузки и температуры. Замена доступна после расхода 10% ресурса.</div>';
   }
-  const jobNames={align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
+  const jobNames={bead:'Герметизация борта',align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
    engine:'Силовая установка',bay:'Под капот',motor:'Установка двигателя'};
@@ -230,8 +230,17 @@ const WorkshopUI=(()=>{
     html+=buy('tow','Эвакуатор к старту',!!shop.lift||!!window.__PLY?.foot);
    }else if(tab===1){
     html+=stand()+'<div class="row">'+['ПЛ','ПП','ЗЛ','ЗП'].map((n,j)=>button('w'+j,n,'',shop.off>=0&&shop.off!==j,i===j)).join('')+'</div>';
-    html+=line(wheel,w.pressure.toFixed(1)+' бар');
+    html+=line(wheel,s.missing&(1<<i)?'Колесо отсутствует':w.pressure.toFixed(1).replace('.',',')+' бар');
     if(!(s.missing&(1<<i))){
+     const remaining=[w.innerWear,w.centreWear,w.outerWear].map(x=>pct(1-x));
+     html+=line('Протектор · остаток',remaining.join(' / '));
+     html+='<p>Внутренняя кромка / центр / наружная кромка</p>';
+     if(w.puncture)html+=line(w.bulge>=1?'Разрыв боковины':w.wear>=1?'Протектор стёрт':'Прокол','Замените шину');
+     else if(w.bulge)html+=line('Грыжа боковины','Замените шину');
+     else if(w.leak){
+      html+=line('Медленная утечка','Снимите колесо');
+      html+=buy('bead','Герметизация борта',!off||!shop.lift);
+     }
      const hub=s.hubs?.[i],deg=a=>((a||0)*180/Math.PI).toFixed(2).replace('.',',')+'°';
      html+=line('Отклонение развала',deg(hub?.camber))+line('Отклонение схождения',deg(hub?.toe));
      if(hub?.arm||hub?.tie)html+=line('Развал-схождение','Сначала замените рычаг');

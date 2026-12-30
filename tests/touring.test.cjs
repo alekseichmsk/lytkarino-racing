@@ -122,3 +122,57 @@ test('warnings prioritise recovery, brake failure and thermal shutdown over redu
  s.onRoof=true;assert.match(tour.failureWarning(s),/Эвакуатор/);
  assert.equal(tour.failureWarning({on:true,thermalLimit:1,brakeReserve:1}),'');
 });
+
+test('pressure loads the shoulders or centre, toe scrubs both shoulders and camber mirrors across axles',()=>{
+ const {s,c,m,run}=fixture();
+ c.inflation=16;run(120);
+ let a=m.wheels[0];
+ assert.ok(a.innerWear>a.centreWear*2&&a.outerWear===a.innerWear);
+ c.inflation=33;m.repair();run(120);
+ assert.ok(a.centreWear>a.outerWear*2&&a.innerWear===a.outerWear);
+ c.inflation=24;m.repair();
+ s.hubs=[{camber:.04},{camber:-.04},{camber:-.04},{toe:-.035}];
+ run(120);
+ const [l,r,back,toe]=m.wheels;
+ assert.ok(l.innerWear>l.outerWear&&r.innerWear===l.innerWear);
+ assert.ok(back.outerWear>back.innerWear&&toe.centreWear>l.centreWear&&toe.outerWear>toe.centreWear);
+ assert.equal(back.wear,back.outerWear);assert.equal(back.tread,1-back.outerWear);
+ const diff=l.innerWear-l.outerWear;
+ s.hubs.fill(null);run(120);
+ assert.ok(Math.abs(l.innerWear-l.outerWear-diff)<1e-12);
+});
+test('leak continues while parked without tread wear, faster when rolling, time based at 60 and 120 Hz',()=>{
+ function sim(hz,speed){
+  const {s,m,w}=fixture();
+  s.kerbHits=[0,12,0,0];m.step(1/hz,12,0,w);
+  const a=m.wheels[1],before=a.wear,start=a.flat;
+  assert.ok(a.leak&&!a.bulge&&!a.puncture);
+  for(let i=0;i<hz*12;i++)m.step(1/hz,speed,0,w);
+  if(!speed)assert.equal(a.wear,before);
+  assert.ok(a.pressure<m.wheels[0].pressure&&!m.wheels[0].flat&&a.flat<.15);
+  return a.flat-start;
+ }
+ const parked=sim(60,0);
+ assert.ok(parked>0&&sim(60,27)>parked);
+ assert.ok(Math.abs(parked-sim(120,0))<1e-10);
+});
+test('a bruised tyre pulses with rotation in reverse, a parked bulge stays stable, flex can rupture it',()=>{
+ const {m,s,w,run}=fixture(),a=m.wheels[2];
+ s.kerbHits=[0,0,19,0];run(1,19);
+ assert.ok(a.bulge>0&&!a.puncture&&a.sidewall>0);
+ const before=a.bulge;run(30,0);assert.equal(a.bulge,before);
+ w[2].omega=-20;s.v=-8;
+ const heard=new Set();
+ for(let j=0;j<60;j++){run(1,8);if(a.thump)heard.add(a.thump);}
+ assert.ok(heard.size>=3&&heard.size<=4&&a.bulge>before);
+ a.bulge=.9999;run(4,20);assert.ok(a.puncture&&a.bulge===1);
+ run(120,20);assert.equal(a.flat,1);
+ m.repair();assert.ok(!a.bulge&&!a.leak&&!a.thump&&!a.flat&&a.tread===1);
+});
+test('an exhausted shoulder fails independently and no rubber is lost on a missing wheel',()=>{
+ const {m,s,w,run}=fixture();
+ s.missing=2;w[0].slip=w[1].slip=1;w[0].spin=w[1].spin=1;
+ m.wheels[0].innerWear=.9999;run(4,0);
+ assert.ok(m.wheels[0].puncture&&m.wheels[0].centreWear<.01);
+ assert.equal(m.wheels[1].wear,0);
+});
