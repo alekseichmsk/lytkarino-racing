@@ -12,33 +12,50 @@ const CarDamage=(()=>{
     front:{Body_8:[626,[107,190,270,326]]},back:{Body_8:[626,[0,106]]}
   };
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-  function outcome(x,z,nx,nz,speed,allowed=true){
+  function outcome(x,z,nx,nz,speed,allowed=true,axles,height=.62){
     const tear=allowed&&speed>30;
     const front=nz<-.65,rear=nz>.65,side=x>=0?'left':'right';
     const window=front?'front':rear?'back':side+(z<-.32?'Back':'Glass');
     const corner=Math.abs(x)>.54;
     const wheel=(front||(!rear&&z>0)?0:2)+(x>=0?0:1);
     const severity=clamp((speed-6)/18,0,1);
-    const axle=wheel<2?1.59:-1.38;
+    const axle=axles?.[wheel>>1].arm??(wheel<2?1.59:-1.38);
+    const low=height<1.02;
     const distance=Math.abs(z-axle);
-    const throughHub=corner&&distance<.46&&Math.abs(nx)>.55;
-    const intoArch=corner&&(front||rear)&&Math.abs(x)>.69&&Math.abs(nz)>.7;
+    const throughHub=low&&corner&&distance<.46&&Math.abs(nx)>.55;
+    const intoArch=low&&corner&&(front||rear)&&Math.abs(x)>.69&&Math.abs(nz)>.7;
     const direct=throughHub||intoArch;
     // The centre of a door can cave in without locking the nearest wheel.
     const transfer=direct?1:(front||rear) ? .54 : clamp((1.32-distance)*.53,0,.46);
     const jam=direct&&speed>(throughHub?19.5:21.5);
     const shear=tear&&(throughHub&&speed>33||intoArch&&speed>38);
-    const lampZone=(front||rear||Math.abs(z)>1.77)&&speed>10;
+    // A moderate knock can move one bracket before the lens fails.
+    const lampAim=(front||(!rear&&z>1.77))&&Math.abs(x)>.31&&height>.3&&height<1.38&&speed<=10
+      ?Math.sign(x)*clamp((speed-5)/5,0,1)*.105:0;
+    const lampZone=height>.3&&height<1.38&&(front||rear||Math.abs(z)>1.77)&&speed>10;
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
-    return {window,side,wheel,shear,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,bend:corner?severity*transfer:0,
+    return {window,side,wheel,shear,lampAim,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,direct,bend:corner&&low?severity*transfer:0,
       jam:jam&&!shear,
-      crack:speed>(front?10:7),shatter:tear&&!front,
+      crack:speed>(front?10:7)+(height<.36?12:height>=1.04?-2:0),shatter:tear&&!front,
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
       hood:tear&&front&&speed>34};
   }
+  // A contact can survive several separate jobs. Bits 0/1 select metal
+  // and paint, 2..5 the four lights, 6..11 the six individual panes.
+  const panes=['front','back','leftGlass','rightGlass','leftBack','rightBack'];
+  const glassBit=id=>64<<panes.indexOf(id);
+  function remaining(h){
+    if(h.length===3||h.length===10)return h[h.length-1];
+    if(h.length===2)return 1|glassBit('front')|
+      (h[0]>.52?glassBit(h[1]>0?'rightGlass':'leftGlass'):0)|(h[0]>.79?glassBit('back'):0);
+    if(h[4]<=3.5)return 2;
+    const d=outcome(...h.slice(0,6),undefined,h[6]);
+    const lights=d.lampMask|(d.lampAim?(h[0]>0?1:2):0);
+    return 3|(lights<<2)|(d.crack?glassBit(d.window):0);
+  }
   // Reproject cracks onto the curved stock glazing rather than drawing a
   // screen overlay. The same pane stays in place in both camera views.
-  function fracture(T,level,impact){
+  function fracture(T,sites){
     const canvas=document.createElement('canvas');canvas.width=768;canvas.height=384;
     const g=canvas.getContext('2d');
     let seed=4922;
@@ -74,9 +91,10 @@ const CarDamage=(()=>{
         g.lineWidth=.85;g.strokeStyle='#d2efffd9';g.stroke();
       }
     }
-    const u=clamp(impact,.15,.85);
-    web(u*768,270,level===2?330:205,level===2?19:13);
-    if(level===2)web((1-u*.6)*768,92,157,11);
+    for(const {u,v,level} of sites){
+      seed=4922+Math.round(u*1663+v*3301);
+      web(u*768,(1-v)*384,level===2?300:level===1?182:107,level===2?18:level===1?12:8);
+    }
     const texture=new T.CanvasTexture(canvas);
     return new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,transparent:true,depthWrite:false,
       polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3,toneMapped:false});
@@ -86,7 +104,24 @@ const CarDamage=(()=>{
     const car=body.parent,removed=new Set(),cracked=new Map(),flying=[],bends=[0,0,0,0];
     const pending=[],p=new T.Vector3();
     const hubs=st.hubs=[null,null,null,null];
-    st.jammed=0;
+    const mounts=st.mounts={nose:0,tail:0,hood:0,hatch:0,doorL:0,doorR:0};
+    const loose=[];
+    st.openPanes=st.brokenWindow=st.jammed=st.looseness=st.mountTravel=st.rattle=0;
+    // Vertical impacts can buckle a rim or disturb alignment without
+    // applying the lateral crash impulse that traps or tears off a wheel.
+    st.onRoadStrike=(i,k)=>{
+      if(!(k>0)||st.competition||st.free||(st.missing|st.jammed)&(1<<i))return;
+      const h=hubs[i]??={inset:0,setback:0,tie:0,damper:0,rim:0,arm:0,dx:0,dz:0,camber:0,toe:0,sag:0};
+      const side=i%2?-1:1;
+      const add=(value,amount)=>Math.min(1,Math.hypot(value,Math.max(0,amount)));
+      h.rim=add(h.rim,.74*k);
+      h.toe=side*Math.max(Math.abs(h.toe),Math.min(.065,add(h.toe,.03*k)));
+      h.camber=side*Math.max(Math.abs(h.camber),Math.min(.09,add(h.camber,.04*k)));
+      h.damper=add(h.damper,.8*(k-.24));
+      h.arm=bends[i]=add(h.arm,.72*(k-.55));
+      h.tie=add(h.tie,.55*(k-.55));
+      syncWheels();st.onWheelDamage?.(i);
+    };
     function bendHub(d,nx,nz){
       const i=d.wheel,bit=1<<i,side=i%2?-1:1;
       if(st.missing&bit){
@@ -95,16 +130,20 @@ const CarDamage=(()=>{
       if(!d.bend)return;
       const k=bends[i]=Math.min(1,Math.hypot(bends[i],d.bend));
       const old=hubs[i];
-      if(d.jam)st.jammed|=bit;
+      // Only a direct blow can trap an already bent upright in the arch.
+      if(d.jam||d.direct&&d.bend>.28&&old?.arm>.48&&k>.87)st.jammed|=bit;
       const inward=Math.abs(nx),lengthwise=Math.abs(nz);
       // Keep the pivot inside its wheel arch. Repeated hits can shorten
       // the track further, but cannot straighten a bent control arm.
       const inset=Math.max(old?.inset||0,k*(.026+.078*inward));
       const setback=Math.max(old?.setback||0,k*(.025+.128*lengthwise));
-      hubs[i]={inset,setback,dx:-side*inset,dz:(i<2?-1:1)*setback,
-        camber:side*k*(.12+inset),toe:side*k*(.074+setback*.52),sag:.068*k};
+      const tie=Math.max(old?.tie||0,k*(i<2?.65+.35*inward:.42));
+      const damper=Math.max(old?.damper||0,k*(.42+.5*inward));
+      const rim=Math.max(old?.rim||0,k*(.55+.45*inward));
+      hubs[i]={inset,setback,tie,damper,rim,arm:k,dx:-side*inset,dz:(i<2?-1:1)*setback,
+        camber:side*Math.max(Math.abs(old?.camber||0),k*(.12+inset)),toe:side*Math.max(Math.abs(old?.toe||0),.086*tie+.5*setback),sag:.068*k};
     }
-    let bay=null,glass=null;
+    let lifted=null,glass=null;
     const local=new T.Matrix4();
     const inCar=mesh=>local.copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
     function dispose(group){
@@ -151,29 +190,92 @@ const CarDamage=(()=>{
         }
       });
     }
-    function refresh(){
-      for(const root of [model.root,model.cab]){
-        if(!root)continue;
-        root.traverse(mesh=>{
-          if(!mesh.isMesh||!mesh.geometry.index)return;
-          const src=shell.original(mesh),count=src.index.count/3;
-          let hidden=null;
-          for(const id of removed){
-            const part=panels[id]?.[mesh.name];
-            if(!part||part[0]!==count)continue;
-            if(!hidden)hidden=new Uint8Array(count);
-            const ranges=part[1];
-            for(let k=0;k<ranges.length;k+=2)hidden.fill(1,ranges[k],ranges[k+1]);
-          }
-          if(!hidden)return;
-          const geo=shell.privateGeometry(mesh),index=geo.index;
-          let j=0;
-          for(let i=0;i<count;i++)if(!hidden[i]){
-            for(let k=0;k<3;k++)index.array[j++]=src.index.array[i*3+k];
-          }
-          index.array.fill(0,j);geo.setDrawRange(0,j);index.needsUpdate=true;
-        });
+    // A torn latch permits a few degrees of motion about the surviving
+    // hinge. Keep the permanent dent as the reference for every frame.
+    function flex(travel){
+      for(const part of loose){
+        const {attr,points}=part;
+        if(part.last===travel)continue;
+        part.last=travel;
+        for(let i=0;i<points.length;i+=7)attr.setXYZ(points[i],
+          points[i+1]+travel*points[i+4],points[i+2]+travel*points[i+5],points[i+3]+travel*points[i+6]);
+        attr.needsUpdate=true;
       }
+    }
+    function restPanels(){flex(0);loose.length=0;}
+    function bindings(){
+      restPanels();
+      const ids=Object.keys(mounts).filter(id=>mounts[id]>.01&&!removed.has(id));
+      st.looseness=Math.max(0,...ids.map(id=>mounts[id]));
+      if(!ids.length)return;
+      divide();
+      for(const root of [model.root,model.cab])root?.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        const src=shell.original(mesh),idx=src.index;
+        if(!idx)return;
+        let used,attr,M,inverse;
+        const data=[];
+        for(const id of ids){
+          const spec=panels[id]?.[mesh.name];
+          if(!spec||spec[0]*3!==idx.count)continue;
+          if(!used){
+            attr=shell.privateGeometry(mesh).attributes.position;
+            used=new Uint8Array(attr.count);M=inCar(mesh).clone();
+            inverse=new T.Matrix3().setFromMatrix4(M).invert();
+          }
+          const r=spec[1],k=mounts[id];
+          for(let j=0;j<r.length;j+=2)for(let l=r[j]*3;l<r[j+1]*3;l++){
+            const i=idx.getX(l);if(used[i])continue;
+            used[i]=1;
+            const {x,y,z}=p.fromBufferAttribute(src.attributes.position,i).applyMatrix4(M);
+            if(id==='hood')p.set(0,.065*clamp((z-1.18)/1.22,0,1),0);
+            else if(id==='hatch')p.set(0,-.016,-.056*clamp(1.7-y,0,1));
+            else if(id.startsWith('door')){
+              const lever=clamp((.87-z)/1.25,0,1);
+              p.set((id==='doorL'?1:-1)*.073*lever,-.023*lever,0);
+            }else{
+              const edge=clamp((Math.abs(z)-2.08)*3,0,1)*(.65+.35*Math.abs(x));
+              p.set(0,-.104*edge,(id==='nose'?1:-1)*.044*edge);
+            }
+            p.multiplyScalar(k).applyMatrix3(inverse);
+            data.push(i,attr.getX(i),attr.getY(i),attr.getZ(i),p.x,p.y,p.z);
+          }
+        }
+        if(data.length)loose.push({attr,points:new Float32Array(data),last:0});
+      });
+      flex(.68);
+    }
+    function mountsHit(x,z,nz,speed){
+      const add=(id,at,scale)=>{mounts[id]=Math.min(1,Math.hypot(mounts[id],Math.max(0,speed-at)/scale));};
+      if(Math.abs(nz)>.65){
+        add(nz<0?'nose':'tail',8,15);
+        add(nz<0?'hood':'hatch',13+Math.abs(x)*3,16);
+      }else if(z>-.45&&z<.95)add(x>0?'doorL':'doorR',10,16);
+      else if(Math.abs(z)>1.8)add(z>0?'nose':'tail',10,18);
+      bindings();
+    }
+    function mask(geo,src,name,ids){
+      const count=src.index.count/3,hidden=new Uint8Array(count),index=geo.index;
+      for(const id of ids){
+        const part=panels[id]?.[name];
+        if(!part||part[0]!==count)continue;
+        const ranges=part[1];
+        for(let k=0;k<ranges.length;k+=2)hidden.fill(1,ranges[k],ranges[k+1]);
+      }
+      let j=0;
+      for(let i=0;i<count;i++)if(!hidden[i]){
+        for(let k=0;k<3;k++)index.array[j++]=src.index.array[i*3+k];
+      }
+      index.array.fill(0,j);geo.setDrawRange(0,j);index.needsUpdate=true;
+    }
+    function refresh(){
+      for(const root of [model.root,model.cab])root?.traverse(mesh=>{
+        if(!mesh.isMesh||!mesh.geometry.index)return;
+        const src=shell.original(mesh);
+        for(const id of removed)if(panels[id]?.[mesh.name]?.[0]===src.index.count/3){
+          mask(shell.privateGeometry(mesh),src,mesh.name,removed);break;
+        }
+      });
     }
     // Compact only the contacted part. Detached pieces never share
     // mutable buffers or materials with the vehicle or the cockpit copy.
@@ -202,30 +304,45 @@ const CarDamage=(()=>{
         }
         const mat=new T.MeshStandardMaterial({color:m.material.color||0x1c242a,side:T.DoubleSide,
           roughness:.37,metalness:.46});
-        group.add(new T.Mesh(g,mat));
+        const part=new T.Mesh(g,mat);
+        if(name==='Body_8')part.name='ServiceGlass';
+        group.add(part);
       }
       return group;
     }
-    function engineBay(){
-      const block=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.56,metalness:.32}),36);
-      const box=new T.Object3D();let n=0;
-      function add(x,y,z,w,h,d,color,turn=0){
-        box.position.set(x,y,z);box.scale.set(w,h,d);box.rotation.y=turn;box.updateMatrix();
-        block.setMatrixAt(n,box.matrix);block.setColorAt(n++,new T.Color(color));
+    // Open the actual painted panel and emblem. Temporary geometries
+    // never enter the dent, detached-part or replay histories. Keep other
+    // missing triangles hidden and restore the exact pre-inspection meshes.
+    function liftHood(id='hood'){
+      if(lifted||removed.has(id)||!model.root||!['doorL','doorR','hood','hatch'].includes(id))return null;
+      restPanels();body.updateWorldMatrix(true,true);
+      divide();
+      const pane=({doorL:'leftGlass',doorR:'rightGlass',hatch:'back'})[id];
+      if(pane&&!removed.has(pane))panels[id].Body_8=pieces[pane].Body_8;
+      else if(pane)delete panels[id].Body_8;
+      const panel=extract(id),copies=[];
+      if(pane)for(const mesh of panel.children)if(mesh.name==='ServiceGlass'){
+        mesh.material.transparent=true;mesh.material.opacity=.27;mesh.material.depthWrite=false;
       }
-      add(0,.745,1.52,1.29,.26,.86,0x10171b);
-      add(0,.745,1.983,.96,.27,.048,0x20232a);
-      for(let i=0;i<6;i++)add(0,.662+i*.036,2.01,.92,.012,.032,0x575961);
-      add(0,.923,1.577,.72,.14,.695,0x22272f);
-      for(const side of [-1,1]){
-        add(side*.53,.91,1.61,.25,.12,.6,0x34383c);
-        add(side*.36,1.016,1.56,.042,.034,.83,0xaaaaaf,-side*.62);
-        for(let i=0;i<7;i++)add(side*.22,1.001,1.43+i*.071,.15,.019,.03,0x545966);
-        add(side*.11,1.004,1.65,.014,.015,.57,0xbfc4cb);
-        add(side*.52,.98,1.7,.084,.025,.092,side===1?0x18629a:0xe1ab31);
+      if(!panel.children.length){bindings();return null;}
+      panel.name=id==='hood'?'HoodPanel':id;
+      for(const name of Object.keys(panels[id])){
+        const m=model.root.getObjectByName(name);
+        if(!m)continue;
+        const src=shell.original(m),previous=m.geometry;
+        if(src.index?.count!==3*panels[id][name][0])continue;
+        const copy=previous.clone();
+        mask(copy,src,name,[...removed,id]);
+        copies.push({m,src,previous,copy});m.geometry=copy;
       }
-      add(0,.90,1.942,1.05,.05,.082,0x343a41);
-      block.count=n;block.name='EngineBay';car.add(block);return block;
+      if(pane)delete panels[id].Body_8;
+      lifted={panel,copies};
+      return panel;
+    }
+    function lowerHood(){
+      if(!lifted)return;
+      for(const {m,previous,copy} of lifted.copies){m.geometry=previous;copy.dispose();}
+      dispose(lifted.panel);lifted=null;bindings();
     }
     function detach(id,e){
       if(removed.has(id))return;
@@ -246,8 +363,7 @@ const CarDamage=(()=>{
           -e.nx*tangent*.64-sideways*s+(hatch?-3.8*c:e.nz*2.1)),
         axis:new T.Vector3(hood?-1:1,side*.6,hood?.29:side||.4).normalize(),omega:hood?5.3:hatch?6.6:12});
       removed.add(id);
-      if(hood)bay=engineBay();
-      else if(side){
+      if(side){
         const mirror=mirrors()[side>0?1:2];
         if(mirror)mirror.mesh.visible=false;
       }
@@ -279,7 +395,7 @@ const CarDamage=(()=>{
       const yaw=Math.atan2(v.x,v.z);
       const heading=yaw+(Math.cos(yaw-st.h)<0?Math.PI:0);
       const spin=(vx*sn+vz*cs)/.377;
-      flying.push({group,wheel:true,side,v,t:0,rest:false,yaw:st.h,heading,
+      flying.push({group,wheel:true,index:i,side,v,t:0,rest:false,yaw:st.h,heading,
         spin,angle:0,lean:.04});
       sound('metal',.92);
     }
@@ -330,45 +446,74 @@ const CarDamage=(()=>{
       }
       glass.visible=true;glass.userData.age=0;
     }
-    function pane(id,level,impact,shatter){
+    function pane(id,level,impact,shatter,height=.62){
       if(removed.has(id))return;
       const old=cracked.get(id);
-      if(old&&!shatter&&old.level>=level)return;
       if(old){dispose(old.group);cracked.delete(id);}
       const group=extract(id);
       if(!group.children.length)return;
       const bounds=new T.Box3().setFromObject(group);
       if(shatter){
+        st.brokenWindow=1;
+        st.openPanes|=({leftGlass:1,rightGlass:2,leftBack:8,rightBack:16})[id]||4;
         removed.add(id);chip(bounds.getCenter(p),id.startsWith('left')?1:id.startsWith('right')?-1:0);
         dispose(group);sound('glass',1);return;
       }
       const m=group.children[0],g=m.geometry,a=g.attributes.position;
       const uv=new T.BufferAttribute(new Float32Array(a.count*2),2);
-      const dim=bounds.getSize(new T.Vector3()),axis=dim.x>dim.z?'x':'z';
+      const dim=bounds.getSize(new T.Vector3()),axis=id==='front'||id==='back'?'x':'z';
+      // Use the struck pane's own extents: side windows run along Z.
+      // Low blows transfer stress from the sill into the lower glass edge.
+      const width=Math.max(.001,dim[axis]),span=Math.max(.001,dim.y);
+      const u=clamp((impact-bounds.min[axis])/width,.16,.84);
+      const v=clamp((height-bounds.min.y)/span,.16,.78);
+      const sites=old?.sites.slice()||[];
+      const near=sites.findIndex(q=>Math.hypot(q.u-u,q.v-v)<.15);
+      if(near>=0){
+        const q=sites[near];
+        sites[near]={...q,level:Math.min(2,Math.max(level,q.level+1))};
+      }else if(sites.length<4)sites.push({u,v,level});
+      else{
+        const weakest=sites.findIndex(q=>q.level<level);
+        if(weakest>=0)sites[weakest]={u,v,level};
+      }
       for(let i=0;i<a.count;i++){
         p.fromBufferAttribute(a,i);
-        uv.setXY(i,(p[axis]-bounds.min[axis])/dim[axis],(p.y-bounds.min.y)/dim.y);
+        uv.setXY(i,(p[axis]-bounds.min[axis])/width,(p.y-bounds.min.y)/span);
       }
-      g.setAttribute('uv',uv);m.material.dispose();m.material=fracture(T,level,impact);
-      m.renderOrder=9;car.add(group);cracked.set(id,{group,level});sound('glass',.52);
+      g.setAttribute('uv',uv);
+      let shown;
+      function show(list){
+        if(list===shown)return;
+        if(shown)m.material.map.dispose();
+        m.material.dispose();m.material=fracture(T,list);shown=list;
+      }
+      show(sites);
+      m.renderOrder=9;(body.visible?body:car).add(group);
+      cracked.set(id,{group,sites,show,level:Math.max(...sites.map(q=>q.level))});sound('glass',.52);
     }
-    function roof(strength,side){
+    function roof(strength,side,mask=4095){
       if(!model.root)return;
       body.updateWorldMatrix(true,true);
-      const old=cracked.get('front');
-      if(old){dispose(old.group);cracked.delete('front')}
-      pane('front',2,.5-side*.28,false);
-      if(strength>.52)pane(side>0?'rightGlass':'leftGlass',2,.5,true);
-      if(strength>.79)pane('back',2,.5,true);
-      refresh();
+      if(mask&glassBit('front'))pane('front',2,-side*.46,false,1.57);
+      const id=side>0?'rightGlass':'leftGlass';
+      if(strength>.52&&(mask&glassBit(id)))pane(id,2,.5,true);
+      if(strength>.79&&(mask&glassBit('back')))pane('back',2,.5,true);
+      refresh();bindings();
     }
     function hit(e,x,z,nx,nz){
+      lowerHood();
       if(!model.root){if(pending.length<5)pending.push([e,x,z,nx,nz]);return;}
       body.updateWorldMatrix(true,true);
-      const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed);
+      const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed,st.vehicle?.axles,e.height);
       const oldSize=removed.size;
-      if(d.shear)shedWheel(d.wheel,e);
-      const broken=d.lampMask&~(st.brokenLamps||0);
+      const mask=e.bodyMask??4095,lights=(mask>>2)&15;
+      if(!e.bodyOnly&&d.shear)shedWheel(d.wheel,e);
+      if(d.lampAim&&(lights&(x>0?1:2))){
+        const key=x>0?'aimL':'aimR';
+        if(Math.abs(st[key]||0)<Math.abs(d.lampAim))st[key]=d.lampAim;
+      }
+      const broken=lights&d.lampMask&~(st.brokenLamps||0);
       if(broken){
         st.brokenLamps=(st.brokenLamps||0)|broken;
         st.dark=(st.brokenLamps&3)===3;
@@ -376,8 +521,8 @@ const CarDamage=(()=>{
         if(d.tear)chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
         sound('glass',.54);
       }
-      bendHub(d,nx,nz);
-      if(d.tear&&model.root.getObjectByName('Body_4')){
+      if(!e.bodyOnly)bendHub(d,nx,nz);
+      if((mask&1)&&d.tear&&model.root.getObjectByName('Body_4')){
         divide();
         const side=x>0?'L':'R';
         if(Math.abs(nz)>.65)detach(nz<0?'nose':'tail',e);
@@ -385,15 +530,24 @@ const CarDamage=(()=>{
         if(Math.abs(x)>.58&&z>.86)detach('wing'+side,e);
         if(Math.abs(nx)>.68&&z>-.45&&z<.9&&e.speed>36)detach('door'+side,e);
       }
-      if(d.hood)detach('hood',e);
-      if(d.mirror)detach(d.side,e);
-      if(d.crack)pane(d.window,e.speed>18?2:1,.5+x*.45,d.shatter);
+      if((mask&1)&&d.hood)detach('hood',e);
+      if((mask&1)&&d.mirror)detach(d.side,e);
+      if(d.crack&&(mask&glassBit(d.window))){
+        const end=d.window==='front'||d.window==='back';
+        pane(d.window,e.speed>18?2:e.speed>11?1:0,end?x:z,d.shatter,e.height);
+      }
       if(removed.size!==oldSize)refresh();
+      if(mask&1)mountsHit(x,z,nz,e.speed);else bindings();
       st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
       st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
     }
     function tick(dt){
       if(model.ready&&model.root)while(pending.length)hit(...pending.shift());
+      // The inspection room renders only the body. In cockpit view the
+      // body is hidden and the same pane follows the camera's car frame.
+      const parent=body.visible?body:car;
+      for(const {group} of cracked.values())if(group.parent!==parent)parent.add(group);
+      flex(.68+st.mountTravel);
       for(let i=flying.length-1;i>=0;i--){
         const a=flying[i],o=a.group;a.t+=dt;
         if(a.t>9){o.visible=false;continue;}
@@ -426,20 +580,53 @@ const CarDamage=(()=>{
         glass.count=n;glass.instanceMatrix.needsUpdate=true;glass.visible=n>0&&glass.userData.age<1.45;
       }
     }
+    function syncWheels(){
+      for(let j=0;j<4;j++){
+        const lost=!!(st.missing&(1<<j));
+        if(model.wheels?.[j])model.wheels[j].sp.visible=!lost;
+        if(lost)removed.add('wheel'+j);else removed.delete('wheel'+j);
+      }
+      st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
+      st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
+    }
+    function restoreWheel(i,flags=7){
+      if(!Number.isInteger(i)||i<0||i>3)return;
+      const h=hubs[i];
+      if(flags&1){
+        st.missing&=~(1<<i);removed.delete('wheel'+i);
+        if(model.wheels?.[i])model.wheels[i].sp.visible=true;
+        if(h)h.rim=0;
+        for(let k=flying.length-1;k>=0;k--)if(flying[k].wheel&&flying[k].index===i){
+          flying[k].group.removeFromParent();flying.splice(k,1);
+        }
+      }
+      if(flags&2){
+        st.jammed&=~(1<<i);bends[i]=0;
+        if(h)for(const k of ['inset','setback','tie','arm','dx','dz','camber','toe','sag'])h[k]=0;
+      }
+      if(h&&flags&4)h.damper=0;
+      if(h&&flags&8&&!h.arm&&!h.tie)h.toe=h.camber=0;
+      if(h&&!h.arm&&!h.damper&&!h.rim&&!h.toe&&!h.camber)hubs[i]=null;
+      st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
+      st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
+    }
     function repair(){
+      lowerHood();restPanels();
+      for(const id in mounts)mounts[id]=0;
+      st.openPanes=st.brokenWindow=st.looseness=st.mountTravel=st.rattle=st.wheelVibration=st.archRub=0;
       pending.length=0;
       for(const a of flying)if(a.wheel)a.group.removeFromParent();else dispose(a.group);
       for(const w of model.wheels||[])w.sp.visible=true;
-      st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=0;hubs.fill(null);st.dark=false;
+      st.jamDrag=st.jamYaw=st.jammed=st.missing=st.brokenLamps=st.aimL=st.aimR=0;hubs.fill(null);st.dark=false;
       for(const {group} of cracked.values())dispose(group);
-      if(glass)dispose(glass);if(bay)dispose(bay);
-      glass=bay=null;cracked.clear();flying.length=0;
+      if(glass)dispose(glass);
+      glass=null;cracked.clear();flying.length=0;
       for(const [id,k] of [['left',1],['right',2]])if(removed.has(id)){
         const o=mirrors()[k];if(o)o.mesh.visible=true;
       }
       removed.clear();bends.fill(0);st.pull=st.bendDrag=0;
     }
-    return {hit,roof,tick,repair,bends,removed,cracked,flying,original:shell.original};
+    return {hit,roof,tick,repair,restoreWheel,syncWheels,liftHood,lowerHood,restPanels,bends,removed,cracked,flying,original:m=>lifted?.copies.find(c=>c.m===m)?.src||shell.original(m)};
   }
-  return {create,pieces,outcome};
+  return {create,pieces,outcome,remaining,panes};
 })();

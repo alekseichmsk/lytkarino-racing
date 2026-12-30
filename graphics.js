@@ -23,16 +23,23 @@ const RacingGraphics = (() => {
         reset();
         return changed;
       }
-      if (!ready || !Number.isFinite(dt) || dt <= 0 || dt > 1200) {
+      if (!ready || !Number.isFinite(dt) || dt <= 0) {
         reset();
         return false;
       }
       // Ignore isolated OS stalls but still recover from genuinely overloaded
       // GPUs. Repeated 300 ms frames previously reset the controller forever.
       if (dt > 250) {
-        if (++stalls < 3) return false;
+        stalls=Math.min(12,stalls+3);
+        if (stalls < 7) return false;
+        // A run of long frames after loading is overload, not a pause.
+        if (state.level < 5) {
+          state.level = 5;state.f = mobile ? .6 : .62;
+          good = bad = n = elapsed = missed = 0;
+          return true;
+        }
         cool = 0;
-      } else stalls = 0;
+      } else stalls = Math.max(0,stalls-1);
       if (cool > 0) { cool--; return false; }
       elapsed += Math.min(dt, 50);
       missed += dt > 22 ? 1 : 0;
@@ -163,8 +170,9 @@ const RacingGraphics = (() => {
         ` + sh.fragmentShader;
         if(kind==='paint'||kind==='glass'){
           sh.uniforms.bodySnow=uniforms.bodySnow;
+          sh.uniforms.panelSnow=uniforms.panelSnow;sh.uniforms.panelIce=uniforms.panelIce;
           sh.uniforms.panelClock=uniforms.rainClock;
-          sh.fragmentShader='uniform vec3 bodySnow; uniform float panelClock;\n'+sh.fragmentShader;
+          sh.fragmentShader='uniform vec3 bodySnow; uniform vec4 panelSnow,panelIce; uniform float panelClock;\n'+sh.fragmentShader;
           sh.uniforms.carInverse=uniforms.carInverse;
           sh.uniforms.soiling=uniforms.soiling;sh.uniforms.grimeMap=uniforms.grimeMap;
           sh.vertexShader='uniform mat4 carInverse; varying vec3 paintLocal;\n'+sh.vertexShader.replace(
@@ -269,7 +277,7 @@ const RacingGraphics = (() => {
           }
           // A stable mask in vehicle space keeps frost attached to a
           // turning body. Thin ice lingers after loose powder has blown off.
-          if(bodySnow.x+bodySnow.y>.001){
+          if(bodySnow.x+bodySnow.y+dot(panelSnow+panelIce,vec4(1.))>.001){
             vec3 pSnow=paintLocal;
             vec2 uvSnow=pSnow.xz+vec2(.31,.67)*pSnow.y;
             vec3 grit=texture2D(grimeMap,uvSnow*.42).rgb;
@@ -277,8 +285,20 @@ const RacingGraphics = (() => {
             float upSnow=inverseTransformDirection(normal,viewMatrix).y;
             float topSnow=smoothstep(.35,.91,upSnow)*smoothstep(.46,1.04,pSnow.y);
             float frostBand=smoothstep(.29,.83,grit.r+.38*drift);
-            float crust=bodySnow.y*(.22+.61*frostBand)*smoothstep(.26,.64,pSnow.y);
-            float cover=topSnow*smoothstep(.09,.78,bodySnow.x*(.59+.69*drift+.46*grit.b)+bodySnow.z*.52);
+            float hood=smoothstep(.83,1.32,pSnow.z);
+            float tail=smoothstep(1.61,2.13,-pSnow.z);
+            float flank=smoothstep(.64,.98,abs(pSnow.x))*(1.-smoothstep(1.19,1.59,pSnow.y));
+            vec2 snowIce=mix(bodySnow.xy,vec2(panelSnow.x,panelIce.x),hood);
+            snowIce=mix(snowIce,vec2(panelSnow.y,panelIce.y),tail);
+            vec2 sides=pSnow.x>0.?vec2(panelSnow.z,panelIce.z):vec2(panelSnow.w,panelIce.w);
+            snowIce=mix(snowIce,sides,flank);
+            float crust=snowIce.y*(.22+.61*frostBand)*smoothstep(.26,.64,pSnow.y);
+            float sill=(1.-smoothstep(.31,.92,pSnow.y))*max(.69*tail,flank);
+            float arches=1.-smoothstep(.52,.83,length(vec2(abs(pSnow.z-.1)-1.49,pSnow.y-.4)));
+            topSnow=max(topSnow,sill*(.42+.42*arches)*(.61+.52*grit.g));
+            float press=bodySnow.z*.52*(1.-max(flank,max(hood,tail)));
+            float cover=topSnow*smoothstep(.09,.78,snowIce.x*(.59+.69*drift+.46*grit.b)+press);
+            ${kind==='glass'?'float paneRoof=smoothstep(1.43,1.65,pSnow.y)*smoothstep(.69,.95,upSnow);cover*=paneRoof;crust*=paneRoof;':''}
             vec3 frozen=(vec3(.058,.096,.155)+cityFill*vec3(.68,.77,.86))*(.81+.35*grit.g);
             outgoingLight=mix(outgoingLight,frozen*.71+reflection*.28,crust*.72);
             outgoingLight=mix(outgoingLight,frozen,cover*.99);
@@ -562,6 +582,15 @@ const RacingGraphics = (() => {
     });
     const map=new THREE.CanvasTexture(canvas);
     map.wrapS=map.wrapT=THREE.RepeatWrapping;
+    // Store a signed, millimetre-scale height tile from the very same
+    // red crack and blue asphalt patch channels used by the shader.
+    const image=canvas.getContext('2d').getImageData(0,0,n,n).data;
+    const height=new Int8Array(n*n);
+    for(let i=0;i<height.length;i++)height[i]=Math.round((7*image[4*i+2]-4*image[4*i])/255);
+    map.heightAt=(x,z)=>{
+      const i=Math.floor(x/21*n)&(n-1),j=Math.floor(-z/21*n)&(n-1);
+      return .001*height[j*n+i];
+    };
     map.anisotropy=mobile?2:4;return map;
   }
 
@@ -593,11 +622,14 @@ const RacingGraphics = (() => {
     const U = {
       soiling:{value:new THREE.Vector4(0,0,0,0)},grimeMap:{value:grimeTexture()},carInverse:{value:new THREE.Matrix4()},rainClock:{value:0},
       bodySnow:{value:new THREE.Vector3()},parkSnow:{value:0},
+      panelSnow:{value:new THREE.Vector4()},panelIce:{value:new THREE.Vector4()},
+      serviceMap:{value:null},serviceTile:{value:new THREE.Vector3()},
       powderMap:{value:null},powderTile:{value:new THREE.Vector3()},powderDepth:{value:0},
-      winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},
+      winter:{value:0},waterImage:{value:null},waterVP:{value:new THREE.Matrix4()},waterMix:{value:0},rainFlux:{value:0},
       cityBlock:{value:block.texture}, cityProbe:{value:null},
       beamPose:{value:new THREE.Vector4()},
-      beamStrength:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
+      beamOrigin:{value:new THREE.Vector3(.76,.82,2.15)},beamAim:{value:new THREE.Vector2()},
+      beamStrength:{value:0},highBeam:{value:0},lampHealth:{value:new THREE.Vector4(1,1,1,1)},
       citySky: {value:new THREE.Color()}, cityFill:{value:1},
       streetMap: {value:map}, streetOrigin: {value:new THREE.Vector2()},
       streetSun: {value:0}, streetLamps: {value:0}
@@ -790,12 +822,15 @@ const RacingGraphics = (() => {
           uniform vec3 citySky;uniform float cityFill;
           ${paint?'uniform sampler2D paintGrain;':''}
           ${road ? `
+            uniform sampler2D serviceMap;
+            uniform vec3 serviceTile;
             uniform sampler2D cityBlock;
             uniform sampler2D waterImage;
             uniform mat4 waterVP;
-            uniform float waterMix,rainClock;
+            uniform float waterMix,rainClock,rainFlux;
             uniform vec4 beamPose;
-            uniform float beamStrength;uniform vec4 lampHealth;
+            uniform float beamStrength,highBeam;uniform vec4 lampHealth;
+            uniform vec3 beamOrigin;uniform vec2 beamAim;
           ` : ''}
         `+sh.fragmentShader.replace('#include <output_fragment>',`
           vec2 tileUV=(streetCoord-streetOrigin)/${span}.;
@@ -812,12 +847,22 @@ const RacingGraphics = (() => {
               float iceBand=smoothstep(.21,.81,polish);
               float field=clamp(.46*an+.34*rh.b+.2*aPud,0.,1.);
               float slush=smoothstep(.03,.19,mask.b);
+              vec3 cleared=vec3(0.);
+              if(serviceTile.z>.0){
+                vec2 uvLane=(streetCoord-serviceTile.xy)/serviceTile.z;
+                float edge=max(abs(uvLane.x-.5),abs(uvLane.y-.5));
+                if(edge<.5)cleared=texture2D(serviceMap,uvLane).rgb*(1.-smoothstep(.42,.5,edge));
+              }
+              vec3 damp=outgoingLight*(.67+.17*field)+citySky*.039;
               if(winter<1.5){
                 float dust=clamp(.94+(field-.46)*.46-slush*(.36+.29*iceBand),.18,1.);
                 outgoingLight=mix(outgoingLight,frost*(.86+.25*field),dust);
+                outgoingLight=mix(outgoingLight,damp,cleared.r*(.86+.11*field));
+                outgoingLight+=frost*.098*cleared.g;
               }else{
                 outgoingLight=mix(outgoingLight*vec3(.88,1.,1.18),frost,.1+.29*iceBand+.14*field);
                 outgoingLight+=citySky*iceBand*.072;
+                outgoingLight=mix(outgoingLight,damp,cleared.b*.78);
               }
             `: `
               float fleck=dot(diffuseColor.rgb,vec3(.22,.68,.10));
@@ -851,14 +896,14 @@ const RacingGraphics = (() => {
               float grit = clamp((aRough-.77)*3.7,-.52,.52);
               vec2 ripple = vec2(an-.5,grit);
               // Rain rings disturb only the close, deep puddles.
-              if(aPud>.15 && dot(viewRay,viewRay)<625. && winter<.5){
+              if(rainFlux>.001 && aPud>.15 && dot(viewRay,viewRay)<625. && winter<.5){
                 vec2 cell=streetCoord*2.35;
                 vec3 r=texture2D(uNzA,(floor(cell)+.5)/64.).rgb;
                 vec2 d=fract(cell)-.5-(r.xy-.5)*.49;
                 float age=fract(r.z+rainClock*(.86+.44*r.y));
                 float crest=length(d)-age*.29;
                 float ring=(1.-smoothstep(.0,.032,abs(crest)))*(1.-age)*aPud;
-                ripple+=d*ring*5.;
+                ripple+=d*ring*(6.*rainFlux);
               }
               vec2 lo = tileUV+(slope*(2.7+grit*2.1)+ripple*.95)/160.;
               vec2 hi = tileUV+(slope*(6.9+grit*6.2)+ripple*1.28)/160.;
@@ -869,18 +914,22 @@ const RacingGraphics = (() => {
               vec2 lowEdge = abs(lo-.5);
               low *= 1.-smoothstep(.37,.499,max(lowEdge.x,lowEdge.y));
               float film = uWetA*(.38+.62*grazing*grazing)*(.51+1.06*aPud-.36*grit);
+              // Wind-ruffled puddles lose definition before their film dries.
+              float disturbance=rainFlux*(.08+.18*aPud);
+              film*=1.-.38*disturbance;
               float cover = max(low.r,high.r*reach);
               vec3 wash = citySky*(1.-.85*cover)*vec3(.62,.78,.96);
               float windows = low.g*.67+high.g*.52*reach;
               float glint = high.b*2.35*reach+low.b*.93;
-              vec3 shine = vec3(1.,.55,.215)*streetLamps*(windows+glint);
+              vec3 glassTone=mix(vec3(1.,.58,.29),vec3(.48,.67,1.),smoothstep(.42,.64,an));
+              vec3 shine=streetLamps*(glassTone*windows+vec3(1.,.55,.215)*glint);
               float detail=0.;
               if(waterMix>.0){
                 vec4 clip=waterVP*vec4(streetCoord.x,.07,streetCoord.y,1.);
                 vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
                 vec2 border=abs(uv-.5);
                 detail=(1.-smoothstep(.42,.5,max(border.x,border.y)))*step(.0,clip.w);
-                float blur=clamp(.74-aPud*.72+grit*.47,.065,.84);
+                float blur=clamp(.69-aPud*.72+grit*.47+disturbance,.055,.89);
                 vec2 warp=ripple*vec2(.012,.054)*blur;
                 vec3 reflected=texture2D(waterImage,uv+warp,blur*1.45).rgb;
                 wash=mix(wash,reflected*1.14,detail);
@@ -890,13 +939,24 @@ const RacingGraphics = (() => {
             }
             if(beamStrength>.0) {
               vec2 toRoad=streetCoord-beamPose.xy;
-              float along=dot(toRoad,beamPose.zw);
-              float across=dot(toRoad,vec2(-beamPose.w,beamPose.z));
-              float spread=abs(across)/max(1.,1.+.23*along);
-              float beam=(1.-smoothstep(.37,1.38,spread))*smoothstep(2.,5.,along)
-                *(1.-smoothstep(6.,31.*beamStrength,along));
-              float reach=mix(lampHealth.x,lampHealth.y,smoothstep(-1.9,1.9,across));
-              outgoingLight+=vec3(.68,.83,1.)*beam*beamStrength*reach*(.29+diffuseColor.rgb*.94);
+              float along=dot(toRoad,beamPose.zw)-beamOrigin.z;
+              // Local +X is the driver's left, as in the lamp mesh and spray.
+              float across=dot(toRoad,vec2(beamPose.w,-beamPose.z));
+              float rangeM=mix(29.,48.,highBeam);
+              if(along>.0 && along<rangeM){
+                vec2 offset=vec2(across)-vec2(beamOrigin.x,-beamOrigin.x)-along*beamAim;
+                float width=.48+mix(.235,.174,highBeam)*along;
+                vec2 lobes=1.-smoothstep(vec2(.12),vec2(1.24),abs(offset)/width);
+                float falloff=smoothstep(.22,2.95,along)*(1.-smoothstep(rangeM*.29,rangeM,along));
+                float pool=dot(lobes,lampHealth.xy)*.56;
+                // Broad diffuse return and narrow wet streaks. Both terms are
+                // additive and evaluated on the asphalt, never on a cone mesh.
+                vec2 line=1.-smoothstep(vec2(.02),vec2(.33+.056*along),abs(offset+(an-.5)*.34));
+                float wet=clamp(uWetA*(.23+.77*aPud),0.,1.)*(.45+.55*rh.b);
+                float streak=dot(line,lampHealth.xy)*wet*(1.-.34*rainFlux);
+                outgoingLight+=vec3(.72,.84,1.)*falloff*beamStrength*
+                  (pool*(.25+diffuseColor.rgb*.88)+vec3(max(.0,streak)*.36));
+              }
             }
           ` : ''}
           outgoingLight*=1.-mask.b*.57;
@@ -919,7 +979,7 @@ const RacingGraphics = (() => {
     geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
     const material = new THREE.ShaderMaterial({
       transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-      uniforms:{ streetLamps:U.streetLamps, viewportHeight:{value:1} },
+      uniforms:{ streetLamps:U.streetLamps, rainFlux:U.rainFlux, viewportHeight:{value:1} },
       vertexShader:`
         uniform float viewportHeight;
         varying float strength;
@@ -931,13 +991,15 @@ const RacingGraphics = (() => {
           if(strength<=0.)gl_Position=vec4(2.,2.,2.,1.);
         }`,
       fragmentShader:`
-        uniform float streetLamps;
+        uniform float streetLamps,rainFlux;
         varying float strength;
         void main(){
           vec2 p=gl_PointCoord-.5;
           float d=dot(p,p);
           float glow=.105*exp(-12.*d)+.34*exp(-38.*d)+1.35*exp(-320.*d);
           glow+=.18*exp(-abs(p.x)*6.-abs(p.y)*104.);
+          glow+=rainFlux*(.15*exp(-15.*d)+.32*exp(-47.*d));
+          glow*=1.-smoothstep(.165,.25,d);
           gl_FragColor=vec4(1.,.705,.35,glow*strength*streetLamps);
         }`
     });
@@ -946,51 +1008,115 @@ const RacingGraphics = (() => {
     return m;
   }
 
-  // The same quad carries dry light spill and longer reflections on wet roads.
-  function tailPool(car,U) {
-    function imprint(wet){
-      return new THREE.CanvasTexture(stamp(128,g=>{
-        let seed=57;
-        const rand=()=> (seed=seed*16807%2147483647)/2147483647;
-        for(const x of [42,86]){
-          g.save();
-          g.translate(x,wet?78:64);
-          g.scale(wet?.52:1,wet?1.58:1);
-          const grad=g.createRadialGradient(0,0,0,0,0,31);
-          grad.addColorStop(0,'#ff240e');
-          grad.addColorStop(.46,'rgba(242,16,5,.42)');
-          grad.addColorStop(1,'rgba(230,13,4,0)');
-          g.fillStyle=grad;
-          g.fillRect(-32,-32,64,64);
-          g.restore();
-        }
-        if(wet){
-          g.globalCompositeOperation='destination-out';
-          for(let i=0;i<1800;i++){
-            g.fillStyle='rgba(0,0,0,'+rand()*.6+')';
-            g.fillRect(rand()*128,rand()*128,1+rand()*7,1);
-          }
-        }
-      }));
+  // The closest edge of the receiver is behind the bumper in car space.
+  // The two lights have independent mirror points and damage masks.
+  // Two fixed lights. The street, airborne particles and replay use the
+  // same optical centres, lateral slopes and transmission as the spotlights.
+  function headlights(car,U,maps,shadows){
+    const pair=[1,-1].map(side=>{
+      const light=new THREE.SpotLight(0xfff4d8,0,60,.52,.5,1.2);
+      light.name=side>0?'Low/high left':'Low/high right';
+      light.map=maps.lo;
+      if(shadows){
+        light.castShadow=true;light.shadow.mapSize.set(512,512);light.shadow.bias=-.0008;
+        light.shadow.camera.near=.5;light.shadow.camera.far=180;
+      }
+      car.add(light,light.target);
+      return light;
+    });
+    function sync(){
+      const high=U.highBeam.value,origin=U.beamOrigin.value,aim=U.beamAim.value;
+      const health=U.lampHealth.value,reach=high?45:16;
+      for(let i=0;i<2;i++){
+        const l=pair[i],x=i?-origin.x:origin.x;
+        l.position.set(x,origin.y,origin.z);
+        l.target.position.set(x+(i?aim.y:aim.x)*reach,high?origin.y-.009*reach:-1.5,origin.z+reach);
+        l.map=high?maps.hi:maps.lo;l.distance=high?170:60;
+        l.angle=high?.42:.52;l.penumbra=high?.35:.5;
+        l.intensity=U.beamStrength.value>0?(high?2.3:1.3)*(i?health.y:health.x):0;
+      }
     }
-    const dry=imprint(false),wet=imprint(true);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(4,7).rotateX(-Math.PI/2),
-      new THREE.MeshBasicMaterial({map:dry,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
-    m.visible=false;
-    m.material.onBeforeCompile=sh=>{
-      sh.uniforms.lampHealth=U?.lampHealth||{value:new THREE.Vector4(1,1,1,1)};
-      sh.fragmentShader='uniform vec4 lampHealth;\n'+sh.fragmentShader.replace('#include <output_fragment>',
-        'outgoingLight*=mix(lampHealth.w,lampHealth.z,smoothstep(.43,.57,vUv.x));\n#include <output_fragment>');
+    function update(s,enabled,high,tod,shape){
+      const mask=s.brokenLamps||0,working=U.lampHealth.value;
+      const lens=shape?.userData?.lenses?.[0];
+      U.beamOrigin.value.set(lens?.x??.76,lens?.y??.82,lens?.z??2.15);
+      U.beamAim.value.set(.018+(s.aimL||0),-.018+(s.aimR||0));
+      working.set(mask&1||s.dark?0:s.lensL??s.lensTransmission??1,
+                  mask&2||s.dark?0:s.lensR??s.lensTransmission??1,mask&4?0:1,mask&8?0:1);
+      s.lampPower=!!enabled&&(working.x>0||working.y>0);
+      U.beamPose.value.set(s.x,s.z,Math.sin(s.h),Math.cos(s.h));
+      U.highBeam.value=high&&s.lampPower?1:0;
+      U.beamStrength.value=s.lampPower?(high?1.48:1)*(tod===2?1:tod===1?.68:.25):0;
+      sync();
+    }
+    return {update,sync};
+  }
+  function tailPool(car,U){
+    const lens=new THREE.Vector3();
+    const uniforms={
+      lens:{value:lens},lampHealth:U.lampHealth,lamps:{value:null},
+      film:{value:0},ambient:{value:0}
     };
-    m.userData.cabM=true;
-    m.position.set(0,.09,-2.85);
-    m.renderOrder=4;
-    car.add(m);
-    return function update(visible,rain,intensity,ride=0){
-      m.position.y=.09-ride;
-      m.visible=visible;
-      m.material.map=rain?wet:dry;
-      m.material.opacity=intensity*(rain?1.56:1);
+    const mat=new THREE.ShaderMaterial({
+      uniforms,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+      vertexShader:`
+        uniform vec3 lens;
+        varying vec2 ground,asphalt,leftSpot,rightSpot;
+        varying float facing;
+        void main(){
+          vec3 eye=cameraPosition-modelMatrix[3].xyz;
+          vec2 viewer=vec2(dot(eye,modelMatrix[0].xyz),-dot(eye,modelMatrix[2].xyz));
+          float k=lens.y/(max(.1,eye.y)+lens.y);
+          leftSpot=mix(vec2(lens.x,lens.z),viewer,k);
+          rightSpot=mix(vec2(-lens.x,lens.z),viewer,k);
+          facing=smoothstep(.05,.78,viewer.y/max(.1,length(viewer)));
+          vec4 world=modelMatrix*vec4(position,1.);
+          ground=vec2(position.x,-position.z);
+          asphalt=world.xz;
+          gl_Position=projectionMatrix*viewMatrix*world;
+        }`,
+      fragmentShader:`
+        uniform vec4 lampHealth,lamps;
+        uniform float ambient,film;
+        uniform vec3 lens;
+        varying vec2 ground,asphalt,leftSpot,rightSpot;
+        varying float facing;
+        float glow(vec2 spot,float x,float grain){
+          vec2 d=(ground-vec2(x,.56))/vec2(.37,.58);
+          float spill=.067*lamps.w*exp(-dot(d,d)*1.55);
+          vec2 q=(ground-spot)/vec2(.155+.065*film,.39+.6*film);
+          q.x+=(grain-.5)*.58;
+          float streak=exp(-dot(q,q)*1.45)*(.27+.98*grain);
+          return spill+film*facing*streak*(.054*lamps.z+.27*lamps.w);
+        }
+        void main(){
+          vec2 cell=floor(asphalt*48.);
+          float grain=fract(52.982*fract(dot(cell,vec2(.06711,.005837))));
+          float k=lampHealth.z*glow(leftSpot,lens.x,grain)
+                 +lampHealth.w*glow(rightSpot,-lens.x,grain);
+          float fade=smoothstep(.0,.29,ground.y)*(1.-smoothstep(2.32,3.3,ground.y))
+                    *(1.-smoothstep(1.42,2.,abs(ground.x)));
+          gl_FragColor=vec4(1.,.055,.024,k*fade*ambient);
+        }`
+    });
+    const geometry=new THREE.PlaneGeometry(4,3.3).rotateX(-Math.PI/2).translate(0,0,-1.65);
+    const mesh=new THREE.Mesh(geometry,mat);
+    mesh.name='Rear lamp reflections';mesh.visible=false;
+    mesh.userData.cabM=true;mesh.renderOrder=4;
+    car.add(mesh);
+    return function update(visible,lamps,film,ambient,ride,shape){
+      // X5 dimensions are measured from the mesh in bmw.js. Imported
+      // vehicles expose their own tail lens centres and body bounds.
+      const rear=shape?.userData.lenses?.[1];
+      const edge=(shape?.boundingBox?.min.z??-2.46)-.06;
+      mesh.position.set(0,.089-ride,edge);
+      lens.set(rear?.x??.728,(rear?.y??1.107)-mesh.position.y,edge-(rear?.z??-2.278));
+      uniforms.lamps.value=lamps;
+      uniforms.film.value=Math.min(1,Math.max(0,film));
+      uniforms.ambient.value=ambient;
+      const health=U.lampHealth.value;
+      mesh.visible=!!(visible&&ambient>0&&(health.z||health.w)
+        &&(lamps.w||lamps.z*uniforms.film.value));
     };
   }
 
@@ -1039,5 +1165,5 @@ const RacingGraphics = (() => {
     car.add(m);
     return m;
   }
-  return {asphaltWear,governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool};
+  return {asphaltWear,governor,pixelRatio,signs,paving,streetLight,patch,grade,contact,lanterns,tailPool,headlights};
 })();

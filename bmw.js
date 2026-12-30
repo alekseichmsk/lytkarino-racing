@@ -139,6 +139,7 @@ const BMW = (() => {
   }
 
   function rimFinish(m,wood,axis) {
+    m.extensions={...m.extensions,derivatives:true};
     RacingGraphics.patch(m,'wheel-inlay',sh=>{
       sh.uniforms.rimAxis={value:axis};
       sh.uniforms.wood={value:wood};
@@ -258,6 +259,7 @@ const BMW = (() => {
   function lampMaterial(o,m,L,U) {
     const lens=m.name==='GLASS_LIGHT', top=m.name==='Red_Glass';
     if(lens){
+      m.extensions={...m.extensions,derivatives:true};
       m.color.setHex(0x293845);m.roughness=.24;
       m.opacity=.24;m.side=THREE.FrontSide;m.depthWrite=false;
       RacingGraphics.grade(m,'lens',U);
@@ -300,8 +302,10 @@ const BMW = (() => {
         // Cracked lenses absorb the LED and catch narrow highlights. Keep
         // the centre high brake lamp and side mirror repeaters independent.
         vec2 working=lampPoint.z>0.?lampHealth.xy:lampHealth.zw;
-        if(abs(lampPoint.z)>1.64&&abs(lampPoint.x)>.23&&lampPoint.y<1.46&&
-            (lampPoint.x>0.?working.x:working.y)<.5){
+        float lensPower=lampPoint.x>0.?working.x:working.y;
+        bool lensPanel=abs(lampPoint.z)>1.64&&abs(lampPoint.x)>.23&&lampPoint.y<1.46;
+        if(lensPanel)outgoingLight*=lensPower;
+        if(lensPanel&&lensPower<=.0){
           vec2 xy=vec2(abs(lampPoint.x)-.73,lampPoint.y-(lampPoint.z>0.?.904:1.074));
           float r=length(xy),a=atan(xy.y,xy.x+.00001);
           float seam=abs(sin(6.*a+sin(11.*a)*.19+sin(72.*r)*.24));

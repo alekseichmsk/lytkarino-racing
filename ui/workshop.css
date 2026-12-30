@@ -1,0 +1,130 @@
+body.inService > :not(#workshop,#gl,#ldr){visibility:hidden!important}
+#workshop{position:fixed;inset:0;padding:0;border:0;margin:0;width:100vw;height:100dvh;max-height:none;max-width:none;overflow:hidden;background:transparent;
+ color:#f1f5f8;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums;--line:#ffffff1a;--blue:#8fd7ff}
+#workshop::backdrop{background:transparent}
+#workshop[open]{display:grid;grid-template-columns:1fr clamp(338px,35vw,444px)}
+#workshop *{box-sizing:border-box}
+#workshop section{display:grid;grid-template-rows:auto 1fr auto;min-height:0;min-width:0;background:linear-gradient(180deg,#09131eaa,transparent 25%,transparent 78%,#08121ccc)}
+#workshop section header,#workshop footer:not([hidden]),#workshop aside header,#workshop .row,#workshop p{display:flex;align-items:center;gap:8px}
+#workshop section header,#workshop footer{padding:14px max(16px,env(safe-area-inset-left));text-shadow:0 1px 5px #000}
+#workshop section b{font-size:21px}
+#workshop section small{font-size:13px;color:#e3edf8}
+#workshop aside{display:grid;grid-template-rows:auto auto 1fr auto;min-height:0;background:#101b26f7;border-left:1px solid var(--line);padding-right:env(safe-area-inset-right)}
+#workshop aside header{padding:14px;justify-content:space-between}
+#workshop strong{font-size:19px}
+#workshop output{color:var(--blue);font-size:15px;white-space:nowrap}
+#workshop button{cursor:pointer;min-height:41px;border-radius:8px;border:1px solid var(--line);background:#243441;color:inherit;font:inherit;padding:9px 12px;touch-action:manipulation}
+#workshop button:hover:enabled{background:#334e63}
+#workshop button:disabled{opacity:.44;cursor:default}
+#workshop button.chosen,#workshop button.chosen:hover{border-color:#86d3ff8c;color:#bde8ff;background:#194767}
+#workshop nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 12px 12px;border-bottom:1px solid var(--line)}
+#workshop nav button,#workshop .row button{flex:1;font-size:13px;padding:7px 4px;min-height:36px}
+#serviceStage{touch-action:none;cursor:grab;display:grid;place-items:center}
+#workshop footer button{width:42px;font-size:18px;background:#0d1925cf}
+#serviceList{padding:12px 14px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin}
+#serviceList>*{margin:0 0 7px}
+#serviceList>button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;gap:8px}
+#serviceList>button em{display:block;color:#b3c6d5;font-size:12px;font-style:normal;margin-top:3px}
+#serviceList>button[data-a="buy-body"]{background:#193e50;border-color:#477284}
+#serviceList small{color:#bfe4f8;font-size:13px;white-space:nowrap}
+#serviceList p{justify-content:space-between;padding:6px 1px;color:#becdda;font-size:13px}
+#serviceList p b{color:#e0e9f1;font-weight:600}
+#serviceList article{border-left:2px solid #d6aa59;background:#cda5550d;padding:8px 11px;color:#efdfc3;font-size:13px}
+#workshop [role=status]{border-top:1px solid var(--line);padding:11px 15px max(11px,env(safe-area-inset-bottom));min-height:45px;font-size:13px;color:#aecde2}
+#serviceNotice{position:fixed;z-index:3000;left:50%;top:12%;transform:translateX(-50%);background:#14212eef;border-radius:8px;padding:14px;color:white;font:14px Arial}
+@media (max-aspect-ratio:1/1){
+ #workshop[open]{grid-template-columns:minmax(0,1fr);grid-template-rows:38% 62%}
+ #workshop section header{padding-top:max(12px,env(safe-area-inset-top))}
+ #workshop aside{border-top:1px solid var(--line)}
+ #workshop section b{font-size:17px}
+}
+@media (max-height:520px),(max-width:380px){
+ #workshop aside header{padding:6px 10px}
+ #workshop strong{font-size:16px}
+ #workshop aside header button{min-height:32px;padding:5px 9px}
+ #workshop nav{padding:0 9px 6px}
+ #workshop nav button{min-height:31px;font-size:12px}
+ #workshop [role=status]{padding:6px 10px;min-height:32px;font-size:12px}
+ #workshop section header,#workshop footer{padding-block:7px}
+ #workshop section b{font-size:16px}
+ #workshop section small,#workshop footer{font-size:12px}
+}
+
+/* The service camera stays mounted behind the schematic. */
+#workshop section{position:relative}
+#damageBoard:not([hidden]){
+ position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+ background:linear-gradient(#85caff08 1px,transparent 1px),linear-gradient(90deg,#85caff08 1px,transparent 1px),
+ radial-gradient(ellipse at center,#1a3346,#09131f 82%);background-size:24px 24px,24px 24px,100% 100%;
+ padding:max(12px,env(safe-area-inset-top)) 12px 12px max(12px,env(safe-area-inset-left))
+}
+#damageBoard .mapTitle,#workshop .mapHeading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#damageBoard .mapTitle{color:#a3bed0;font-size:13px;padding:0 5px}
+#damageBoard .mapTitle b{color:#f1f7ff;font-size:17px}
+#damageBoard .mapPlan{position:relative;width:min(100%,540px);height:min(100%,560px);place-self:center}
+#damageBoard svg{display:block;position:absolute;left:28%;top:1%;width:44%;height:98%}
+#workshop [data-level="0"]{--state:#82debc}
+#workshop [data-level="1"]{--state:#ffcc74}
+#workshop [data-level="2"]{--state:#ff8b85}
+#damageBoard [data-wheel]{stroke:var(--state)}
+#damageBoard button{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;
+ gap:6px;width:28%;min-height:44px;max-width:132px;padding:5px 2px;font-size:13px;font-weight:600;
+ background:#102333f5;border-color:#5a7487;color:#ecf7ff;box-shadow:0 4px 10px #030e1759}
+#damageBoard button span{color:var(--state);font-weight:700}
+#damageBoard button[data-level="2"]{background:#41242d;border-color:#c65e60}
+#damageBoard button[data-level="1"]{background:#3c3325;border-color:#b88d45}
+#damageBoard button[aria-pressed=true]{outline:2px solid #a3e1ff;outline-offset:2px}
+#damageBoard button:hover{filter:brightness(1.18)}
+#damageBoard .mapKey{display:flex;justify-content:center;gap:14px;color:#dbeaf4;font-size:12px}
+#damageBoard .mapKey span:before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;background:var(--state);border-radius:50%}
+#workshop .mapHeading{font-size:16px}
+#workshop .mapHeading button{min-height:34px;font-size:13px;padding:6px 10px}
+#workshop .mapReading{font-size:13px;color:#bed1de;padding:3px 0 6px;line-height:1.5}
+#workshop .impactLog{border:1px solid var(--line);border-radius:8px;margin:4px 0 10px;background:#142530;font-size:13px;line-height:1.5}
+#workshop .impactLog summary{padding:9px 12px;cursor:pointer;color:var(--blue);font-weight:650}
+#workshop .impactLog span{display:block;font-weight:400;color:#d8e5ed}
+#workshop .impactLog div{padding:8px 12px;border-top:1px solid var(--line);color:#bed1de}
+#workshop .impactLog b{color:white}
+#serviceList .finding{color:#d8e5ed;background:#192934;border-color:var(--state);border-radius:0 7px 7px 0;padding:10px 12px;line-height:1.5}
+#serviceList .finding>div{color:var(--state);font-weight:600;font-size:12px}
+#serviceList .finding b{color:#fff;font-size:15px}
+#serviceList .finding button{display:block;width:100%;min-height:36px;margin-top:8px;background:#273f50;color:#b9e7ff;text-align:left;padding:6px 10px}
+#serviceList button.located{border-color:var(--blue);background:#16425e;opacity:1}
+@media(max-height:390px),(max-width:390px){
+ #damageBoard button{font-size:12px;gap:4px;min-height:39px}
+ #damageBoard .mapTitle b{font-size:15px}
+ #damageBoard .mapKey{gap:9px}
+}
+@media(max-height:330px) and (orientation:landscape){
+ #damageBoard .mapTitle span{display:none}
+ #damageBoard button{font-size:11px;gap:2px}
+}
+#roadside{box-sizing:border-box;width:min(92vw,390px);padding:20px;background:#101b26;color:#eaf4fa;border:1px solid #39546a;border-radius:14px;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+#roadside::backdrop{background:#020910b8}
+#roadside h2{font-size:20px;margin:0}
+#roadside p{margin:10px 0 16px}
+#roadside #towCost{color:#99d9ff;font-size:14px}
+#roadside div{display:flex;gap:10px}
+#roadside button{flex:1;min-height:44px;border-radius:8px;border:1px solid #365166;background:#223748;color:inherit;font:inherit}
+#roadside button:last-child{background:#9ad9ff;color:#0c1d29;font-weight:700}
+#roadside button:disabled{opacity:.45}
+
+/* Service log and remaining component life */
+#serviceList .odo,#serviceList .serviceItem>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#serviceList .odo{padding:8px 2px 10px;color:#adc1d1;font-size:12px}
+#serviceList .odo b{display:block;font-size:19px;color:#f1f6fa;margin-top:3px}
+#serviceList .serviceItem{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#192936}
+#serviceList .serviceItem span,#serviceList .serviceHint{color:#afc4d5;font-size:12px}
+#serviceList .serviceItem button{font-size:13px;padding:7px 9px;min-height:38px}
+#serviceList .serviceItem button small{margin-left:8px}
+#serviceList .serviceItem button:disabled{opacity:.72}
+#serviceList .serviceItem.due>div:first-child span,#serviceList .partLife.due span{color:#ffd086}
+#serviceList meter{display:block;width:100%;height:10px;margin:6px 0 8px;--fill:#65cebc}
+#serviceList .due meter{--fill:#edb462}
+#serviceList meter::-webkit-meter-bar{border:0;border-radius:5px;background:#344859}
+#serviceList meter::-webkit-meter-optimum-value,#serviceList meter::-webkit-meter-suboptimum-value{border-radius:5px;background:var(--fill)}
+#serviceList meter::-moz-meter-bar{background:var(--fill)}
+#serviceList .lifeTitle{padding:10px 0 4px;font-weight:600}
+#serviceList .partLife{display:grid;align-items:center;grid-template-columns:1.5fr 1fr 42px;gap:6px;font-size:13px}
+#serviceList .partLife span{text-align:right}
+#serviceList .serviceHint{padding:5px 0 12px;line-height:1.5}

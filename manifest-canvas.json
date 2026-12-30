@@ -1,0 +1,11 @@
+{
+  "name": "Лыткарино Гонки без WebGL",
+  "short_name": "Лыткарино Лайт",
+  "start_url": "./index.html?launch=home&render=canvas",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": []
+}

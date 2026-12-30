@@ -20,15 +20,33 @@ function view(data,count,byteStride,mode){
  return doc.bufferViews.push(v)-1;
 }
 const names=['NormalCar1','NormalCar2','SUV','SportsCar','SportsCar2','Taxi','Cop','van','Bus'];
-// Preserve the two authors' component boundaries: paint, glass, dark trim,
-// rubber, wheels, headlamps, tails, contrasting paint, chrome and blue beacon.
-const roles={Material:3,Bumper:2,Top:8,Details:2,Lights:6,Windows:1,Black:2,Grey:4,Headlights:5,TailLights:6,DarkOrange:7,'Material.007':8,WhiteLights:8,BlueLights:9};
-function vanPart([u,v],wheel){
+// Keep the replay/traffic slot numbers stable. SUV Luxury takes the
+// second premium slot. The commercial slot is a panel delivery truck.
+const kit=['sedan','hatchback-sports','suv','sedan-sports','suv-luxury','taxi','police','delivery'];
+function kitPart([u,v],wheel,car,[x,y,z]){
  const band=Math.floor(8*u);
- if(v>.5)return 0;
- if(v>.3)return 8;
- return [1,5,6,2,wheel?3:2,2,2,4][band];
+ if(car==='police'&&v<.28&&(y>1.18||z>1.36)&&(band===2||band===3))return band===2?10:9;
+ if(wheel)return band===7||band===5&&car!=='delivery'?4:3;
+ if(v>=.5||v>=.25&&band>=5)return 0;
+ if(v>=.25)return car==='police'?0:8;
+ return [1,5,6,2,2,2,2,4][band]??2;
 }
+// Reuse the already quantized CC0 bus if rebuilding from Car Kit alone.
+// Copy the two compressed views verbatim, at their new byte offsets.
+function keepBus(i,name){
+ const old=fs.readFileSync('models/fleet.glb'),len=old.readUInt32LE(12);
+ const data=JSON.parse(old.toString('utf8',20,20+len));
+ if(data.nodes[i].name!==name)throw Error('Supply Bus.obj for a clean build');
+ for(const v of data.bufferViews.slice(2*i,2*i+2)){
+  const info=v.extensions[ext],n=info.byteLength,start=28+len+info.byteOffset;
+  chunks.push(old.subarray(start,start+n),Buffer.alloc((-n)&3));
+  info.byteOffset=size;v.byteOffset=raw;doc.bufferViews.push(v);
+  size+=(n+3)&~3;raw+=(v.byteLength+3)&~3;
+ }
+ doc.accessors.push(...data.accessors.slice(4*i,4*i+4));doc.meshes.push(data.meshes[i]);
+ doc.nodes.push(data.nodes[i]);doc.scenes[0].nodes.push(i);
+}
+const roles={Material:3,Bumper:2,Top:8,Details:2,Lights:6,Windows:1,Black:2,Grey:4,Headlights:5,TailLights:6,DarkOrange:7,'Material.007':8,WhiteLights:8,BlueLights:9};
 // Project concave faces onto their widest plane before triangulating.
 // A fan across a window or wheel arch fills in part of the opening.
 function triangulate(corners,ids,tri){
@@ -47,7 +65,9 @@ for(const [i,name] of names.entries()){
  const p=[],uv=[],norm=[],tri=[],verts=[],keys=new Map();
  let mat,object;
  const orient=([x,y,z])=>name==='Bus'?[z,y,-x]:[x,y,z];
- const lines=fs.readFileSync(process.argv[2]+'/'+name+'.obj','utf8').split(/\r?\n/);
+ const source=kit[i]||name,path=process.argv[2]+'/'+source+'.obj';
+ if(!kit[i]&&!fs.existsSync(path)){keepBus(i,name);continue;}
+ const lines=fs.readFileSync(path,'utf8').split(/\r?\n/);
  for(const line of lines){
   const [op,...a]=line.trim().split(/\s+/);
   if(op==='v')p.push(orient(a.slice(0,3).map(Number)));
@@ -58,11 +78,11 @@ for(const [i,name] of names.entries()){
   if(op!=='f')continue;
   const corners=a.map(k=>p[Number(k.split('/')[0])-1]);
   const wheel=/wheel/i.test(object)?(/front/i.test(object)?1:3)+(corners[0][0]<0?1:0):0;
-  let part=name==='van'?vanPart(uv[a[0].split('/')[1]-1],wheel):roles[mat]??0;
+  let part=kit[i]?kitPart(uv[a[0].split('/')[1]-1],wheel,source,corners[0]):roles[mat]??0;
   if(wheel&&part===2)part=3;
   if(name==='Bus'&&mat==='Lights'&&corners[0][2]>0)part=5;
   if(mat==='Grey'&&!wheel&&corners.every(([x,y,z])=>Math.abs(x)<.38&&z< -1.3))part=11;
-  if(name==='Cop'&&part===6&&corners[0][1]>1)part=10;
+
   const ids=a.map(token=>{
    const [v,,n]=token.split('/').map(Number),key=[v,n,part,wheel].join('/');
    if(!keys.has(key)){
@@ -78,12 +98,19 @@ for(const [i,name] of names.entries()){
  const bounds=[0,1,2].map(j=>{const a=p.map(q=>q[j]);return [Math.min(...a),Math.max(...a)]});
  const span=j=>bounds[j][1]-bounds[j][0];
  const offset=bounds.map(([l,h],j)=>j===1?l:(h+l)/2);
- const scale=[width/span(0),name==='van'?2.15/span(1):name==='Bus'?2.54/span(1):length/span(2),length/span(2)];
+ const scale=[width/span(0),[1.52,1.45,1.82,1.42,1.74,1.64,1.65,2.27,2.54][i]/span(1),length/span(2)];
  // Keep wheel sections round after matching the road-space envelope.
  const hubs=[0,1,2,3,4].map(id=>{
   const z=verts.filter(q=>q.wheel===id).map(q=>q.v[2]);
   return (Math.min(...z)+Math.max(...z))*.5;
  });
+ if(kit[i]){
+  // Preserve the dynamic Russian plate atlas. The kit has no text.
+  const base=verts.length,h=(i===7?.51:.44)/scale[1]+offset[1];
+  for(const [x,y] of [[1,0],[-1,0],[-1,1],[1,1]])
+   verts.push({v:[x*.246/scale[0],h+y*.118/scale[1],bounds[2][0]-.003],n:[0,0,-1],part:11,wheel:0});
+  tri.push(base,base+1,base+2,base,base+2,base+3);
+ }
  const bytes=Buffer.alloc(verts.length*12);
  const min=[32767,32767,32767],max=[-32767,-32767,-32767];
  for(const [j,{v,n,part,wheel}] of verts.entries()){
@@ -103,7 +130,7 @@ for(const [i,name] of names.entries()){
  const attributes={POSITION:acc(0,'VEC3',5122,{min,max}),NORMAL:acc(8,'VEC3',5120,{normalized:true}),_PARTS:acc(6,'VEC2',5121)};
  const ix=doc.accessors.push({bufferView:indices,componentType:5123,count:tri.length,type:'SCALAR'})-1;
  doc.meshes.push({name,primitives:[{attributes,indices:ix}]});
- doc.nodes.push({name,mesh:i,scale:[.0001,.0001,.0001]});doc.scenes[0].nodes.push(i);
+ doc.nodes.push({name,mesh:i,extras:{sourceModel:source},scale:[.0001,.0001,.0001]});doc.scenes[0].nodes.push(i);
  console.log(name,verts.length,tri.length/3,max[1]/10000);
 }
 doc.buffers=[{byteLength:size},{byteLength:raw,extensions:{[ext]:{fallback:true}}}];

@@ -17,7 +17,7 @@ const Tyres=(()=>{
   function create(){
     const wheels=[];
     for(const front of [true,false])for(const side of [1,-1]){
-      wheels.push({front,side,x:0,z:0,offset:side*(front?.838:.851),axle:front?1.5925:-1.3825});
+      wheels.push({front,side,x:0,z:0,offset:side*(front?.838:.851),axle:front?1.45:-1.525});
     }
     const contacts=new Float32Array(codes.length),scrub=new Float32Array(codes.length);
     const set={wheels,contacts,scrub,reset,update};
@@ -25,9 +25,9 @@ const Tyres=(()=>{
       set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,omega:0,slipRatio:0,slipAngle:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,sf:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
+        kind:0,depth:0,film:0,inWater:false,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pitDepth:0,pitJump:false,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
-    function update(st,weather,dt,materialAt,puddle,poolScale){
+    function update(st,weather,dt,materialAt,puddle,poolScale,traces,pits){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
       const s=Math.sin(st.h),c=Math.cos(st.h),speed=Math.hypot(st.v,st.vl);
       const engaged=st.on&&(st.sel==='D'||st.sel==='R')&&!st.held&&!st.epb&&st.launch!==1&&
@@ -48,15 +48,40 @@ const Tyres=(()=>{
       set.spin=set.extra=set.scrape=set.wet=0;set.speed=speed;
       for(let i=0;i<wheels.length;i++){
         const w=wheels[i],hub=st.hubs?.[i],front=w.front;
+        const profile=st.vehicle?.axles?.[i>>1];
+        w.axle=profile?.arm??(front?1.45:-1.525);
+        w.offset=w.side*(profile?.half??(front?.838:.851));
         const axle=w.axle+(hub?.dz||0),offset=w.offset+(hub?.dx||0);
         w.slipRatio=w.slipAngle=w.omega=0;
         w.jammed=!w.missing&&!!(st.jammed&(1<<i));
         w.x=st.x+s*axle+c*offset;w.z=st.z+c*axle-s*offset;
         const sf=w.sf=materialAt(w.x,w.z);
-        w.depth=water>0&&sf<=1?puddle(w.x,w.z)*water:0;
-        if(st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
-        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.depth>.01||water>.06?1:weather>=3?weather:0,w.depth);
-        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
+        const sheltered=st.coverAt?.(w.x,w.z);
+        w.depth=water>0&&sf<=1&&!sheltered?puddle(w.x,w.z)*water:0;
+        if(traces)w.depth=traces.depth(w.x,w.z,w.depth);
+        // Sample the new pose before selecting the sound, trail and spray.
+        // wheelWater belongs to the beginning of this tick.
+        if(pits)pits.wheel(w,traces);
+        else if(!sheltered&&st.wheelWater?.[i]>w.depth)w.depth=st.wheelWater[i];
+        const contact=!st.free&&!w.missing&&w.weight!==0;
+        if(!contact||weather>=3){
+          w.film=w.splash=w.depth=0;w.inWater=false;
+          if(!contact){w.snowKick=w.pool=0;w.lastPitX=w.lastPitZ=undefined;}
+        }else{
+          // Retain a little water in the tread. It drains with revolutions
+          // and time, without creating a new pool under the next wheel.
+          const film=sheltered?0:.34*water;
+          w.film=Math.max(film,w.depth,w.film*Math.exp(-dt*(.85+.52*speed+.22*Math.abs(w.spinSpeed))));
+          if(w.film<.005)w.film=0;
+          if(speed>1.5&&w.depth>.32&&!w.inWater)
+            w.splash=Math.max(w.splash,.036*w.depth);
+          w.inWater=w.depth>(w.inWater?.12:.32);
+        }
+        w.kind=st.wheelIce?.[i]>.25?9:surface(sf,w.film>.018?1:weather>=3&&!sheltered?weather:0,w.depth);
+        const original=w.kind;
+        const exposed=original===8?(st.clearedTyres?.[i]||0):original===9?.68*(st.saltedTyres?.[i]||0):0;
+        if(exposed>.55)w.kind=5;
+        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0)+(st.casings?.[i]?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;w.heading=st.h+delta;
@@ -79,7 +104,9 @@ const Tyres=(()=>{
         const slide=front?0:(st.slide||0)*st.thr;
         // Reverse has a lower force cap. Use its own demand range for
         // wheel flare without raising the force that moves the vehicle.
-        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd);
+        const driven=engaged&&!locked&&!(front?st.rwd:st.fwd)&&
+          (st.mechanics?.axles[i]??0)<1&&(st.lockMode!==1||(st.mechanics?.axles[i^1]??0)<1)&&
+          (front||(st.mechanics?.shaft??0)<1)&&(!st.manual||st.clutch>.01);
         const stall=driven?load*ramp(use,reverse?.08:.24,reverse?.34:.94):0;
         const excessLimit=Math.max(4,14-speed*.23);
         const solved=rotor?.omega!=null;
@@ -110,9 +137,13 @@ const Tyres=(()=>{
         set.spin=Math.max(set.spin,w.spin);
         set.scrape=Math.max(set.scrape,w.slip);
         set.extra+=w.spinSpeed*(st.rwd||st.fwd?.5:front?.18:.32);
-        contacts[w.kind]+=.25;
-        scrub[w.kind]+=.25*w.slip;
-        set.wet+=w.depth*.25;
+        if(!contact)continue;
+        contacts[original]+=.25*(1-exposed);
+        scrub[original]+=.25*w.slip*(1-exposed);
+        if(exposed){
+          contacts[5]+=.25*exposed;scrub[5]+=.25*w.slip*exposed;
+        }
+        set.wet+=Math.max(w.depth,w.film*.42)*.25;
       }
       st.spin=set.spin;
       return set;

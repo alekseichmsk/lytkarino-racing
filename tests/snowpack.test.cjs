@@ -140,3 +140,166 @@ test('braking sheds loose roof snow without creating it on a clean car',()=>{
  p.roofSlide=0;p.along=0;pack.tick(3,.05,p,[]);
  assert.equal(p.roofSlide,0);
 });
+
+test('bonnet heat, crosswind, shelter and wheel spray change individual body panels',()=>{
+ const {pack,player:p,U}=setup();
+ Object.assign(p,{v:0,windX:8,windZ:0,oilC:93});
+ for(let i=0;i<20*60;i++)pack.bodyStep(3,1/60,p);
+ const [hood,tail,left,right]=pack.panels;
+ assert.ok(p.roofSnow>.5&&hood.snowCover<.04&&tail.snowCover>.2);
+ assert.ok(right.snowCover>left.snowCover*1.6&&hood.ice<tail.ice);
+ const before=p.roofSnow;
+ p.roofCover=1;pack.bodyStep(3,.02,p);assert.ok(p.roofSnow<=before);
+ pack.cleanBody();p.roofCover=0;p.v=16;p.snowDepth=.11;p.windX=0;
+ for(let i=0;i<600;i++)pack.bodyStep(3,1/60,p);
+ assert.ok(left.packed>.15&&left.packed>tail.packed&&right.packed===left.packed);
+ pack.tick(3,.016,p,[],true);
+ assert.ok(U.panelSnow.value.z===left.snowCover&&U.panelIce.value.y===tail.ice);
+ pack.cleanBody();assert.ok(!pack.panels.some(a=>a.loose+a.packed+a.ice+a.snowCover));
+ assert.equal(U.panelSnow.value.length()+U.panelIce.value.length(),0);
+});
+
+test('only available powder slides onto glass and adjacent panels, without duplication or frame dependence',()=>{
+ function run(patch,hz){
+  const {pack,player:p}=setup();
+  Object.assign(p,{roofCover:1,v:0,alat:0,along:0,...patch});
+  pack.body.loose=.52;
+  for(let i=0;i<hz/2;i++)pack.bodyStep(3,1/hz,p);
+  const total=z=>z.loose+z.packed;
+  const sum=pack.panels.reduce((a,z)=>a+total(z),total(pack.body)+(p.roofSlide||0));
+  assert.ok(sum<=.520001&&pack.body.loose>=-1e-12);
+  return [p.roofSlide||0,...pack.panels.map(total)];
+ }
+ const front=run({along:-9},30),back=run({along:7},60),side=run({alat:-7},60);
+ assert.ok(front[0]>.25&&front[1]>.08&&!front[2]);
+ assert.ok(back[2]>.1&&!back[0]&&!back[1]);
+ assert.ok(side[3]>.04&&!side[4]);
+ for(const [i,v] of run({along:-9},120).entries())assert.ok(Math.abs(front[i]-v)<.005);
+});
+
+test('sliding polishes only loaded wheel paths, which recover under new snowfall',()=>{
+ const f=Snow.field(road),s={x:0,z:0,v:0,road:true,roadTemp:-8};
+ f.advance(10);
+ const probe=()=>{
+  Weather.contact(s,3,[1,.75],0,1);f.contact(s,0,1);
+  return s.gripFront;
+ };
+ const fresh=probe();
+ const trace=slip=>f.trace({x:0,z:-2,h:0},{x:0,z:2,h:0},.84,1.45,1.525,
+   [{slip},{slip:1,missing:true},{slip:0},{slip:0}]);
+ trace(0);const pressed=probe();
+ assert.ok(pressed<fresh&&s.wheelPacked[0]>.6&&!s.wheelPacked[1]&&!s.snowPolish);
+ trace(1);const glazed=probe();
+ assert.ok(glazed<pressed&&s.wheelPolish[0]>.2&&!s.wheelPolish[1]&&s.splitF<0);
+ trace(1);assert.ok(probe()<glazed);
+ const left=s.gripFront+s.splitF/2,prior=s.wheelPolish[0];
+ s.saltedTyres=[0,1,1,1];probe();
+ assert.equal(s.wheelPolish[0],prior);
+ assert.ok(Math.abs((s.gripFront+s.splitF/2)-left)<1e-6);
+ s.saltedTyres=[1,0,0,0];assert.ok(probe()>pressed);
+ assert.equal(s.wheelPolish[0],0);
+ delete s.saltedTyres;s.brine=1;assert.equal(probe(),pressed);
+ s.brine=0;s.roadTemp=1;assert.equal(probe(),pressed);
+ s.roadTemp=-8;f.advance(25);probe();
+ assert.ok(!s.snowPolish&&s.snowPacked>0);
+ f.advance(15);
+ const clean=Snow.field(road);clean.advance(50);
+ const recovered=probe();
+ Weather.contact(s,3,[1,.75],0,1);clean.contact(s,0,1);
+ assert.equal(recovered,s.gripFront);
+ assert.ok(!s.snowPacked&&!s.snowPolish);
+});
+
+test('vehicle sweeps and the snowfall clock do not depend on rendering speed',()=>{
+ function run(every,sign){
+  const {pack,player:s}=setup();
+  s.v=sign*9;s.tyreContacts=[{slip:1},{},{},{}];
+  for(let i=0;i<240;i++){
+   s.z=s.v*i/120;
+   pack.roadStep(3,1/120,s);
+   Weather.contact(s,3,[1,.75],0,1);pack.contact(s,0,1,1/120);
+   if(i%every===0)pack.tick(3,every/120,s,[],true);
+  }
+  assert.ok(s.wheelPacked[sign>0?2:0]>.6&&s.wheelPacked[sign>0?0:2]<.05);
+  const a=[pack.field.depth,s.snowDrag,s.splitF,s.splitR,s.snowPolish];
+  pack.roadStep(0,0,s);assert.equal(pack.field.size,0);
+  assert.ok(!s.snowPolish&&!s.snowPacked&&s.wheelPacked.every(v=>!v));
+  return a;
+ }
+ for(const sign of [1,-1])assert.deepEqual(run(1,sign),run(6,sign));
+});
+
+test('an airborne wheel neither cuts a path nor pulls the car in deep snow',()=>{
+ const f=Snow.field(road);f.advance(35);
+ const s={x:0,z:0,h:0,v:12,road:true,tyreContacts:[{weight:0},{},{},{}]};
+ Weather.contact(s,3,[1,.75],0,1);f.contact(s,0,1);
+ assert.equal(s.wheelSnow[0],0);assert.ok(s.snowPull<0&&s.wheelSnow[1]>.06);
+ f.trace({x:0,z:-.3,h:0},s,.84,1.45,1.525,s.tyreContacts);
+ assert.equal(f.sample(.84,1.45),f.depth);assert.ok(f.sample(-.84,1.45)<f.depth*.5);
+});
+test('wet snow sticks to a moving roof and adds more resistance and mass',()=>{
+ function drive(wet){
+  const {player:p,pack}=setup();p.snowWet=p.snowWater=wet;
+  pack.field.advance(30);
+  for(let i=0;i<1200;i++)pack.bodyStep(3,1/60,p);
+  Weather.contact(p,3,[1,.75],0,1);pack.field.contact(p,0,1);
+  return p;
+ }
+ const dry=drive(0),wet=drive(1);
+ assert.ok(wet.snowMass>dry.snowMass&&wet.roofSnow>dry.roofSnow);
+ assert.ok(wet.grip<dry.grip&&wet.snowDrag>dry.snowDrag&&wet.snowDepth===dry.snowDepth);
+});
+test('trip restores signed snow cells, polish and bank cuts and continues their expiry',()=>{
+ const {pack,player}=setup(),f=pack.field;
+ f.advance(30);f.stamp(-1,-2,.6,false,.83);f.stamp(-2,-1,.6,true);f.stamp(80,80,.6);
+ const v=JSON.parse(JSON.stringify(f.snapshot(player))),depth=f.depth,h=f.sample(-1,-2);
+ assert.ok(f.valid(v)&&v.rows.length>0&&v.rows.every(r=>Math.abs(r[0])<200));
+ pack.restoreField(null);assert.equal(f.depth,0);pack.restoreField(v);
+ assert.equal(f.depth,depth);assert.ok(Math.abs(f.sample(-1,-2)-h)<.001);
+ assert.ok(f.polish(-1,-2)>.7&&f.sample(-2,-1,true)>.9);
+ f.advance(67);assert.equal(f.sample(-1,-2),f.depth);assert.equal(f.sample(-2,-1,true),0);
+ assert.equal(f.polish(-1,-2),0);assert.equal(f.snapshot(player).rows.length,0);
+ assert.ok(!f.valid({...v,rows:[...v.rows,v.rows[0]]}));
+ assert.ok(!f.valid({...v,rows:[[0,0,381,0,0,0]]}));
+ assert.ok(!f.valid({...v,time:-.1}));
+});
+test('snow saves keep the closest 4096 active cells',()=>{
+ const f=Snow.field(road),s={x:0,z:0};
+ f.advance(10);f.stamp(0,0,10,true);
+ const v=f.snapshot(s);
+ assert.equal(v.rows.length,4096);assert.ok(f.valid(v));f.restore(v);
+ assert.ok(f.sample(0,0,true)>.9);
+});
+test('undisturbed snow grows without rewriting its map and a thaw invalidates the cached window',()=>{
+  const {pack,U,player}=setup();
+  player.v=0;
+  const tick=(w=3)=>pack.tick(w,.05,player,[]);
+  tick();
+  const texture=U.powderMap.value,first=texture.version,depth=U.powderDepth.value;
+  for(let i=0;i<20;i++)tick();
+  assert.equal(texture.version,first);
+  assert.ok(U.powderDepth.value>depth);
+  pack.field.stamp(0,0,.5);tick();
+  assert.ok(texture.version>first);
+  const marked=texture.image.data.some((n,i)=>i%4===1&&n>0);
+  assert.ok(marked);
+  tick(0);tick();
+  assert.ok(!texture.image.data.some((n,i)=>i%4===1&&n>0));
+});
+test('incremental snow texture matches a full write after expiry, movement and trip restoration',()=>{
+  const {pack,U,player}=setup(),f=pack.field;
+  const compare=()=>{
+    pack.tick(3,.05,player,[]);
+    const img=U.powderMap.value.image,ref=new Uint8Array(img.data.length),tile=U.powderTile.value;
+    f.write(ref,Math.round(tile.x/.16),Math.round(tile.y/.16),img.width);
+    assert.deepEqual(new Uint8Array(img.data),ref);
+  };
+  compare();f.stamp(-2.55,-.03,.42);f.stamp(2.55,.03,.64,true);compare();
+  const v=f.snapshot(player);
+  f.advance(38);compare();f.advance(30);compare();
+  const version=U.powderMap.value.version;
+  compare();assert.equal(U.powderMap.value.version,version);
+  pack.restoreField(v);compare();
+  player.x=-3;compare();player.z=6;compare();
+  pack.restoreField(null);compare();
+});

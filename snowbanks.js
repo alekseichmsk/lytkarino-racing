@@ -77,6 +77,7 @@ const Snowbanks=(()=>{
 
   function material(T,U,reach){
     return new T.ShaderMaterial({
+      extensions:{derivatives:true},
       uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),
         ...U,reach:{value:reach},packDepth:{value:1}},fog:true,
       vertexShader:`

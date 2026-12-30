@@ -202,3 +202,53 @@ test('passing sideways through zero forward speed is not parking or powered reve
     assert.ok(st.v < -9);
   }
 });
+
+test('winter drive alternates gusts and lulls, shelter blocks wind, and trials disable the preset',()=>{
+ const s={winterDrive:true,x:0,z:0,h:0,r:1,v:18},wx={w:3};
+ let peak=0,lull=1;
+ for(let i=0;i<3600;i++){
+  weather.atmosphere(s,wx,1/60,false,false);
+  peak=Math.max(peak,s.blizzard);lull=Math.min(lull,s.blizzard);
+  assert.ok(s.bendLook>=0&&s.bendLook<=.19&&wx.fall>=.46&&wx.fall<=1);
+ }
+ assert.ok(peak>.9&&lull<.05&&s.bendLook>.18);
+ wx.covers={at:()=>1};
+ weather.atmosphere(s,wx,1/60,false,false);
+ assert.equal(wx.fall,0);assert.equal(s.crosswind,0);
+ s.v=-10;s.r=-1;
+ for(let i=0;i<90;i++)weather.atmosphere(s,wx,1/60,false,false);
+ assert.ok(Math.abs(s.bendLook)<.001);
+ weather.atmosphere(s,wx,1/60,false,true);
+ assert.equal(s.winterTime,0);assert.equal(s.blizzard,0);assert.equal(s.bendLook,0);
+});
+test('winter front moves from powder to pellets and wet snow, fixed trials ignore presets',()=>{
+ const s={winterDrive:true,v:15,h:0},wx={w:3};
+ let wet=0,grain=0,dry=false;
+ for(let i=0;i<7200;i++){
+  weather.atmosphere(s,wx,1/60,false,false);
+  wet=Math.max(wet,s.snowWet);grain=Math.max(grain,s.graupel);
+  if(s.snowWet<.1&&s.graupel<.1)dry=true;
+ }
+ assert.ok(dry&&wet>.85&&grain>.5);
+ wx.covers={at:()=>1};wx.snowMode=2;
+ weather.atmosphere(s,wx,1/60,false,false);assert.equal(wx.fall,0);
+ s.roadTemp=2;weather.atmosphere(s,wx,1/60,false,true);
+ assert.equal(s.snowWater,0);assert.equal(s.snowAir,-8);
+ wx.w=0;weather.atmosphere(s,wx,1/60,false,false);
+ assert.equal(s.snowAir,undefined);assert.equal(s.snowWater,undefined);
+});
+test('rain budgets scale only whole streaks, restore the selected quality and leave rainfall unchanged',()=>{
+ for(const size of [3000,9000])for(const q of [.5,.75,1]){
+  const base=weather.rainVertices(size,2,q,0);
+  assert.equal(base,2*size*q);
+  let previous=base;
+  for(let level=1;level<=5;level++){
+   const count=weather.rainVertices(size,2,q,level);
+   assert.ok(count>0&&count<previous);assert.equal(count%2,0);
+   assert.equal(weather.rainVertices(size,0,q,level),0);
+   previous=count;
+  }
+  assert.equal(weather.rainVertices(size,2,q,0),base);
+ }
+ assert.equal(weather.rain(2),2);
+});

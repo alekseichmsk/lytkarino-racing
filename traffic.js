@@ -41,6 +41,14 @@ const CityTraffic=(()=>{
     return {edges,slots};
   }
 
+  // A second shove starts at the current displacement, not the lane centre.
+  // Use the derivative of the same damped motion for the contact velocity.
+  function recoil(k){
+    const t=k.t,d=4.3,f=Math.exp(-d*t);
+    const x=k.x+d*(k.px||0),z=k.z+d*(k.pz||0),r=k.yaw+d*(k.angle||0);
+    const px=((k.px||0)+x*t)*f,pz=((k.pz||0)+z*t)*f,angle=((k.angle||0)+r*t)*f;
+    return {px,pz,angle,x:x*f-d*px,z:z*f-d*pz,yaw:r*f-d*angle};
+  }
   function pose(a){
     const {e,s,next,prev}=a;
     const blend=Math.min(5,e.len*.49);
@@ -57,8 +65,8 @@ const CityTraffic=(()=>{
     // Displace a struck car briefly, then return it to its lane. Keep
     // path distance and lane selection intact, including on bends.
     if(a.kick){
-      const k=a.kick,f=k.t*Math.exp(-4.3*k.t);
-      a.x+=k.x*f;a.z+=k.z*f;a.h+=k.yaw*f;
+      const k=recoil(a.kick);
+      a.x+=k.px;a.z+=k.pz;a.h+=k.angle;
     }
     a.sin=Math.sin(a.h);a.cos=Math.cos(a.h);
   }
@@ -66,10 +74,11 @@ const CityTraffic=(()=>{
   // Separating axes for the two actual vehicle rectangles. Adjacent lanes
   // are closer than the old 3.4 m circle, particularly on six-metre roads.
   function contact(x,z,h,a,width=.9,length=2.1,first){
-    if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
+    if(a.plow){length=nose(a);width=1.31;}
+    else if(a.bus){length=a.bus===1?3.19:2.58;width=1.09;}
     const box=first?.envelope;
     let dx=x-a.x,dz=z-a.z;
-    const w=box?box.w:first?.bus?1.09:.97,l=box?box.l:first?.bus?nose(first):2.44;
+    const w=box?box.w:first?.plow?1.31:first?.bus?1.09:.97,l=box?box.l:first?.plow||first?.bus?nose(first):2.44;
     if(dx*dx+dz*dz>(length+l+(box?.82:.6))**2)return null;
     const c=Math.cos(h),s=Math.sin(h),C=a.cos,S=a.sin;
     if(box){dx+=box.dx*c+box.dz*s;dz+=box.dz*c-box.dx*s;}
@@ -95,7 +104,7 @@ const CityTraffic=(()=>{
     if(t>=27.1)return 3;
     return 1;
   }
-  const nose=a=>a.bus===1?3.2:a.bus===2?2.59:2.16;
+  const nose=a=>a.plow?3.21:a.bus===1?3.2:a.bus===2?2.59:2.16;
   function approach(lights,x,z,heading,time,a){
     const sin=Math.sin(heading),cos=Math.cos(heading);
     let next=null,distance=Infinity;
@@ -131,6 +140,52 @@ const CityTraffic=(()=>{
       if(e.next.length>1&&rng()<.22)return e.next[1];
       return e.next[0];
     }
+    // A service truck occupies a real vehicle slot. Select a legal lane
+    // outside the player's stopping area and follow the main road at forks.
+    function dispatch(st,limit,radius,fresh){
+      if(!sim.winter||cars.some(a=>a.plow))return;
+      const s=Math.sin(st.h),c=Math.cos(st.h),area=cell(st.x,st.z);
+      const preview=fresh&&sim.preview&&Math.abs(st.v||0)<.5;
+      let choice=null,best=Infinity;
+      const range=Math.ceil(radius/96);
+      for(let i=-range;i<=range;i++)for(let j=-range;j<=range;j++){
+        const slots=graph.slots.get(area+i*65536+j);
+        if(!slots)continue;
+        for(const p of slots){
+          const e=p.e;
+          if(e.closed||!e.next.length||e.len<16)continue;
+          const dot=e.ux*s+e.uz*c;
+          let along=p.s,demo=false;
+          if(preview&&dot>.985){
+            const u=(st.x-p.x)*e.ux+(st.z-p.z)*e.uz+p.s+11;
+            if(u>=8&&u<e.len-4&&Math.abs((p.x-st.x)*c-(p.z-st.z)*s)<1.15){
+              along=u;demo=true;
+            }
+          }
+          const x=p.x+(along-p.s)*e.ux,z=p.z+(along-p.s)*e.uz;
+          const dx=x-st.x,dz=z-st.z,d=Math.hypot(dx,dz);
+          if(d>radius||d<(demo?10:fresh?32:55))continue;
+          const score=demo?0:d-.47*(dx*s+dz*c)+9*dot;
+          if(score>=best||cars.some(a=>(x-a.x)**2+(z-a.z)**2<14**2)||occupied(x,z))continue;
+          best=score;choice={e,s:along,preview:demo};
+        }
+      }
+      if(!choice)return;
+      if(cars.length>=limit){
+        let far=72**2,replace=-1;
+        for(let i=0;i<cars.length;i++){
+          const b=cars[i],d=(st.x-b.x)**2+(st.z-b.z)**2;
+          if(d>far&&!b.badge&&!b.kick){replace=i;far=d;}
+        }
+        if(replace<0)return;
+        cars.splice(replace,1);
+      }
+      const a={...choice,plow:true,next:choice.e.next[0],id:serial++,cruise:8.6,
+        wait:0,braking:false,travel:0};
+      sim.preview=false;pose(a);
+      a.v=a.target=Math.min(a.cruise*roadSpeed,signalSpeed(a.x,a.z,a.h,tick.now,a));
+      cars.push(a);
+    }
     function fill(st,limit,radius,fresh){
       const area=cell(st.x,st.z),k=Math.ceil(radius/96),list=[];
       const s=Math.sin(st.h),c=Math.cos(st.h);
@@ -165,7 +220,10 @@ const CityTraffic=(()=>{
     function plan(a,st,t){
       const {x,z,sin,cos,e,next}=a;
       const remaining=e.len-a.s;
-      a.queued=false;
+      a.queued=false;a.yielding=false;
+      if(a.roadStop&&!(t<a.hazardUntil)){
+        a.indicator=2;a.target=0;a.passUntil=0;return;
+      }
       if(t<a.hazardUntil){
         a.target=0;a.indicator=2;a.passUntil=0;
         return;
@@ -177,6 +235,18 @@ const CityTraffic=(()=>{
       const signal=signalSpeed(x,z,a.h,t,a);
       if(a.police&&signal<Infinity)target=Math.min(target,9+signal);
       else target=Math.min(target,signal);
+      const p=sim.crossing;
+      if(p&&(p.phase==='wait'&&p.request||p.phase==='cross')){
+        const q=p.site,dx=q.x-x,dz=q.z-z;
+        const along=dx*sin+dz*cos,side=dx*cos-dz*sin;
+        const gap=along-nose(a)-2.75;
+        // Never brake in the middle of a zebra or for a parallel street.
+        if(along>nose(a)+1.4&&along<65&&Math.abs(side)<q.half+.6&&
+           Math.abs(sin*q.s+cos*q.c)>.84&&(gap>a.v*a.v/13-1||a.v<2)){
+          a.yielding=true;a.passUntil=0;
+          target=Math.min(target,Math.sqrt(Math.max(0,6*gap)),Math.max(0,gap*1.5));
+        }
+      }
       function follow(b,player){
         const dx=b.x-x,dz=b.z-z,dist=dx*sin+dz*cos;
         if(player&&a.police&&Math.abs(st.v)<1.5&&Math.abs(st.vl||0)<1.5){
@@ -184,17 +254,19 @@ const CityTraffic=(()=>{
           if(Math.abs(dx*cos-dz*sin)<7&&dist>=-3&&dist<64)
             target=Math.min(target,Math.sqrt(Math.max(0,14*(dist-7.5))));
         }
-        const wreck=!player&&t<b.hazardUntil;
+        const wreck=!player&&(t<b.hazardUntil||b.roadStop);
         if(dist<=0||dist>(a.police?58:wreck?42:27))return;
         const side=Math.abs(dx*cos-dz*sin);
         const bs=player?Math.sin(b.h):b.sin,bc=player?Math.cos(b.h):b.cos;
         const dot=sin*bs+cos*bc;
         if(wreck&&side<5)target=Math.min(target,5.5+dist*.21);
-        if(side<(b.bus||a.bus?2.24:2)){
+        if(side<(a.plow||b.plow?2.46:b.bus||a.bus?2.24:2)){
           const speed=Math.max(0,b.v*dot);
           const gap=dist-nose(a)-(player?2.45:nose(b));
-          const margin=(a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
-          const safe=(gap-margin-(1-roadSpeed)*a.v*.42)*.82;
+          const margin=(a.plow||a.bus?2.3:1.45+(a.id%4)*.16)+(wreck?1.25:0);
+          const closing=Math.max(0,a.v-speed);
+          const headway=.19+.065*(a.id%4)+.42*(1-roadSpeed);
+          const safe=(gap-margin-headway*a.v-.021*closing*closing)*.82;
           if(!player&&b.v<1&&gap<8)a.queued=true;
           if(a.police&&player){
             target=Math.min(target,Math.max(0,speed+(gap-2.8)*.9));
@@ -215,7 +287,7 @@ const CityTraffic=(()=>{
         target=0;if(a.wait>3)a.stopAt=t+20;
       }
       // A passing lane is available only on wide, straight approaches.
-      if(!a.bus&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
+      if(!a.yielding&&!a.bus&&!a.plow&&!a.approach&&!e.closed&&e.width>=13&&remaining>42&&target+2<(a.police?32:a.cruise*roadSpeed)&&
          cars.some(b=>b!==a&&b.e===e&&b.s>a.s&&b.s-a.s<21&&(b.v>2||t<b.hazardUntil))){
         const free=b=>Math.abs((b.x-x)*sin+(b.z-z)*cos)>12||Math.abs((b.x-x)*cos-(b.z-z)*sin+3)>2.3;
         if(free(st)&&cars.every(free))a.passUntil=t+4;
@@ -261,9 +333,9 @@ const CityTraffic=(()=>{
     function contactPoint(a,b,hit,firstAI=false){
       const c=Math.cos(a.h),s=Math.sin(a.h);
       const u=Math.abs(c*b.cos+s*b.sin),v=Math.abs(c*b.sin-s*b.cos);
-      const w=b.bus?1.09:.9,l=nose(b);
+      const w=b.plow?1.31:b.bus?1.09:.9,l=nose(b);
       Object.assign(hit,Impacts.offset(a,hit.nx,hit.nz,b.x-a.x,b.z-a.z,w*u+l*v,w*v+l*u,
-        firstAI?(a.bus?1.09:.9):.97,firstAI?nose(a):2.45));
+        firstAI?(a.plow?1.31:a.bus?1.09:.9):.97,firstAI?nose(a):2.45));
     }
     function tick(st,dt,t,level,far,density=1,speed=1,notify){
       roadSpeed=speed;tick.now=t;
@@ -295,12 +367,15 @@ const CityTraffic=(()=>{
              (!a.next&&a.wait>1&&d>40&&dx*Math.sin(st.h)+dz*Math.cos(st.h)<0))
             cars.splice(i,1);
         }
+        dispatch(st,capacity,radius,fresh);
         if(cars.length<capacity){fill(st,capacity,radius,fresh);decision=0;}
       }
       if(decision<=0){for(const a of cars)plan(a,st,t);decision=.10;}
       for(const a of cars){
+        if(a.plow){a.lowered=sim.winter===3;a.salting=!!sim.winter;}
         if(t<a.hazardUntil)a.target=0;
-        if(a.kick){
+        const settling=!!a.kick;
+        if(settling){
           a.kick.t+=dt;
           if(a.kick.t<.62)a.target=0;
           if(a.kick.t>1.8)a.kick=null;
@@ -309,6 +384,7 @@ const CityTraffic=(()=>{
         // A lighter vehicle can be pushed backwards. Brake that motion
         // before re-engaging drive, without teleporting to the previous road.
         if(a.v<0)a.v=Math.min(0,a.v+8*dt);
+        else if(a.roadStop&&!(t<a.hazardUntil))a.v=Math.max(0,a.v-3.45*dt);
         else a.v+=a.police?clamp(a.target-a.v,-9*dt,5.9*dt):clamp(a.target-a.v,-7.2*dt,2.7*dt);
         const {x,z,h,s,e,prev,next}=a;
         const lane=a.lane||0;
@@ -316,10 +392,12 @@ const CityTraffic=(()=>{
         a.s+=a.v*dt;
         if(a.s<0){a.s=0;a.v=0;}
         while(a.s>=a.e.len&&a.next){
-          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):choose(a.e);
+          a.s-=a.e.len;a.prev=a.e;a.e=a.next;a.next=a.police?sim.patrol.route(a.e,st):a.plow?a.e.next[0]:choose(a.e);
         }
         if(!a.next&&a.s>=a.e.len-2.8){a.s=Math.max(0,a.e.len-2.8);a.v=0;}
-        pose(a);
+        // Queued vehicles still make decisions, accrue wait time and
+        // receive impacts. Only skip re-evaluating an identical lane pose.
+        if(a.s!==s||a.lane!==lane||a.e!==e||settling)pose(a);
         const obstacle=(a.v||a.lane!==lane||a.kick)&&blocked(a,st,x,z,h);
         if(obstacle){
           const {b,hit}=obstacle;
@@ -352,18 +430,26 @@ const CityTraffic=(()=>{
     function collide(st,a,hit,notify){
       const {nx,nz}=hit,dx=a.x-st.x,dz=a.z-st.z;
       contactPoint(st,a,hit);
+      const prev=a.kick&&recoil(a.kick);
+      const sin=prev?Math.sin(a.h-prev.angle):a.sin,cos=prev?Math.cos(a.h-prev.angle):a.cos;
+      if(prev){
+        hit.otherVx=sin*a.v+prev.x+(hit.cz-dz)*prev.yaw;
+        hit.otherVz=cos*a.v+prev.z-(hit.cx-dx)*prev.yaw;
+      }
       const kick=Impacts.strike(st,hit,'traffic',event=>{
         stopAfterCrash(a,event.otherDamage);
         notify?.(event);
       },a);
       if(!kick)return;
-      const along=-(a.sin*nx+a.cos*nz)*kick;
+      const along=-(sin*nx+cos*nz)*kick;
       const speed=clamp(a.v+along,-32,42),change=speed-a.v;
       a.v=speed;a.target=0;a.braking=true;
       if(kick>1.2){
         const torque=(hit.cx-dx)*nz-(hit.cz-dz)*nx;
-        a.kick={t:0,x:clamp(-nx*kick-change*a.sin,-8,8),
-          z:clamp(-nz*kick-change*a.cos,-8,8),yaw:clamp(torque*kick*.3,-3,3)};
+        a.kick={t:0,px:prev?.px||0,pz:prev?.pz||0,angle:prev?.angle||0,
+          x:clamp((prev?.x||0)-nx*kick-change*sin,-8,8),
+          z:clamp((prev?.z||0)-nz*kick-change*cos,-8,8),
+          yaw:clamp((prev?.yaw||0)+torque*kick*.3,-3,3)};
       }
       return kick;
     }
@@ -445,7 +531,7 @@ const CityTraffic=(()=>{
     glow.addColorStop(.38,'#ffffff49');glow.addColorStop(1,'#ffffff00');
     brush.fillStyle=glow;brush.fillRect(0,0,64,64);
     const flares=pool(new T.PlaneGeometry(1,1),
-      new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),4);
+      new T.MeshBasicMaterial({map:new T.CanvasTexture(flashMap),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}),8);
     flares.renderOrder=5;
     const shadow=pool(new T.PlaneGeometry(2.8,5.9).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}),32+(kit?kit.parking.length:0));
@@ -480,6 +566,8 @@ const CityTraffic=(()=>{
     const all=[buses,...bodies,bulbs,shadow,spill,patrol,bars,flares],m=new T.Matrix4(),scale=new T.Vector3(),col=new T.Color();
     const fleet=kit?.geometry&&CityFleet.create(T,kit.geometry,kit.parking,pool,patrol.material.userData.patrolWord,kit.mobile,kit.wet);
     if(fleet)all.push(...fleet.meshes);
+    const luminous=[flares,bulbs,spill];
+    let truck;
     const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere(new T.Vector3(),2.6);
     const previous=scene.onBeforeRender;
     scene.onBeforeRender=function(renderer,world,camera,...args){
@@ -489,7 +577,7 @@ const CityTraffic=(()=>{
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       sim.stats.parkedFleet=fleet?fleet.park(camera,frustum,kit.budget(),shadow,kit.snow?.value):0;
       for(const a of sim.playback||sim.cars){
-        sphere.radius=a.bus===1?3.7:a.bus?3.1:2.6;
+        sphere.radius=a.plow?4.3:a.bus===1?3.7:a.bus?3.1:2.6;
         sphere.center.set(a.x,.8,a.z);
         if(!frustum.intersectsSphere(sphere))continue;
         const idx=a.badge?1:a.id%variants.length,body=a.badge?patrol:a.bus?buses:bodies[idx];
@@ -497,7 +585,18 @@ const CityTraffic=(()=>{
         const kind=fleet?CityFleet.model(a):-1;
         const flash=(sim.filmTime??sim.clock??0)*3.2;
         const side=(Math.floor(flash)&1)?1:-1;
-        if(kind>=0){
+        if(a.plow){
+          if(!truck){truck=WinterService.model(T,pool);all.push(...truck.meshes);}
+          truck.draw(a,m);
+          if(a.salting){
+            const x=a.x+1.1*a.sin+side*.73*a.cos,z=a.z+1.1*a.cos-side*.73*a.sin;
+            const face=camera.matrixWorld.elements;
+            col.setHex(0xff9c12).multiplyScalar(flash%1<.6?1.6:.52);
+            m.copy(camera.matrixWorld).scale(scale.set(1.78,1.32,1)).setPosition(x+.12*face[8],2.91,z+.12*face[10]);
+            flares.setColorAt(flares.count,col);flares.setMatrixAt(flares.count++,m);
+          }
+          m.makeRotationY(a.h).scale(scale.set(1.12,1,1.32));
+        }else if(kind>=0){
           const stop=a.braking?1:0;
           fleet.draw(kind,a.id,m,a.travel||0,night?1:0,tickLight?a.indicator||0:0,a.police?-side*(2+stop):stop,a.snowCover,a.ice,a.dent);
         }else{
@@ -543,12 +642,12 @@ const CityTraffic=(()=>{
           }
           const len=front?2.08:-2.09;
           // The imported models illuminate their original lamp faces.
-          if(kind>=0)continue;
-          const z=a.bus?(front?1:-1)*(a.bus===1?3.23:2.59):idx===0?len*1.025:len;
+          if(!a.plow&&kind>=0)continue;
+          const z=a.plow?(front?2.42:-2.86):a.bus?(front?1:-1)*(a.bus===1?3.23:2.59):idx===0?len*1.025:len;
           m.makeRotationY(a.h).scale(scale.set(front?.27:.3,front?.12:.14,1));
           col.setHex(front?(night?0xebf6ff:0x827665):(a.braking?0xff2411:0xaa0601));
           for(const x of [-.61,.61]){
-            m.setPosition(a.x+x*a.cos+z*a.sin,front?.67:.7,a.z-x*a.sin+z*a.cos);
+            m.setPosition(a.x+x*a.cos+z*a.sin,a.plow?.89:front?.67:.7,a.z-x*a.sin+z*a.cos);
             const blink=(a.indicator===2||a.indicator===Math.sign(x))&&tickLight;
             if(blink)col.setHex(0xff930c);
             bulbs.setColorAt(bulbs.count,col);
@@ -560,15 +659,18 @@ const CityTraffic=(()=>{
         o.visible=!!o.count;
         if(!o.count)continue;
         if(o.geometry.attributes.snowLoad){
+          o.geometry.attributes.crush.updateRange.count=o.count*4;
+          o.geometry.attributes.snowLoad.updateRange.count=o.count;
           o.geometry.attributes.crush.needsUpdate=true;
           o.geometry.attributes.snowLoad.needsUpdate=true;
         }
         o.instanceMatrix.updateRange.count=o.count*16;o.instanceMatrix.needsUpdate=true;
       }
       fleet?.upload();
-      if(flares.count)flares.instanceColor.needsUpdate=true;
-      if(bulbs.count)bulbs.instanceColor.needsUpdate=true;
-      if(spill.count)spill.instanceColor.needsUpdate=true;
+      for(const o of luminous)if(o.count){
+        o.instanceColor.updateRange.count=o.count*3;
+        o.instanceColor.needsUpdate=true;
+      }
       sim.stats.visible=shadow.count-sim.stats.parkedFleet;
     };
   }

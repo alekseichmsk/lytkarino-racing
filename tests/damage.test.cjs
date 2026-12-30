@@ -52,6 +52,7 @@ test('a mirror and side pane separate in both views and can be restored repeated
   const source=root.getObjectByName('Body_8').geometry;
   for(let repeat=0;repeat<3;repeat++){
     d.hit({speed:34,nx:-1,nz:0},.97,.4,-1,0);
+    assert.equal(st.openPanes,1);
     assert.ok(d.bends[0]>0&&st.pull>0&&st.bendDrag>0&&!mirrors[1].mesh.visible);
     for(const view of [root,cab]){
       const g=view.getObjectByName('Body_8').geometry;
@@ -64,6 +65,7 @@ test('a mirror and side pane separate in both views and can be restored repeated
     assert.equal(d.flying.length,1);
     if(repeat===1)for(let i=0;i<600;i++)d.tick(1/60);
     d.repair();shell.repair();
+    assert.equal(st.openPanes,0);
     assert.equal(st.pull+st.bendDrag,0);assert.equal(d.removed.size+d.flying.length,0);
     assert.ok(mirrors[1].mesh.visible&&d.bends.every(x=>!x));
     assert.equal(root.getObjectByName('Body_8').geometry,source);

@@ -100,6 +100,27 @@ const CityWindows = (() => {
           g.fillStyle=color(90);
           const shade=w*(.11+.23*seed);
           g.fillRect(seed>.5?x:x+w-shade,y,shade,h);
+          // Interior details are in the same mask as the glass. Leave the
+          // mullions on top so they always occlude the silhouettes.
+          if(h>=18&&w>=16){
+            const side=seed>.5?1:-1;
+            const edge=side===1?x:x+w-shade;
+            g.fillStyle=color(54);
+            for(let i=1;i<=3;i++)g.fillRect(edge+i*shade/4,y,.85,h);
+            if(seed>.72){
+              g.fillStyle=color(58);
+              for(let i=1;i<6;i++)g.fillRect(x,y+h*i*.087,w,Math.max(.7,h*.028));
+            }else if(seed>.28){
+              // A small pendant with a bright lower edge.
+              const mid=x+w*(side===1?.68:.32);
+              g.fillStyle=color(38);g.fillRect(mid-.5,y,1,h*.18);
+              g.fillRect(mid-w*.09,y+h*.17,w*.18,h*.08);
+              g.fillStyle=color(255);g.fillRect(mid-w*.09,y+h*.25,w*.18,h*.036);
+            }
+            g.fillStyle=color(31);
+            g.fillRect(x+w*.09,y+h*.82,w*(.17+seed*.24),h*.18);
+            g.fillRect(x+w*.14,y+h*.73,w*.12,h*.12);
+          }
           g.fillStyle=color(15);
           const bars=w>h*1.55?3:1;
           for(let n=1;n<=bars;n++)g.fillRect(x+w*n/(bars+1)-.75,y,1.5,h);
@@ -116,16 +137,18 @@ const CityWindows = (() => {
   }
 
   function install(photo,generated) {
-    const lit=[];
+    const lit=[],clock={value:0},supply={value:1};
     function attach(m,texture) {
       m.emissiveMap=texture;
       m.emissive.setRGB(1,1,1);
       m.emissiveIntensity=0;
       m.userData.rooms=true;
+      m.extensions={...m.extensions,derivatives:true};
       m.onBeforeCompile=shader=>{
         // One sample replaces the old emissive map. The same tile on a
         // different floor/side has independent, camera-stable room lights.
-        shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        shader.uniforms.roomClock=clock;shader.uniforms.roomPower=supply;
+        shader.fragmentShader='uniform float roomClock,roomPower;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
           vec3 rooms=texture2D(emissiveMap,vUv).rgb;
           // Daylight on the actual panes, with variation along the facade.
           float pane=dot(rooms,vec3(1.));
@@ -144,16 +167,35 @@ const CityWindows = (() => {
           vec3 phase=fract(vec3(.12,.45,.79)+roomSeed*(roomSeed+7.1));
           // Stable thresholds let flats switch on independently at dusk.
           vec3 start=vec3(.045)+.62*fract(phase*3.13);
-          vec3 light=rooms*smoothstep(vec3(.38),vec3(.63),phase)
-            *smoothstep(start,start+vec3(.17),vec3(emissive.r));
+          // Stagger short changes by floor and pane group, never by camera.
+          vec3 cycle=fract(phase*4.87+roomClock*vec3(.006,.009,.007));
+          vec3 away=smoothstep(vec3(.18),vec3(.194),cycle)
+            *(1.-smoothstep(vec3(.35),vec3(.369),cycle));
+          vec3 enabled=smoothstep(vec3(.24),vec3(.51),phase)
+            *smoothstep(start,start+vec3(.17),vec3(emissive.r))
+            *(1.-away*.96)*roomPower;
+          vec3 light=rooms*enabled;
           vec3 cool=step(vec3(.78),fract(vec3(.07,.39,.71)+tile*.414214));
-          float blue=dot(light,cool);
-          float amber=dot(light,vec3(1.)-cool);
-          totalEmissiveRadiance*=amber*vec3(1.,.635,.316)+blue*vec3(.51,.66,.80);
+          // Each channel keeps its own dimmer and phase. A few cooler
+          // rooms pick up the slow blue shift of an interior screen.
+          vec3 dimmer=.46+.72*fract(phase*8.29);
+          vec3 tv=sin(roomClock*1.256637+phase*32.)
+            *sin(roomClock*.546637122+phase*17.);
+          float blue=dot(light*dimmer*(1.+.17*tv),cool);
+          float amber=dot(light*dimmer,vec3(1.)-cool);
+          float warm=fract(roomSeed*11.71);
+          vec3 tungsten=mix(vec3(1.,.42,.16),vec3(1.,.78,.48),warm);
+          // Positive LOD bias reads the existing mip chain for soft spill.
+          // Match the active channels, keeping the light off unlit walls.
+          vec3 halo=texture2D(emissiveMap,vUv,2.4).rgb;
+          vec3 spill=max(halo-rooms,vec3(0.))*enabled*dimmer;
+          vec3 led=vec3(.43,.69,1.);
+          totalEmissiveRadiance*=tungsten*(1.33*amber+.36*dot(spill,vec3(1.)-cool))
+            +led*(1.23*blue+.27*dot(spill,cool));
           totalEmissiveRadiance+=glass*pane*daylight;
         `);
       };
-      m.customProgramCacheKey=()=>'rooms-v4';
+      m.customProgramCacheKey=()=>'rooms-v6';
       lit.push(m);
     }
     for (const [name,m] of Object.entries(photo)) {
@@ -163,7 +205,12 @@ const CityWindows = (() => {
     const regularMap=make(regular), tallMap=make(tall);
     for (const [key,m] of Object.entries(generated))
       attach(m,/^stalin|^white$/.test(key)?tallMap:regularMap);
-    return strength=>{for(const m of lit)m.emissiveIntensity=strength;};
+    const illuminate=strength=>{for(const m of lit)m.emissiveIntensity=strength;};
+    illuminate.tick=(time,outage)=>{
+      clock.value=time%1000;
+      supply.value=outage?.045:1;
+    };
+    return illuminate;
   }
 
   // Integer UV offsets preserve the wall photograph and vary the lights.

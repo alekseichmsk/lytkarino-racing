@@ -150,3 +150,19 @@ test('rear hatch and front bumper carry only their own plate and preserve the cu
   d.repair();shell.repair();
   assert.equal(plate.geometry,geo);assert.equal(disposals,0);
 });
+
+test('a moderate front corner strike displaces one lamp, a low kerb or rear impact cannot, repair resets aim',()=>{
+ const scene=new T.Scene(),body=new T.Group(),root=new T.Group();
+ scene.add(body);body.add(root);
+ const s={x:0,z:0,h:0,vx:0,vz:0};
+ const d=damage.create(T,scene,{root,wheels:[],ready:true},body,s,fx.panels(T),()=>[],()=>{});
+ d.hit({speed:9,height:.18},.8,2.3,0,-1);
+ d.hit({speed:9},-.8,-2.3,0,1);
+ assert.ok(!s.aimL&&!s.aimR);
+ d.hit({speed:8},.8,2.3,0,-1);
+ assert.ok(s.aimL>.05&&!s.aimR&&!s.brokenLamps);
+ const aim=s.aimL;
+ d.hit({speed:6},.8,2.3,0,-1);assert.equal(s.aimL,aim);
+ d.hit({speed:9},-.8,2.3,0,-1);assert.ok(s.aimR<-.06);
+ d.repair();assert.equal(s.aimL,0);assert.equal(s.aimR,0);
+});

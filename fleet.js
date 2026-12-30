@@ -55,13 +55,14 @@ const CityFleet=(()=>{
       const norm=new T.BufferAttribute(new Int8Array(n.count*3),3,true);
       const paint=new T.BufferAttribute(new Uint8Array(p.count*3),3,true);
       const attrib=new T.BufferAttribute(new Uint8Array(p.count*2),2);
-      const plate=new T.Box3();
+      const plate=new T.Box3(),lenses=[new T.Box3(),new T.Box3()];
       const palette=colors.map(c=>new T.Color(c));
       for(let j=0;j<p.count;j++){
         v.fromBufferAttribute(p,j).applyMatrix4(o.matrixWorld);
         const part=parts.getX(j),wheel=parts.getY(j);
         if(wheel)wheels[wheel].expandByPoint(v);
         if(part===11)plate.expandByPoint(v);
+        if((part===5||part===6)&&v.x>=0)lenses[part-5].expandByPoint(v);
         pos.setXYZ(j,v.x,v.y,v.z);
         norm.setXYZ(j,n.getX(j),n.getY(j),n.getZ(j));
         const c=palette[part];
@@ -72,6 +73,12 @@ const CityFleet=(()=>{
       shape.computeBoundingBox();shape.computeBoundingSphere();
       const f=wheels[1].getCenter(new T.Vector3()),r=wheels[3].getCenter(new T.Vector3());
       if(!(f.z>0&&r.z<0&&f.y>.1&&r.y>.1))throw Error('Invalid axles '+name);
+      shape.userData.lenses=lenses.map((box,i)=>{
+        if(box.isEmpty())return null;
+        const center=box.getCenter(new T.Vector3());
+        center.z=i===0?box.max.z:box.min.z;
+        return center;
+      });
       shape.userData.axles=new T.Vector4(f.y,f.z,r.y,r.z);
       shape.userData.plate=plate.isEmpty()?new T.Vector3(1,1,1):
         new T.Vector3(plate.max.x*2,plate.min.y,plate.max.y-plate.min.y);

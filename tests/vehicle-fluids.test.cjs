@@ -107,6 +107,89 @@ test('spills use bounded instancing and rain washes marks away',()=>{
  const scene=new T.Scene(),visual=fluid.stains(T,scene,true,()=>true);
  const st={h:0,x:0,z:0},r={x:0,z:0,color:0x89ce6e};
  for(let i=0;i<100;i++){st.x=i;visual.drop(r,.03,st);}
- visual.render(1,0);assert.equal(scene.children[0].count,48);
- visual.render(20,2);assert.equal(scene.children[0].count,0);assert.equal(visual.active,0);
+ visual.advance(1,0);visual.render();assert.equal(scene.children[0].count,48);
+ visual.advance(20,2);visual.render();assert.equal(scene.children[0].count,0);assert.equal(visual.active,0);
+});
+test('repair seals an empty tank without adding fuel, refuelling is explicit',()=>{
+ const s={on:true},f=fluid.create(s);f.hit(rear(33),0);f.update(200);
+ assert.equal(f.ratio('fuel'),0);f.reset(true);
+ assert.equal(f.ratio('fuel'),0);assert.equal(f.reservoirs.fuel.hole,0);assert.ok(!f.canStart());
+ f.refuel();assert.ok(f.canStart());
+});
+test('condensate is water, a punctured condenser hisses and loses cooling without a refrigerant puddle',()=>{
+ const s={on:true,thr:0},f=fluid.create(s),c=care.create({});
+ c.c.ac=true;c.engine(s,0,1/60);const drops=[];
+ const deposit=r=>drops.push(r.id);
+ f.update(30,deposit);assert.deepEqual(drops,['condensate']);
+ f.hit(event(25,.53,2.45,0,-1),0);f.update(.1,deposit);
+ assert.ok(s.acLeak>0);
+ f.update(38,deposit);c.engine(s,0,.1);
+ assert.ok(!s.acRunning&&s.acCharge===0&&!drops.includes('ac')&&s.acLeak===0);
+ f.reset(true);c.engine(s,0,.1);assert.ok(s.acRunning);
+});
+test('the pumped automatic loses lubricant faster than the manual at the same casing breach',()=>{
+ const oil=manual=>{
+  const f=fluid.create({manual,on:true,gearC:75});
+  f.hit(event(32,.96,0,-1,0),0);f.update(7);return f.ratio('atf');
+ };
+ assert.ok(oil(true)>oil(false)&&oil(true)<1);
+});
+
+test('height, residual crush, local brake hoses and installed equipment constrain leaks',()=>{
+ const high=fluid.create({});
+ high.hit({...front(35),height:1.55},0);
+ high.hit({...wheel(35),height:1.55},0);
+ assert.deepEqual(opened(high),[]);
+ const f=fluid.create({});
+ f.hit(front(12),0);assert.deepEqual(opened(f),[]);
+ f.hit({...front(12),prior:.24},0);assert.deepEqual(opened(f),['coolant']);
+ const cars=load('workshop','Workshop.cars');
+ const ev=fluid.create({vehicle:cars[4]});
+ for(const e of [front(36),rear(36),event(32,.96,0,-1,0)])ev.hit(e,0);
+ for(const id of ['oil','fuel','atf'])assert.equal(ev.reservoirs[id].hole,0);
+ const s={vehicle:cars[1]},sedan=fluid.create(s);
+ sedan.hit(rear(35),0);assert.equal(sedan.reservoirs.differential.hole,0);
+ sedan.hit(event(21,.96,1.1,-1,0),0);
+ assert.equal(sedan.reservoirs.brakeA.z,cars[1].axles[0].arm);
+ assert.ok(s.fluidBrakeA<1&&s.fluidBrakeB===1);
+});
+
+test('render frequency cannot change a saved oil patch or its grip as the rain arrives',()=>{
+ const clock=load('simulation-clock','SimulationClock');
+ function drive(hz){
+  const surface=fluid.stains(T,new T.Scene(),true,()=>true);
+  const car={h:0,x:0,z:0,road:true};
+  surface.drop({id:'oil',x:.838,z:1.45,color:0x333},.1,car);
+  const scene=new T.Scene(),copy=fluid.stains(T,scene,false,()=>true);
+  assert.ok(copy.restore(surface.snapshot()));
+  const timer=clock.create(),history=[];
+  for(let frame=0;frame<20*hz;frame++){
+   timer.advance(1/hz,dt=>{
+    copy.advance(dt,history.length<60?0:2);
+    Object.assign(car,{gripFront:1,gripRear:1,splitF:0,splitR:0});
+    copy.contact(car,0,1);
+    history.push(car.splitF);
+   });
+   copy.render();
+  }
+  assert.equal(scene.children[0].count,0);
+  assert.ok(history[0]<history[60]&&history[60]<history[600]&&history[600]<0);
+  assert.equal(history.at(-1),0);
+  return history;
+ }
+ assert.deepEqual(drive(20),drive(144));
+});
+
+test('braking widens only an existing hose tear, and repairing the other line cannot stop it',()=>{
+ const coast=fluid.create({brk:0}),loaded=fluid.create({brk:1});
+ for(const f of [coast,loaded])f.hit(wheel(18),0);
+ for(let i=0;i<300;i++){coast.update(1/60);loaded.update(1/60);}
+ assert.ok(loaded.reservoirs.brakeA.hole>coast.reservoirs.brakeA.hole);
+ assert.ok(loaded.ratio('brakeA')<coast.ratio('brakeA'));
+ assert.equal(loaded.reservoirs.brakeB.hole,0);assert.equal(loaded.ratio('brakeB'),1);
+ assert.ok(loaded.service('brakeB'));assert.ok(!loaded.fill('brakeA'));
+ for(let i=0;i<3600;i++)loaded.update(1/60);
+ assert.equal(loaded.ratio('brakeA'),0);assert.equal(loaded.reservoirs.brakeA.rate,0);
+ assert.ok(loaded.service('brakeA')&&loaded.fill('brakeA'));
+ loaded.update(10);assert.equal(loaded.ratio('brakeA'),1);
 });
