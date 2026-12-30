@@ -2285,9 +2285,11 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
  st.blockedDelta=0;
  // Cache only edges in reach. Re-evaluate the contact after each
  // quarter metre, using the new velocity if the car has bounced.
+ const startX=st.x,startZ=st.z;let integrated=0;
  const edges=DYNO?[]:Impacts.nearby(st,Gd,CS,dt,parkedShapes);
  const ns=Math.max(1,Math.ceil(Math.hypot(st.vx,st.vz)*dt/.25)),h=dt/ns;
  for(let q=0;q<ns;q++){
+  integrated+=Math.hypot(st.vx,st.vz)*h;
   st.x+=st.vx*h;st.z+=st.vz*h;
   if(DYNO)continue;
   for(const edge of edges){
@@ -2297,6 +2299,8 @@ function step(dt){if(window.__PHYHOLD&&!window.__PHYIN)return;
   COLX.resolve(h);traffic.resolve(st,reportImpact);
  }
  Impacts.sync(st);
+ if(!DYNO&&!trial.active&&!window.__shop?.active&&!window.__bay?.active)
+  window.__shop?.shop.advance(dt,Math.min(integrated,Math.hypot(st.x-startX,st.z-startZ)));
  tyres.update(st,WX.w,dt,tyreSurface,CityWeather.puddle,CityWeather.depthScale(moisture),
    !DYNO&&!trial.active?window.__roadTraces:null,DYNO?null:pits);
  if(!DYNO&&WX.w===3)for(const t of tyres.wheels){

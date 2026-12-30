@@ -509,7 +509,10 @@ test('telemetry snapshots the thermal limit, wear and independent brake circuits
  s.modules={motor:{wear:.34}};s.beltDrive=.5;s.heatTransfer=.49;
  Object.assign(fluids.reservoirs.brakeA,{level:0,hole:.45});
  fluids.update(0);care.engine(s,0,1/60);step();
+ s.serviceReport=()=>({metres:12000,seconds:750,items:[{life:.8}]});
  const frame=L.frame(s,tyres,care,fluids,wx,1);
+ assert.equal(frame.maintenance.metres,12000);
+ assert.equal(frame.maintenance.items[0].life,.8);
  assert.ok(frame.thermalLimit<1&&frame.thermalLimit===s.fluidDrive);
  assert.equal(frame.overheated,false);
  assert.equal(frame.motorWear,.34);assert.equal(frame.beltDrive,.5);assert.equal(frame.heatTransfer,.49);

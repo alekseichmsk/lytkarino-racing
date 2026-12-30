@@ -173,6 +173,9 @@ const Powertrain=(()=>{
     const speed=Math.abs(v),reverse=st.sel==='R';
     const d=st.mechanics??=fresh(),manual=st.manual;
     const spec=st.vehicle;
+    // Gear lubricant losses affect power reaching the wheels, not
+    // available motor torque, regenerative braking or the braking pedal.
+    const efficiency=1-.12*clip((st.competition?0:st.maintenance?.gearChange.age||0)-.75);
     if(spec?.ev){
       const live=st.on&&!st.free&&!st.impactCut&&st.charge>0&&(reverse||st.sel==='D');
       const ratio=9.14/.36,omega=ratio*(speed+Math.max(0,tyres.extra||0));
@@ -186,7 +189,7 @@ const Powertrain=(()=>{
       const recovery=st.abs||st.lock||((st.jammed|st.missing)&12)?0:clip(1-((st.brk||0)-.08)/.37);
       const regen=live&&!st.hb&&st.thr<.03&&st.charge<.999&&v*(reverse?-1:1)>0?
         recovery*(st.regenLimit??1)*Math.min(1150,33500/Math.max(1,speed))*clip((speed-1)/5)*clip(st.grip??1):0;
-      const force=torque*ratio*.94-regen;
+      const force=torque*ratio*.94*efficiency-regen;
       Object.assign(st,{shift:0,g:0,clutch:1,slipRPM:0,crank:0,turbo:0,boost:0,extraBoost:0,engineNm:torque,
         driveRatio:9.14,rpm:omega*30/Math.PI,regenKW:regen*speed*.00078});
       const kw=(st.on?.42+(st.heaterKW||0):0)+torque*omega*.00108-st.regenKW;
@@ -263,7 +266,7 @@ const Powertrain=(()=>{
     st.engineNm=st.on&&!st.crank?available*(1-.055*(st.oilDrag||0))*(1+.055*((st.engineGrade??1)-1))*(1+.09*st.extraBoost)*(st.motorFactor??1)*st.thr:0;
     st.driveRatio=connected;
     if((!reverse&&st.sel!=='D')||!st.on||st.crank||st.free||st.impactCut)return 0;
-    const force=st.engineNm*connected*finalDrive*.85*(1-.065*(st.viscosity||0))*st.converterGain*st.clutch;
+    const force=st.engineNm*connected*finalDrive*.85*efficiency*(1-.065*(st.viscosity||0))*st.converterGain*st.clutch;
     if(reverse)return -Math.min(force,6000)*clip((20/3.6+v)/1.5);
     const overrun=v>0&&!st.hb&&st.brk<.1?
       clip((speed*rpmPerSpeed*connected-1100)/3200)*clip(1-st.thr*6)*(780+st.mode*630)*st.clutch:0;

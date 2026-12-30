@@ -17,7 +17,7 @@ const VehicleDiagnostics=(()=>{
   starter:'Затруднённый пуск',fan:'Риск перегрева в пробке',booster:'Слабее усиление тормозов'};
  const electric=new Set(['motor','radiator','pump','fan','battery','washer','ac','booster']);
  const pct=v=>Math.round(100*v)+'%';
- function inspect(s,wx,care,fluids,fx,spec,names,fluidsText,jobs=[]){
+ function inspect(s,wx,care,fluids,fx,spec,names,fluidsText,jobs=[],schedule=[]){
   const out=[],d=s.mechanics,ev=!!spec.ev,bmw=spec.shape===-1;
   function add(id,zone,part,cause,result,target,critical=false,wheel=null){
    out.push({id,zones:Array.isArray(zone)?zone:[zone],part,cause,result,target,level:critical?2:1,wheel});
@@ -98,6 +98,12 @@ const VehicleDiagnostics=(()=>{
     add('dent.'+job.id.slice(5),f<2?['body',f?'rear':'front']:'body',job.label,
      where+(depth>=.005?' · смятие стороны до '+Math.round(100*depth)+' см':' · повреждение панели'),job.info,job.id);
    }
+  }
+  for(const j of schedule){
+   if(!j.soon)continue;
+   add('service.'+j.id,j.id==='gearChange'?'drive':'front',j.label,
+    j.due?'Срок ТО наступил':'До ТО около '+(j.remainingM/1000).toFixed(1).replace('.',',')+' км',
+    j.leak?'Сначала устраните течь':'Плановая замена',j.leak?j.fluid:j.id);
   }
   // A leaking reservoir and a worn assembly can require separate operations.
   // service.wear() includes leaks. Read physical wear here to avoid duplicates.

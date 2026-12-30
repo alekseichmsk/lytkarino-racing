@@ -205,7 +205,7 @@ body:not(.walking) #plyDoor { bottom:calc(var(--base) + var(--button) + 8px)!imp
  #gaugePanel h3 { grid-column:1/-1; padding:7px 0 3px }
  #gaugePanel div:not([hidden]) { margin:0; padding:4px 0; font-size:10px; flex-direction:column; gap:2px }
  #gaugePanel b { font-size:12px }
- #gaugePanel section:nth-of-type(3) div { grid-column:1/-1; flex-direction:row }
+ #gaugePanel section.wheelReadings div { grid-column:1/-1; flex-direction:row }
  #closeGauges { position:static; padding:7px 10px; font-size:12px }
  .tch #gaugePanel { min-height:105px }
 }

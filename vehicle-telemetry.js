@@ -5,6 +5,7 @@ const VehicleTelemetry=(()=>{
  function frame(s,tyres,care,fluids,wx,t){
   const c=care.c,faults=s.diagnose?.()||[];
   return {
+   maintenance:s.serviceReport?.()??null,
    vehicle:s.vehicle?.name||'BMW X5',charge:s.vehicle?.ev?s.charge:null,regenKW:s.regenKW||0,
    snowKg:s.snowMass||0,couplingNm:[s.couplingF||0,s.couplingR||0],faults,damageMap:s.damageMap?.(faults),
    frameStats:s.frameStats?{...s.frameStats}:null,

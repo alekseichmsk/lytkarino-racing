@@ -25,7 +25,7 @@ function garage(options={},workshopOptions={}){
  const slot=Slot.create({s,wx,fluids,care,fx,repair,finish,storage,pack:{body:{}},...options,powertrain:P,service:E,weather:w=>wx.w=w,shop:()=>shop});
  shop=Workshop.create({s,wx,care,fluids,fx,repair,service,slot,storage,tow:()=>true,
   world:()=>({x:s.x,z:s.z,h:s.h,tod:1}),move:pose=>Object.assign(s,pose),...workshopOptions});
- return {s,shop,care,wx,fluids,fx,slot,data,wheels,damage};
+ return {s,shop,care,wx,fluids,fx,slot,data,wheels,damage,service};
 }
 test('interleaved long frames reduce load, isolated stutter and tab suspension do not',()=>{
  const g=G.governor();
@@ -560,4 +560,111 @@ test('repeated contacts share one job per zone, quotes grow with damage and part
  }
  assert.ok(shop.install('panel2')&&shop.install('panel4'));
  assert.equal(shop.cash,300000-total);assert.ok(!fx.records.length);
+});
+
+test('odometer measures ground travel, not wheelspin, idle, a tow or airborne motion',()=>{
+ const {s,shop}=garage();
+ s.on=true;s.thr=1;s.rpm=5200;
+ shop.advance(10,0);
+ assert.equal(s.maintenance.metres,0);assert.equal(s.maintenance.seconds,10);
+ assert.ok(s.maintenance.oilChange.age>0);assert.equal(s.maintenance.gearChange.age,0);
+ s.v=-12;s.vl=5;shop.advance(1,13);s.free=true;shop.advance(2,20);
+ assert.equal(s.maintenance.metres,13);
+ s.free=false;s.on=false;s.v=s.vl=0;
+ const before=shop.serviceReport();
+ assert.ok(shop.install('tow'));shop.repaired();
+ assert.deepEqual(shop.serviceReport(),before);
+ shop.advance(0,60);shop.advance(2,NaN);shop.advance(-1,4);
+ assert.deepEqual(shop.serviceReport(),before);
+});
+test('service age scales with load and heat, stays stable across step frequencies and pauses for trials',()=>{
+ function run(rate,hot){
+  const {s,shop,care}=garage();
+  Object.assign(s,{on:true,thr:hot?1:0,gearC:hot?135:75,oilC:hot?140:90});
+  care.c.temperature=hot?128:85;
+  for(let i=0;i<rate*20;i++)shop.advance(1/rate,20/rate);
+  const report=shop.serviceReport();
+  shop.startTrial();shop.step(.1,true);shop.advance(20,400);
+  assert.equal(shop.serviceReport(),null);
+  shop.endTrial();assert.deepEqual(shop.serviceReport(),report);
+  return report;
+ }
+ const a=run(30,true),b=run(120,true),c=run(60,false);
+ assert.ok(Math.abs(a.metres-400)<1e-8);
+ for(let i=0;i<a.items.length;i++){
+  assert.ok(Math.abs(a.items[i].life-b.items[i].life)<1e-10);
+  assert.ok(a.items[i].life<c.items[i].life);
+ }
+});
+test('scheduled service protects the wallet, requires a sealed circuit and leaves hardware wear alone',()=>{
+ const {s,shop,fluids,service}=garage(),cash=shop.cash;
+ assert.ok(!shop.install('oilChange'));
+ s.on=true;s.thr=0;s.oilC=85;shop.advance(3000,60001);
+ assert.ok(!shop.install('oilChange'));s.on=false;
+ s.modules.motor.wear=.33;s.modules.oil.wear=.12;s.brakes[1].wear=.48;
+ const oil=fluids.reservoirs.oil;
+ oil.hole=.1;oil.level=5;
+ assert.ok(!shop.install('oilChange'));assert.equal(shop.cash,cash);
+ assert.equal(shop.faults().find(f=>f.id==='service.oilChange').target,'oil');
+ assert.ok(shop.install('oil'));assert.ok(s.maintenance.oilChange.age>1);
+ assert.ok(shop.raise(1)&&!shop.install('oilChange')&&shop.raise(0));
+ service.tick(0);const factor=s.motorFactor,charge=shop.cash,gear=s.maintenance.gearChange.age;
+ assert.ok(shop.install('oilChange')&&!shop.install('oilChange'));
+ assert.equal(shop.cash,charge-2400);
+ assert.ok(s.motorFactor>factor&&s.maintenance.gearChange.age===gear);
+ assert.equal(s.modules.motor.wear,.33);assert.equal(s.modules.oil.wear,.12);assert.equal(s.brakes[1].wear,.48);
+ assert.equal(s.maintenance.oilChange.last,60001);
+ assert.ok(!shop.faults().some(f=>f.id==='service.oilChange'));
+});
+test('old oils gradually reduce torque and increase wear, spent coolant impairs heat transfer',()=>{
+ const trial=(age)=>{
+  const {s,service}=garage();
+  Object.assign(s,{on:true,thr:.7,v:20,rpm:3100,oilC:90,fluidOilPressure:1});
+  for(const name of ['oilChange','gearChange','coolantChange'])s.maintenance[name].age=age;
+  service.tick(1);
+  return [s.motorFactor,s.oilFlow,s.heatTransfer,s.modules.motor.wear];
+ };
+ const fresh=trial(0),ok=trial(.7),due=trial(1),late=trial(1.75);
+ assert.deepEqual(fresh,ok);
+ for(let i=0;i<3;i++)assert.ok(fresh[i]>due[i]&&due[i]>late[i]);
+ assert.ok(late[3]>due[3]&&late[3]<.001);
+});
+test('EV reducer maintenance restores delivered power without changing regeneration or repairing motor damage',()=>{
+ const {s,shop}=garage();
+ assert.ok(shop.select(4));
+ assert.equal(shop.serviceReport().items.length,2);
+ assert.ok(!shop.install('oilChange'));
+ Object.assign(s,{charge:.7,v:20,on:true,sel:'D',thr:.5});
+ s.modules.motor.wear=.3;s.mechanics.wear=.14;
+ const force=()=>P.drive(s,0,20,{extra:0},H.modes[1]);
+ const initial=force();shop.advance(9000,220000);
+ assert.equal(s.maintenance.oilChange.age,0);
+ const stale=force();s.thr=0;const regen=force();
+ s.on=false;s.v=0;
+ assert.ok(shop.install('gearChange'));
+ s.on=true;s.v=20;assert.equal(force(),regen);s.thr=.5;
+ assert.ok(stale<initial&&initial===force()&&regen<0);
+ assert.equal(s.mechanics.wear,.14);assert.equal(s.modules.motor.wear,.3);
+});
+test('per-car mileage and service records survive manual save, garage reload and old saves without maintenance',()=>{
+ const {s,shop,slot,data}=garage();
+ s.on=true;s.thr=0;shop.advance(4900,98000);s.on=false;
+ assert.ok(shop.install('coolantChange')&&slot.save());
+ const old=shop.serviceReport();
+ assert.ok(shop.select(1));assert.equal(s.maintenance.metres,0);
+ shop.advance(1,5);assert.ok(shop.save());
+ const other=garage();
+ for(const [k,v] of data)other.data.set(k,v);
+ assert.ok(other.shop.resume());assert.equal(other.s.maintenance.metres,5);
+ assert.ok(other.shop.select(0));assert.deepEqual(other.shop.serviceReport(),old);
+ assert.ok(slot.load());assert.deepEqual(shop.serviceReport(),old);
+ const key='lytkarino.x5.condition.v1',copy=JSON.parse(data.get(key));
+ const log=copy.garage.car.parts.log;
+ for(const edit of [v=>v.metres=-1,v=>v.seconds=null,v=>v.coolantChange.last=v.metres+1,v=>v.oilChange.age=3,v=>delete v.gearChange]){
+  const bad=JSON.parse(JSON.stringify(log));edit(bad);
+  copy.garage.car.parts.log=bad;data.set(key,JSON.stringify(copy));
+  assert.ok(!slot.load());assert.deepEqual(shop.serviceReport(),old);
+ }
+ delete copy.garage.car.parts.log;data.set(key,JSON.stringify(copy));
+ assert.ok(slot.load());assert.equal(s.maintenance.metres,0);assert.ok(shop.save());
 });

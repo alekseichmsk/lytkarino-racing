@@ -104,11 +104,23 @@ const Workshop=(()=>{
   return result;
  }
  const tiers=['Эконом','Штатные','Спорт'];
- const fresh=()=>({exhaust:0,charge:1,heater:0,fixed:[0,0,0,0],grades:Array.from({length:4},()=>[1,1,1,1,1]),engine:1});
+ // Game intervals use equivalent metres, not manufacturer's schedules.
+ // Keep vehicle mileage separate from both the payout remainder and service age.
+ const plan={
+  oilChange:{label:'Моторное масло',interval:60000,fee:2400,fluid:'oil'},
+  gearChange:{label:'Масло КПП',interval:120000,fee:3500,fluid:'atf'},
+  coolantChange:{label:'Антифриз',interval:150000,fee:1800,fluid:'coolant'}
+ };
+ const newLog=()=>({metres:0,seconds:0,...Object.fromEntries(Object.keys(plan).map(id=>[id,{age:0,last:null}]))});
+ const fresh=()=>({log:newLog(),exhaust:0,charge:1,heater:0,fixed:[0,0,0,0],grades:Array.from({length:4},()=>[1,1,1,1,1]),engine:1});
  const num=(v,max=1)=>Number.isFinite(v)&&v>=0&&v<=max;
  const int=(v,max)=>Number.isInteger(v)&&num(v,max);
  const arr=(a,n,test)=>Array.isArray(a)&&a.length===n&&a.every(test);
- const validParts=p=>p&&num(p.charge)&&num(p.exhaust)&&num(p.heater,240)&&int(p.engine,2)&&
+ const validLog=v=>v&&num(v.metres,1e12)&&num(v.seconds,1e10)&&Object.keys(plan).every(id=>{
+  const item=v[id];
+  return item&&num(item.age,2)&&(item.last===null||num(item.last,v.metres));
+ });
+ const validParts=p=>p&&(p.log===undefined||validLog(p.log))&&num(p.charge)&&num(p.exhaust)&&num(p.heater,240)&&int(p.engine,2)&&
   arr(p.fixed,4,k=>int(k,7))&&arr(p.grades,4,row=>arr(row,5,k=>int(k,2)));
  const key='lytkarino.workshop.v1';
  function create({s,wx,care,fluids,fx,service,repair,slot,storage,tow,tour,ready=()=>true,world,move,stains}){
@@ -131,6 +143,8 @@ const Workshop=(()=>{
   function bind(){
    // Do not carry the previous car's filtered friction into the first stop.
    s.muF=s.muR=undefined;
+   s.maintenance=parts.log??=newLog();
+   s.serviceReport=serviceReport;
    s.vehicle=current?cars[current]:null;s.mass=cars[current].mass;s.upgrades=parts.grades;s.exhaustDamage=parts.exhaust;
    s.charge=parts.charge;s.engineGrade=parts.engine;
    for(let i=0;i<4;i++)if(parts.fixed[i])fx.damage.restoreWheel(i,parts.fixed[i]);
@@ -153,6 +167,7 @@ const Workshop=(()=>{
   }
   function step(dt,competition){
    s.vehicle=competition||!current?null:cars[current];
+   s.maintenance=competition?null:parts.log;
    s.exhaustDamage=competition?0:parts.exhaust;
    s.engineGrade=competition?1:parts.engine;
    if(competition)return;
@@ -166,8 +181,49 @@ const Workshop=(()=>{
     if(earned){metres-=100*earned;wallet=Math.min(1e9,wallet+200*earned);}
    }
   }
+  // Called once after resolving the fixed-step motion. A spinning wheel
+  // and a jump to the garage cannot turn into kilometres on the odometer.
+  const hot=(v,t)=>Math.max(0,Math.min(1,((v||0)-t)/30));
+  function age(log,id,m){
+   log[id].age=Math.min(2,log[id].age+m/plan[id].interval);
+  }
+  function advance(dt,travel){
+   if(!s.maintenance||trialBackup||s.competition||lift||off>=0||s.engineOut||
+      !Number.isFinite(dt)||dt<=0||!Number.isFinite(travel)||travel<0)return;
+   const log=parts.log,ev=cars[current].ev;
+   const distance=s.free||travel<.05*dt?0:travel;
+   const running=s.on&&!s.crank;
+   log.metres+=distance;
+   if(running)log.seconds+=dt;
+   if(!distance&&!running)return;
+   const load=running?(s.thr||0)**2:0;
+   // Low-speed running uses some oil/coolant life even at zero road speed.
+   if(!ev&&running)age(log,'oilChange',Math.max(distance,dt*2)*(1+.55*load+hot(s.oilC,110)*1.6));
+   age(log,'gearChange',distance*(1+.45*load+hot(ev?s.diffTemp:s.gearC,105)*1.4));
+   if(running)age(log,'coolantChange',Math.max(distance,dt)*(1+.25*load+hot(care.c.temperature,ev?55:98)*2));
+  }
+  function serviceReport(){
+   const log=s.maintenance;
+   if(!log)return null;
+   const ev=cars[current].ev,items=[];
+   for(const [id,job] of Object.entries(plan)){
+    if(ev&&id==='oilChange')continue;
+    const reducer=ev&&id==='gearChange',fluid=reducer?'differential':job.fluid;
+    // Resolve tiny summation differences at the service thresholds.
+    const age=Math.round(log[id].age*1e10)/1e10,last=log[id].last,leak=!!fluids.reservoirs[fluid].hole;
+    items.push({id,label:reducer?'Масло редуктора':job.label,fluid,leak,cost:job.fee,last,
+     remainingM:Math.max(0,(1-age)*job.interval),life:Math.max(0,1-age),
+     due:age>=1,soon:age>=.8,eligible:!leak&&age>=.1});
+   }
+   return {metres:log.metres,seconds:log.seconds,items};
+  }
+  function renew(id){
+   const log=parts.log;
+   log[id]={age:0,last:log.metres};
+  }
   const bodyJobs=()=>estimate(fx,s);
   function price(id,tier=1){
+   if(Object.hasOwn(plan,id))return serviceReport()?.items.find(j=>j.id===id)?.cost??Infinity;
    if(isBody(id)){
     const jobs=bodyJobs();
     if(id==='body')return jobs.reduce((total,j)=>total+j.cost,0)||Infinity;
@@ -208,7 +264,14 @@ const Workshop=(()=>{
    if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
    if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
    const restore=flag=>{axle.restoreWheel(i,flag);parts.fixed[i]|=flag;};
-   switch(isBody(id)?'body':id){
+   switch(isBody(id)?'body':Object.hasOwn(plan,id)?'maintenance':id){
+    case 'maintenance':{
+     const job=serviceReport()?.items.find(j=>j.id===id);
+     if(!job?.eligible||lift||off>=0||s.engineOut||!fluids.fill(job.fluid))return false;
+     renew(id);
+     service.tick(0);
+     break;
+    }
     case 'tyre':Object.assign(w,{puncture:false,sidewall:0,wear:0,flat:0,pressure:2.4,tread:1,studs:1});g[0]=tier;break;
     case 'rim':restore(1);off=i;break;
     case 'arm':restore(2);g[1]=tier;break;
@@ -218,7 +281,10 @@ const Workshop=(()=>{
     case 'caliper':Object.assign(b,{sensor:true,seized:0,damage:0,locked:false,abs:false});break;
     case 'axle':d.axles[i]=0;break;
     case 'clutch':d.clutchWear=0;d.clutchC=20;break;
-    case 'gearbox':d.wear=0;fluids.service('atf');fluids.fill('atf');break;
+    case 'gearbox':{
+     const fluid=s.vehicle?.ev?'differential':'atf';
+     d.wear=0;fluids.service(fluid);fluids.fill(fluid);renew('gearChange');break;
+    }
     case 'shaft':d.shaft=0;break;
     case 'engine':
      if(current){
@@ -346,7 +412,7 @@ const Workshop=(()=>{
    wallet-=cost;save();return true;
   }
   function faults(){
-   return VehicleDiagnostics.inspect(s,wx,care,fluids,fx,cars[current],names,fluidsText,bodyJobs());
+   return VehicleDiagnostics.inspect(s,wx,care,fluids,fx,cars[current],names,fluidsText,bodyJobs(),serviceReport()?.items);
   }
   function damageMap(rows=faults()){return VehicleDiagnostics.map(rows);}
   bind();
@@ -361,7 +427,7 @@ const Workshop=(()=>{
    restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {bodyJobs,hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
+  return {advance,serviceReport,bodyJobs,hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;

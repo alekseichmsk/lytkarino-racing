@@ -13,6 +13,7 @@ const VehicleInstruments=(()=>{
   const pct=v=>v==null?'—':Math.round(v*100)+'%';
   const rows={};
   for(const [heading,labels] of [
+   ['Обслуживание',['Пробег','Время работы','Ближайшее ТО','До замены']],
    ['Двигатель',['Запуск','Момент','Лимит тяги по нагреву','Расход, л/ч','Тяговая батарея','Обогрев, кВт','Лимит рекуперации','Рекуперация','Наддув','Давление масла','Износ мотора','Заряд АКБ','Температура АКБ','Вода во впуске']],
    ['Трансмиссия',['Привод','Дифференциал','Масло КПП','Редуктор','Износ КПП','Блокировка ГТ','Сцепление','Износ сцепления','Скольжение','Кардан','Полуоси','Интеркулер']],
    ['Колёса  ·  ПЛ / ПП / ЗЛ / ЗП',['Комплект','Амортизаторы','Диски, °C','Ход, мм','Шины, °C','Шины, бар','Протектор','Урон боковин','Колодки','Влага на дисках']],
@@ -26,6 +27,7 @@ const VehicleInstruments=(()=>{
    ['Обзор и обогрев',['Лобовое','Край стекла','Лёд по краям','Верхние углы Л / П','Нижние углы Л / П','Зона щёток','Нагрузка щёток','Дворники','Износ щёток','Урон привода','Свет фар Л / П','Крепления фар','Лёд на зеркалах','Руль','Сиденье','Влага в салоне','Соль']]
   ]){
    const group=document.createElement('section'),h=document.createElement('h3');
+   if(labels.includes('Диски, °C'))group.className='wheelReadings';
    h.textContent=heading;group.append(h);panel.append(group);
    for(const name of labels){
     const row=document.createElement('div'),b=document.createElement('b');
@@ -54,6 +56,16 @@ const VehicleInstruments=(()=>{
    if(keys.hidden!==!s.manual)keys.hidden=!s.manual;
    if(pedal.hidden!==(s.transmission!==2))pedal.hidden=s.transmission!==2;
    if(panel.hidden||!d)return;
+   const report=s.serviceReport?.();
+   rows['Пробег'].parentNode.parentNode.hidden=!report;
+   if(report){
+    const first=report.items.reduce((a,b)=>a.remainingM<=b.remainingM?a:b);
+    const km=m=>(m/1000).toFixed(1).replace('.',',')+' км';
+    put(rows['Пробег'],km(report.metres));
+    put(rows['Время работы'],Math.floor(report.seconds/3600)+' ч '+Math.floor(report.seconds/60)%60+' мин');
+    put(rows['Ближайшее ТО'],first.label,first.soon);
+    put(rows['До замены'],first.due?'Пора менять':first.remainingM<100?'< 100 м':'≈ '+km(first.remainingM),first.soon);
+   }
    put(rows['Момент'],Math.round(s.engineNm||0)+' Н·м');
    const ev=!!s.vehicle?.ev;
    put(rows['Запуск'],!s.on?'Выкл':ev?'Готов':s.crank>s.startDuration?'Накал':s.crank>0?'Стартер':c.cold>.1?'Прогрев':'Работает');

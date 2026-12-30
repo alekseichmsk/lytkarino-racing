@@ -57,15 +57,19 @@ const EngineService=(()=>{
    s.heatTransfer=clip(belt*(1-p.radiator.wear)*(1-p.pump.wear)*
     (plus('pump')?1.17:1)*(plus('radiator')?1.28:1));
    s.heatTransfer*=1-.71*still*p.fan.wear;
+   // Service does not reset physical wear, leaks or failed components.
+   const log=s.competition?null:s.maintenance;
+   const staleOil=s.vehicle?.ev?0:clip((log?.oilChange.age||0)-.75);
+   s.heatTransfer*=1-.18*clip((log?.coolantChange.age||0)-.75);
    s.coolingReserve=(plus('radiator')?5:0)+(plus('pump')?2:0)+
     (plus('fan')?3*still*clip(s.fanDuty):0);
-   s.oilFlow=1-.85*p.oil.wear;
+   s.oilFlow=(1-.85*p.oil.wear)*(1-.26*staleOil);
    s.washDose=plus('washer')?.045:.06;
    s.acFlow=(1-p.ac.wear)*(plus('ac')?1.3:1);
    s.boostFlow=(1-p.turbo.wear)*(1-.8*p.cooler.wear);
    s.coolerLoss=plus('cooler')?.59:.88;
    s.spoolRate=plus('turbo')?1.24:1;
-   s.motorFactor=(1-.68*p.ignition.wear)*(1-.73*p.motor.wear)*(1-.48*p.intake.wear)*
+   s.motorFactor=(1-.08*staleOil)*(1-.68*p.ignition.wear)*(1-.73*p.motor.wear)*(1-.48*p.intake.wear)*
     (plus('motor')?1.06:1)*(plus('intake')?1.02:1);
    s.motorFailed=p.motor.wear>=.995;
    if(!s.vehicle?.ev&&(s.motorFailed||s.spark<.01)&&s.on){s.on=false;s.thr=s.cruise=s.crank=0;}
@@ -80,6 +84,7 @@ const EngineService=(()=>{
      if(id==='ac'&&!care.c.ac||id==='fan'&&!s.fanDuty)continue;
      let rate=catalog[id][3]*load/3600;
      if(id==='starter')rate=(s.crank>0&&s.crank<=s.startDuration) ? .0012 : 0;
+     if(id==='motor'&&!s.vehicle?.ev)rate*=1+2*clip((s.maintenance?.oilChange.age||0)-1);
      if(id==='motor')rate+=.014*heat+(s.crank?0:.01*clip((.53-(s.fluidOilPressure??1))/.53));
      // A frayed belt deteriorates at speed. A hot, damaged pump or
      // radiator loses efficiency faster under load, even after a refill.

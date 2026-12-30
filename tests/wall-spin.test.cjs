@@ -44,8 +44,22 @@ function rig({marks,reverse=false,tc=true,rwd=false,frontDrive=false,gas=1,weath
     const tour={c,physics(dt,v){mech.step(dt,v,WX.w,tyres.wheels)}};
     ({step,tyres,mech,fluids,DriveEffects,Impacts,field:pack.field})`,ctx);
   function tick(seconds){for(let i=0;i<Math.round(rate*seconds);i++)run.step(1/rate);}
-  return {...run,st,inputs,grid,impacts,tick};
+  return {...run,st,inputs,grid,impacts,tick,host:ctx.window};
 }
+
+test('odometer follows fixed-step displacement in reverse, excluding spin at a wall, teleports and paused ticks',()=>{
+  for(const wall of [true,false]){
+    const {host,st,tick}=rig({wall,reverse:true});
+    let distance=0;
+    host.__shop={step(){},shop:{advance(dt,m){if(m>=dt*.05)distance+=m;}}};
+    tick(2);
+    if(wall)assert.equal(distance,0);
+    else assert.ok(st.z< -1&&Math.abs(distance+st.z)<.01);
+    const old=distance;
+    host.__PHYHOLD=true;st.z+=250;tick(.1);assert.equal(distance,old);
+    host.__PHYHOLD=false;host.__shop.active=true;tick(.1);assert.equal(distance,old);
+  }
+});
 
 test('steady load spins all driven tyres at zero road speed across frame rates without repeated crashes',()=>{
   for(const rate of [20,30,60,120]){

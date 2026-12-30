@@ -2,6 +2,12 @@
 
 Ветка [codex/powertrain-instruments](https://github.com/alekseichmsk/lytkarino-racing/tree/codex/powertrain-instruments) продолжает main после слияния PR №5 в 081c8ec. Полная приёмка [плана](MASTER_PLAN.md) открыта.
 
+## Этап 37 · Пробег и техобслуживание · база 2571723 · 04.02, 06.04, 08.02, 12.01, 37.01, 37.03, 39.01–39.03, 40–43
+
+- В `game.js` и `workshop.js` добавлены пробег, время работы, состояние расходников и обслуживание каждой машины. В `engine-service.js` и `powertrain.js` старение влияет на смазку, износ мотора, теплоотвод и тягу. Существующие модели износа механики сохранены. [Профили и ограничения](VEHICLE_PROFILES.md#пробег-и-техобслуживание).
+- В `instruments.js`, `vehicle-diagnostics.js`, `vehicle-telemetry.js`, `workshop-ui.js`, `ui/drive.css` и `ui/workshop.css` добавлены сведения о ТО, переход к обслуживанию, остаточный ресурс и экспорт. В `index.html` изменены версии десяти ресурсов. [Памятка](README.md#пробег-и-техобслуживание).
+- Прошли все 526 тестов Node.js 24.24.0, включая новые проверки в `tests/workshop.test.cjs`, `tests/wall-spin.test.cjs` и `tests/vehicle-integration.test.cjs`. Прошли `git diff --check` и `tools/maintenance_smoke.py` в Chromium 158.0.8127.0 с WebGL 2, SwiftShader и эмуляцией касаний. [Протокол](PHYSICS_TESTS.md#пробег-и-техобслуживание). Физический телефон и длительные заезды пока не проверялись.
+
 ## Этап 36 · Выборочный ремонт кузова · база 45b7789 · 11.01–11.03, 12.01, 37.01, 37.03, 39.03, 40–43
 
 - В `workshop.js` и `workshop-ui.js` добавлены смета и оплата отдельных работ. В `vehicle-diagnostics.js` замечания ведут к нужной позиции. Обновлены `ui/workshop.css` и версии ресурсов в `index.html`. [Инструкция](README.md#выборочный-ремонт-кузова).

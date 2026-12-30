@@ -81,7 +81,42 @@ const WorkshopUI=(()=>{
    if(id.startsWith('lamp'))return 'Свет';
    if(id.startsWith('paint'))return 'Покраска';
   }
-  const jobNames={arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
+  const km=m=>(m/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' км';
+  function servicePage(report){
+   const {metres,seconds,items}=report,ev=!!s.vehicle?.ev;
+   const hrs=Math.floor(seconds/3600),mins=Math.floor(seconds/60)%60;
+   let html='<div class="mapHeading"><b>Техобслуживание</b>'+button('t0','К осмотру')+'</div>'+
+    '<div class="odo"><div>Пробег<b>'+km(metres)+'</b></div><div>Время работы<b>'+hrs+' ч '+mins+' мин</b></div></div>';
+   if(shop.lift)html+=button('l0','Опустить машину для ТО');
+   for(const j of items){
+    const info=j.due?'Пора менять':j.remainingM<100?'Менее 100 м':'Осталось ≈ '+km(j.remainingM);
+    const reason=shop.lift?'Опустите машину':j.leak?'Устраните течь':!j.eligible?'Пока не требуется':
+     j.cost>shop.cash?'Не хватает средств':confirm===j.id?'Подтвердить':'Заменить';
+    html+='<div class="serviceItem'+(j.soon?' due':'')+'"><div><b>'+j.label+'</b><span>'+info+'</span></div>'+
+     '<meter min="0" max="1" value="'+j.life+'" aria-label="Ресурс · '+j.label+'"></meter>'+
+     '<div><span>'+(j.last===null?'Без замен':'Замена на '+km(j.last))+'</span>'+
+     (j.leak?button('t3','К жидкостям'):button('buy-'+j.id,reason,j.eligible?rub(j.cost):'',
+      !!shop.lift||!j.eligible||shop.cash<j.cost,confirm===j.id))+'</div></div>';
+   }
+   html+='<div class="lifeTitle">Остаточный ресурс</div>';
+   const life=(name,wear)=>{
+    const value=Math.max(0,1-wear);
+    html+='<div class="partLife'+(value<.2?' due':'')+'">'+name+'<meter min="0" max="1" value="'+value+
+     '" aria-label="'+name+'"></meter><span>'+pct(value)+'</span></div>';
+   };
+   life(ev?'Электромотор':'Двигатель',Math.max(s.modules.motor.wear,ev?0:fluids.wear));
+   life(ev?'Редуктор':'Коробка передач',s.mechanics.wear);
+   if(!ev){
+    life('Ремень',s.modules.belt.wear);life('Воздушный фильтр',s.modules.intake.wear);
+    if(s.manual)life('Сцепление',s.mechanics.clutchWear);
+   }
+   life('Шины',Math.max(...s.casings.map(v=>v.wear)));
+   life('Колодки',Math.max(...s.brakes.map(v=>v.wear)));
+   life('Диски / барабаны',Math.max(...s.brakes.map(v=>v.discWear)));
+   life('Щётки',wx.bladeWear||0);
+   return html+'<div class="serviceHint">Для колёс показан минимум по четырём точкам. Прогноз ТО зависит от нагрузки и температуры. Замена доступна после расхода 10% ресурса.</div>';
+  }
+  const jobNames={oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
    engine:'Силовая установка',bay:'Под капот',motor:'Установка двигателя'};
@@ -146,6 +181,7 @@ const WorkshopUI=(()=>{
    view?.clear();shop.cap=false;
    if(f.wheel!==null){i=f.wheel;tab=1;}
    else if(id==='fill'||id==='heater')tab=0;
+   else if(id.endsWith('Change'))tab=7;
    else tab=Object.hasOwn(fluidsText,id)?3:2;
    view?.focus(tab===1?'wheel':shop.lift===2?'under':'body',i);
    if(id==='fill')toggle('cap');
@@ -164,15 +200,18 @@ const WorkshopUI=(()=>{
    el('section b').textContent=spec.name;
    el('section small').textContent=spec.power+' · '+Math.round(s.mass)+' кг';
    el('output').textContent=rub(shop.cash);
-   el('nav').innerHTML=sections.map((v,j)=>button('t'+j,v,'',false,tab===j||tab===6&&j===0)).join('');
+   el('nav').innerHTML=sections.map((v,j)=>button('t'+j,v,'',false,tab===j||tab>=6&&j===0)).join('');
    let html='';
    const line=(label,info)=>'<p><b>'+label+'</b><span>'+info+'</span></p>';
    const buy=(id,label,lock=false)=>button('buy-'+id,confirm===id?'Купить · '+label:label,rub(shop.price(id,tier)),lock||shop.price(id,tier)>shop.cash,confirm===id);
    const quality=()=>'<div class="row">'+tiers.map((t,j)=>button('g'+j,t,'',false,tier===j)).join('')+'</div>';
    const stand=()=>'<div class="row">'+['На земле','Домкрат','Подъёмник'].map((t,j)=>button('l'+j,t,'',shop.off>=0||s.engineOut,shop.lift===j)).join('')+'</div>';
-   if(tab===6)html=drawMap();
+   if(tab===7)html=servicePage(shop.serviceReport());
+   else if(tab===6)html=drawMap();
    else if(tab===0){
-    const warnings=shop.faults();
+    const warnings=shop.faults(),report=shop.serviceReport();
+    const due=report.items.some(j=>j.due),soon=report.items.some(j=>j.soon);
+    html+=button('t7','Техобслуживание',km(report.metres)+(due?' · Пора на ТО':soon?' · Скоро ТО':''),false,soon);
     html+=button('t6','Карта повреждений',warnings.length?'Замечаний · '+warnings.length:'Проверить узлы',false,true);
     if(!shop.current){
      html+=button('bay','Под капот','16 узлов',!!window.__PLY?.foot||!!shop.lift);
@@ -250,6 +289,7 @@ const WorkshopUI=(()=>{
   }
   function status(){
    note.textContent=s.engineOut?'Установите двигатель перед выходом':shop.off>=0?'Установите колесо перед выходом':
+    tab===7&&!confirm?'ТО на земле · Двигатель выключен':
     tab===6?'Выберите зону · Перед машины сверху':
     confirm?'Повторите нажатие для подтверждения':tab===1?'Эконом, штатные и спортивные детали отличаются по ресурсу и настройкам':
     shop.lift===2?'Машина на подъёмнике':shop.lift===1?'Домкрат установлен':'Двигатель выключен · Стояночный тормоз';
