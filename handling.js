@@ -59,14 +59,15 @@ const Handling=(()=>{
   const brakeEfficiency=t=>1-.82*ramp(t,350,670);
   function resetBrakes(st){
     st.roadAngles=null;st.shaftReaction=0;
-    st.rackEffort=st.rackKick=st.rackShock=st.frontSlide=st.rearSlide=0;
+    st.brakePulse=st.brakeSteer=st.rackEffort=st.rackKick=st.rackShock=st.frontSlide=st.rearSlide=0;
     st.rutSteer=st.hillTime=st.absPulse=st.tractionCut=st.understeer=st.oversteer=0;
     st.brakeBias=st.vehicle?.bias??rotors.bias;st.booster=1;st.lastPedal=st.basTime=0;st.vaporLock=st.bas=false;
     const air=st.brakeAmbient??19;
     st.brakes=Array.from({length:4},(_,i)=>({
       temperature:air,fluidC:air,fluidFactor:1,stabilityForce:0,valveTime:0,relief:0,omega:null,radius:rotors.radius,inertia:i<2?2.4:2.65,
       fx:0,fy:0,capacity:0,alpha:0,breakaway:0,driveNm:0,reactionNm:0,
-      wear:0,discWear:0,wet:0,damage:0,seized:0,sensor:true,
+      wear:0,padGap:0,discWear:0,warp:0,guide:0,wet:0,damage:0,seized:0,sensor:true,
+      rotorAngle:0,judder:0,bind:0,
       load:0,force:0,torque:0,pressure:0,work:0,abs:false,locked:false,fade:1
     }));
     st.brakeTempF=st.brakeTempR=air;
@@ -79,7 +80,7 @@ const Handling=(()=>{
       resetBrakes(st);
       for(let i=0;i<4;i++)st.brakes[i].temperature=(i<2?f:r)??st.brakes[i].temperature;
     }
-    st.absFault=false;st.shaftReaction=st.absPulse=0;
+    st.absFault=false;st.brakePulse=st.brakeSteer=st.shaftReaction=st.absPulse=0;
     // Repeated applications consume stored assistance while the engine
     // is stopped. Keeping the pedal down does not repeatedly drain it.
     const rise=Math.max(0,st.brk-(st.lastPedal||0));
@@ -101,7 +102,7 @@ const Handling=(()=>{
     for(let i=0;i<4;i++){
       const b=st.brakes[i],water=st.wheelWater?.[i]??st.water??0;
       b.stabilityForce=b.fx=b.fy=b.driveNm=b.reactionNm=b.capacity=0;
-      b.work=b.force=b.pressure=b.torque=b.load=0;
+      b.judder=b.work=b.force=b.pressure=b.torque=b.load=0;
       b.abs=b.locked=false;
       if(!st.absOn||!b.sensor||speed<1.2||!st.brk||st.free)b.relief=b.valveTime=0;
       if(!b.sensor)st.absFault=true;
@@ -116,6 +117,16 @@ const Handling=(()=>{
       b.wet=clamp(b.wet+dt*(water*1.5-(.13+st.brk*2.6+ramp(b.temperature,70,200))*b.wet),0,1);
       const pad=st.competition?1:st.upgrades?.[i]?.[3]??1;
       b.drum=!!st.vehicle?.drums&&i>=2;
+      // A stuck slider resists release even with an empty hydraulic line.
+      const disc=!b.drum&&!st.competition;
+      b.bind=Math.max(b.seized,disc?.65*ramp(b.guide,.38,1)**2:0);
+      // Accumulate thermal shock only while a hot disc passes through
+      // deep water. No damage on a parked, airborne or absent wheel.
+      if(disc&&water>.55&&speed>3&&b.temperature>380&&!st.free&&
+         !((st.missing|st.jammed)&(1<<i))&&(st.contactLoad?.[i]??1)>0){
+        const shock=ramp(water,.55,1)*ramp(speed,3,12)*ramp(b.temperature,380,620);
+        b.warp=Math.min(1,b.warp+dt*.45*shock);
+      }
       b.fade=brakeEfficiency(b.temperature*(b.drum?1.13:1)*(1-.12*(pad-1)))*(1-.12*b.wet)*(1-.68*ramp(b.wear,.92,1))*
         (1-.55*ramp(b.discWear,.9,1))*(1-.86*b.damage)*(1-ramp(b.damage,.92,1));
       if(!((st.missing|st.jammed)&(1<<i))){
@@ -139,8 +150,25 @@ const Handling=(()=>{
         if(b.damage>.31)b.sensor=false;
         b.seized=Math.max(b.seized,clamp((b.damage-.58)*2.4,0,1));
       }
-      b.wear=Math.min(1,b.wear+b.work*(1+3*ramp(b.temperature,330,660))/rotors.padLifeJ);
-      b.discWear=Math.min(1,b.discWear+b.work*(1+8*ramp(b.wear,.94,1))/rotors.discLifeJ);
+      if(b.work>0){
+        const disc=!b.drum&&!st.competition;
+        if(disc){
+          const salt=clamp(st.saltedTyres?.[i]||0,0,1);
+          const stress=1+b.wet*(5+9*salt)+6*ramp(b.temperature,300,620);
+          b.guide=Math.min(1,b.guide+b.work*stress/1.25e9);
+          b.warp=Math.min(1,b.warp+b.work*ramp(b.temperature,460,690)*(1+b.discWear)/8e6);
+        }
+        // wear is the worst pad, padGap is the difference. A dragging
+        // piston loads the inner pad. Both wear values remain monotonic.
+        const drag=disc?Math.max(b.guide,b.bind):0;
+        const wear=b.work*(1+3*ramp(b.temperature,330,660))/rotors.padLifeJ;
+        const outer=Math.min(1,b.wear-b.padGap+wear*(1-.48*drag));
+        b.wear=Math.min(1,b.wear+wear*(1+3*drag));
+        b.padGap=Math.max(0,b.wear-outer);
+        b.discWear=Math.min(1,b.discWear+b.work*(1+8*ramp(b.wear,.94,1))/rotors.discLifeJ);
+      }
+      if(Math.abs(b.judder)>Math.abs(st.brakePulse))st.brakePulse=b.judder;
+      if(i<2)st.brakeSteer+=(i?-1:1)*b.judder*.5;
     }
     const [a,b,c,d]=st.brakes;
     st.brakeTempF=(a.temperature+b.temperature)*.5;st.brakeTempR=(c.temperature+d.temperature)*.5;
@@ -168,7 +196,7 @@ const Handling=(()=>{
       r.load=load*(j===i?fraction:right/Math.max(.001,left+right));
       r.radius=rotors.radius-.073*(st.casings?.[j]?.flat||0);
       r.capacity=r.load?cap:0;
-      r.stabilityForce=0;r.locked=false;
+      r.stabilityForce=r.judder=0;r.locked=false;
       if(!r.load||((st.missing|st.jammed)&(1<<j))){r.line=r.force=r.torque=r.pressure=0;continue;}
       // Line filling is slower with gas in the fluid. Pressure release
       // cannot leave residual torque on a severed circuit.
@@ -176,8 +204,12 @@ const Handling=(()=>{
       const tau=(target>(r.line||0)?.00072:.00055)+.042*(1-r.fluidFactor)+.019*(1-pressure);
       r.line=target>0?blend(r.line||0,target,1-Math.exp(-h/tau)):0;
       r.line=Math.min(r.line,target);
-      const demand=requested*(st.masterPressure?r.line/st.masterPressure:0)*r.fade*(r.drum?.89:1);
-      const bind=r.seized*3100;
+      // Rotor runout varies friction before the ABS valve and grip cap.
+      // Its phase follows signed wheel speed, including reverse and lockup.
+      const wave=r.drum||st.competition||!r.warp?0:
+        r.warp*Math.sin(r.rotorAngle)*ramp(Math.abs(r.omega||0)*r.radius,1,5);
+      const demand=requested*(st.masterPressure?r.line/st.masterPressure:0)*r.fade*(r.drum?.89:1)*(1+.18*wave);
+      const bind=r.bind*3100;
       let service=demand;
       // Unload, hold and rebuild each circuit at its own wheel limit.
       // At walking pace stop cycling the valves to settle without chatter.
@@ -196,7 +228,10 @@ const Handling=(()=>{
       if(r.locked)st.lock=1;
       r.force=r.locked?.84*cap:Math.min(cap,service+bind);
       r.torque=r.force*r.radius;
-      if(!park&&!r.locked)r.work+=r.force*travel;
+      if(!park&&!r.locked){
+        r.work+=r.force*travel;
+        if(travel)r.judder=wave*ramp(r.pressure,0,.38);
+      }
     }
     return st.brakes[i].force+st.brakes[i+1].force;
   }
@@ -272,6 +307,7 @@ const Handling=(()=>{
       // The limiter takes torque out at redline. At a free contact there
       // is no ground reaction. Do not brake through zero on release.
       b.omega=rim/R;
+      b.rotorAngle=(b.rotorAngle+b.omega*h)%(2*Math.PI);
       b.driveNm=drive*R+(rim-next)*I/(h*R);
     }
     b.reactionNm=-b.fx*R;
@@ -473,7 +509,7 @@ const Handling=(()=>{
       if(canSettle&&u*u+v*v+(rear*r)**2<.13**2){
         u=v=r=ax=ay=af=ar=0;
         for(const b of st.brakes){
-          b.omega=null;b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=b.breakaway=0;
+          b.omega=null;b.judder=0;b.fx=b.fy=b.driveNm=b.reactionNm=b.alpha=b.breakaway=0;
         }
         break;
       }

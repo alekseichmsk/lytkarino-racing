@@ -127,6 +127,7 @@ const MotorAudio=(()=>{
     const hubBus=ac.createStereoPanner?.(),engineBus=ac.createStereoPanner?.();
     hubBus?.connect(rubber);engineBus?.connect(exterior);
     const metal=layer(hubBus||rubber,'bandpass',1300,3.1),brakeTone=tone(hubBus||rubber,2210,'sine');
+    const discKnock=layer(hubBus||rubber,'bandpass',112,1.6);
     const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
     // Fixed source pool. A car keeps its pan and oscillator even when
@@ -363,7 +364,7 @@ const MotorAudio=(()=>{
     }
     const state={ac,LP,ready,burst,splash,collision,thunder,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{fire,pulses,knock,belt,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,hubBus,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{fire,pulses,knock,belt,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,brakeTone,discKnock,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
       const bus=value&&ac.createStereoPanner?.();
       if(!bus)return rubber;
@@ -522,7 +523,7 @@ const MotorAudio=(()=>{
       set(whistling.f,670+1750*spool+rev*1060+9*Math.sin(22*clock),.069);
       set(bypass.g,vent*.135,.024);set(bypass.f,950+2000*vent,.04);
       const sp=wheels.speed,motion=clamp(sp/19),a1=wheels.contacts,h=wheels.scrub;
-      let rub=st.scrape||0,grinding=0,squeal=0,pan=0,weight=0;
+      let rub=st.scrape||0,grinding=0,squeal=0,judder=0,pan=0,weight=0;
       const yaw=st.listenerYaw||0,left=inside?-1:Math.cos(yaw),front=inside?0:-Math.sin(yaw);
       if(rub){
         weight=rub;
@@ -544,12 +545,17 @@ const MotorAudio=(()=>{
         const bend=clamp(Math.abs(st.hubs?.[i]?.toe||0)*3);
         const grind=wheel.metalRub||0;
         grinding=Math.max(grinding,grind);
-        const bind=wheel.missing?.32+.68*grind:wheel.jammed?.96:Math.max(bend,b?.seized||0,st.casings?.[i]?.flat||0);
+        const rolling=!wheel.missing&&!wheel.jammed&&wheel.weight!==0&&!b?.locked;
+        const pulse=rolling?Math.abs(b?.judder||0):0;
+        judder=Math.max(judder,rolling?Math.max(0,b?.judder||0):0);
+        const drag=rolling?Math.max(b?.bind||0,b?.seized||0):0;
+        const bind=wheel.missing?.32+.68*grind:wheel.jammed?.96:Math.max(bend,drag,st.casings?.[i]?.flat||0);
         const scrape=st.casings?.[i]?.rub||0;
-        const level=bind+grind+scrape+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
+        const level=bind+grind+scrape+pulse+(b?.pressure||0)*clamp((b?.wear||0)*3-2.1);
         pan+=level*(left*(i%2?-1:1)+front*(i<2?1:-1));weight+=level;
         rub=Math.max(rub,bind*(.75+.25*Math.sin(clock*sp*2.65+i)));
-        if(b)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+.4*clamp((b.temperature-400)/150)));
+        if(b&&rolling)squeal=Math.max(squeal,b.pressure*clamp((b.wear-.68)*3.2+b.damage+
+          .4*clamp((b.temperature-400)/150)+1.6*(b.padGap||0)));
       }
       const rollingContact=st.free?0:clamp(sp/4);
       const reverse=st.sel==='R',shaft=clamp(st.mechanics?.shaft||0);
@@ -584,6 +590,7 @@ const MotorAudio=(()=>{
       set(metal.g,rollingContact*(rub*.32+grinding*.18));
       set(metal.f,670+grinding*910+sp*18+rub*750+(st.scrapeMetal?410:-180)*(st.scrape||0));
       set(brakeTone.g,squeal*rollingContact*.045);
+      set(discKnock.g,rollingContact*judder*.28,.009);
       set(absPump.g,st.abs?rollingContact*(.045+.11*(st.absPulse||0)):0,.009);
       set(fan.g,(wx.blower||0)*.082);set(fan.f,260+480*(wx.blower||0));
       const dry=h[0]+h[1]*.81,wet=a1[5]+a1[6]+a1[7],loose=a1[2]+a1[3]+a1[4];

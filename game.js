@@ -1723,7 +1723,7 @@ function bodyTick(dt){lightTick();const delta=st.frontAngle||0;
  // Both model copies have the same axis in car space. The hands use this exact pose.
  const wheelInput=Math.max(-1,Math.min(1,delta/Math.max(.04,st.lastDelta||.63)));
  // Only the displayed rim moves with the road. Never accumulate this in touch input.
- const rim=swAng-Math.max(-8,Math.min(8,850*((st.rackKick||0)+(st.rutSteer||0))));
+ const rim=swAng-Math.max(-8,Math.min(8,850*((st.rackKick||0)+(st.rutSteer||0))+4*(st.brakeSteer||0)));
  if(window.__swg&&swTick.angle!==rim){
   window.__swg.setAttribute('transform','rotate('+rim.toFixed(1)+')');swTick.angle=rim;
  }
@@ -2424,7 +2424,7 @@ function frame(t){
  // A sandboxed iframe may explicitly disallow controller access.
  if(!frame.padDenied){
   // Optional standard haptics, rate limited and never required for input.
-  const pad=window.__drivingPad,feedback=Math.max(st.absPulse||0,st.wheelVibration||0,
+  const pad=window.__drivingPad,feedback=Math.max(st.absPulse||0,Math.abs(st.brakePulse||0),st.wheelVibration||0,
     Math.abs(st.rutSteer||0)*115,Math.abs(st.rackKick||0)*145,
     .61*(st.frontSlide||0),.48*(st.rearSlide||0));
   if(!trial.paused&&!window.__bay?.active&&!window.__shop?.active&&tour.c.feedback&&feedback>.22&&t>(frame.rumble||0)&&pad?.vibrationActuator?.playEffect){

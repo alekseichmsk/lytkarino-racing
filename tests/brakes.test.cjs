@@ -107,3 +107,76 @@ test('two dead diagonals release auto hold and transmit no pedal force, includin
   assert.ok(Math.abs(st.v)>11.98);
  }
 });
+
+function brakeRig(){
+ const s=vehicle();
+ handling.resetBrakes(s);
+ Object.assign(s,{on:true,basOn:false,brk:.22,wheelWater:[0,0,0,0]});
+ const step=(v=18,hz=60)=>handling.integrate(s,1/hz,v,0,0,false,[1,1,0,0,0],2420);
+ return {s,step,b:s.brakes[0]};
+}
+test('hot disc in deep water develops local runout only while moving and persists after cooling',()=>{
+ for(const speed of [0,18,-18]){
+  const {s,b,step}=brakeRig();
+  s.brk=0;s.wheelWater=[1,0,1,1];
+  b.temperature=s.brakes[1].temperature=s.brakes[3].temperature=610;
+  s.missing=8;
+  for(let i=0;i<40;i++)step(speed);
+  assert.equal(b.warp>0,speed!==0);
+  assert.ok(s.brakes.slice(1).every(w=>!w.warp));
+  assert.ok(!s.brakePulse&&!b.work);
+  const permanent=b.warp;
+  for(let i=0;i<50;i++)step(0);
+  assert.equal(b.warp,permanent);
+  handling.resetBrakes(s);assert.equal(s.brakes[0].warp,0);
+ }
+ for(const flag of ['competition','free']){
+  const {s,b,step}=brakeRig();s[flag]=true;
+  b.temperature=650;s.wheelWater[0]=1;step();
+  assert.ok(!b.warp&&!b.guide);
+ }
+});
+test('disc judder follows angular travel at partial pressure, mirrored in reverse, never at rest or with a cut line',()=>{
+ for(const sign of [1,-1]){
+  const {s,b,step}=brakeRig();b.warp=.85;
+  const signals=[],forces=[];
+  for(let j=0;j<60;j++){
+   step(sign*16);
+   signals.push(s.brakePulse);forces.push(b.torque);
+   assert.ok(b.force<=b.capacity&&!b.abs&&!s.brakes[1].judder);
+  }
+  assert.ok(sign*signals[0]>0&&Math.max(...signals)>.2&&Math.min(...signals)<-.2);
+  assert.ok(Math.max(...forces)>1.2*Math.min(...forces));
+  assert.equal(s.brakeSteer,b.judder*.5);
+  s.brk=0;step(sign*16);assert.ok(!b.judder&&!s.brakePulse&&!b.torque);
+  s.brk=.3;s.fluidBrakeA=0;step(sign*16);
+  assert.ok(!b.pressure&&!b.judder&&!s.brakeSteer);
+  s.fluidBrakeA=1;step(0);assert.ok(!s.brakePulse&&!s.brakeSteer);
+  s.absOn=false;s.brk=1;step(sign*16);
+  assert.ok(b.locked&&!b.judder&&!b.work);
+ }
+});
+test('guide contamination comes from brake work, salt accelerates it and binding drags without pedal pressure',()=>{
+ const {s,b,step}=brakeRig();
+ s.wheelWater=[1,1,0,0];s.saltedTyres=[1,0,0,0];
+ for(let j=0;j<80;j++)step();
+ assert.ok(b.guide>s.brakes[1].guide&&s.brakes[1].guide>s.brakes[2].guide);
+ b.guide=.8;s.brk=0;
+ const wear=b.wear,gap=b.padGap,other=s.brakes[1].wear;
+ for(let j=0;j<60;j++)step();
+ assert.ok(b.bind>0&&b.force>0&&!b.pressure&&!s.brakes[1].force);
+ assert.ok(b.wear>wear&&b.padGap>gap&&b.wear-b.padGap>wear-gap);
+ assert.equal(s.brakes[1].wear,other);
+ const parked=[b.wear,b.padGap,b.guide,b.warp];
+ for(let j=0;j<60;j++)step(0);
+ assert.deepEqual([b.wear,b.padGap,b.guide,b.warp],parked);
+ assert.ok(!b.force&&!b.work);
+});
+test('overheated friction adds permanent disc wear and judder but rear drums do not acquire sliders or disc runout',()=>{
+ const {s,b,step}=brakeRig();
+ s.vehicle={drums:true};b.temperature=s.brakes[2].temperature=580;
+ for(let j=0;j<40;j++)step();
+ const rear=s.brakes[2];
+ assert.ok(b.warp>0&&b.discWear>0&&b.padGap>0);
+ assert.ok(rear.drum&&rear.wear>0&&rear.discWear>0&&!rear.warp&&!rear.guide&&!rear.padGap&&!rear.judder);
+});

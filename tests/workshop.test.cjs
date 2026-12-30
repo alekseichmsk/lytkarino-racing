@@ -763,3 +763,36 @@ test('a scaled GLB wheel can grow beyond its normalized bounding coordinates wit
  assert.ok((out.getX(1)-p.getX(1))*.377>.04);
  shape(spin,1,0);assert.equal(mesh.geometry,g);assert.equal(p.getY(0),-1);
 });
+
+test('cleaning guides, replacing pads and replacing a disc are separate local repairs',()=>{
+ const {s,shop,slot}=garage(),cash=shop.cash;
+ Object.assign(s.brakes[0],{guide:.68,wear:.65,padGap:.18,discWear:.44,warp:.58});
+ s.brakes[1].guide=.3;
+ assert.ok(slot.save()&&slot.load());
+ const [left,right]=s.brakes,issues=shop.faults().filter(f=>f.wheel===0);
+ assert.deepEqual(Array.from(issues,f=>f.target).sort(),['disc','guides','pad']);
+ assert.ok(!shop.install('guides')&&shop.raise(1)&&shop.wheel(0));
+ assert.ok(!shop.install('guides',1)&&shop.install('guides')&&!shop.install('guides'));
+ assert.equal(shop.cash,cash-950);
+ assert.ok(!left.guide&&left.padGap===.18&&left.warp===.58&&right.guide===.3);
+ assert.ok(shop.install('pad')&&!left.wear&&!left.padGap&&left.warp===.58&&left.discWear===.44);
+ left.guide=.49;left.seized=.13;left.wear=.22;
+ assert.ok(!shop.install('guides')&&shop.install('disc')&&!left.discWear&&!left.warp);
+ assert.ok(left.guide===.49&&left.seized===.13&&left.wear===.22);
+ assert.ok(shop.install('caliper')&&!left.guide&&!left.seized&&left.wear===.22);
+ assert.ok(shop.wheel(0)&&shop.raise(0)&&shop.select(1));
+ s.brakes[3].guide=.55;
+ assert.ok(shop.raise(1)&&shop.wheel(3)&&!shop.install('guides',3));
+});
+test('legacy brake snapshots keep pad wear, incompatible and partial data never replace the current car',()=>{
+ const {s,slot,data}=garage(),key='lytkarino.x5.condition.v1';
+ s.brakes[1].wear=.44;assert.ok(slot.save());
+ const legacy=JSON.parse(data.get(key));
+ for(const b of legacy.brakes)for(const k of ['padGap','warp','guide'])delete b[k];
+ data.set(key,JSON.stringify(legacy));assert.ok(slot.load());
+ const b=s.brakes[1];assert.ok(b.wear===.44&&!b.padGap&&!b.guide&&!b.warp);
+ for(const change of [{warp:1.1},{guide:-.01},{padGap:.46},{guide:undefined},{warp:null}]){
+  const bad=slot.snapshot();assert.ok(slot.valid(bad));Object.assign(bad.brakes[1],change);
+  assert.ok(!slot.restore(bad)&&s.brakes[1]===b&&b.wear===.44);
+ }
+});

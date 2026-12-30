@@ -23,6 +23,7 @@ const VehicleTelemetry=(()=>{
    headlamps:{left:s.lensL,right:s.lensR,aimL:s.aimL||0,aimR:s.aimR||0,broken:s.brokenLamps||0,on:!!s.lampPower},
    windowGap:s.windowGap,doorGap:s.doorGap,brokenWindow:s.brokenWindow,suspensionNoise:s.suspensionNoise,rattle:s.rattle,
    windMS:[s.windX,s.windZ],cover:s.roofCover,blizzard:s.blizzard,slush:s.slush,frozenSlush:s.frozenSlush||0,fall:wx.fall,
+   brakePulse:s.brakePulse,brakeSteer:s.brakeSteer,
    loose:s.looseness,mounts:s.mounts?{...s.mounts}:null,vibration:s.wheelVibration,rubbing:s.archRub,
    weather:wx.w,roadTempC:s.roadTemp,moisture:s.moisture,belly:s.belly||0,glass:c.zones.map(z=>({...z})),fog:c.mist,cabin:c.cabin,dew:c.dew,
    bladeBlocked:wx.blocked,linkDamage:wx.linkDamage||0,bladeWear:wx.bladeWear||0,motorHeat:wx.motorHeat||0,cutout:!!wx.cutout,washerFrozen:c.washerFrozen,ambient:s.brakeAmbient,
@@ -49,7 +50,9 @@ const VehicleTelemetry=(()=>{
      innerWear:a.innerWear,centreWear:a.centreWear,outerWear:a.outerWear,leak:a.leak,bulge:a.bulge,puncture:a.puncture,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,
-     brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};
+     brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade,brakeBind:b.bind,
+     padInnerWear:b.drum?null:b.wear,padOuterWear:b.drum?null:b.wear-b.padGap,
+     discWarp:b.drum?null:b.warp,guideDirt:b.drum?null:b.guide,brakeJudder:b.judder};
    })
   };
  }

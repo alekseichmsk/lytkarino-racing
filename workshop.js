@@ -34,7 +34,7 @@ const Workshop=(()=>{
   grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
- const prices={bead:900,align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
+ const prices={guides:950,bead:900,align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
   clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
  // Group contacts by the struck zone. Several hits in one zone are
  // one job, even when they have separate rows in the damage history.
@@ -267,7 +267,7 @@ const Workshop=(()=>{
    }
    if(!available())return false;
    const b=s.brakes[i],w=s.casings[i],g=parts.grades[i],axle=fx.damage;
-   const needWheel=['bead','tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
+   const needWheel=['guides','bead','tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
    if(needWheel&&(!lift||!removed(i)))return false;
    if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
    if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
@@ -290,9 +290,14 @@ const Workshop=(()=>{
     case 'rim':restore(1);off=i;break;
     case 'arm':restore(2);g[1]=tier;break;
     case 'damp':restore(4);g[2]=tier;break;
-    case 'pad':b.wear=0;g[3]=tier;break;
-    case 'disc':b.discWear=0;b.temperature=s.brakeAmbient??19;g[4]=tier;break;
-    case 'caliper':Object.assign(b,{sensor:true,seized:0,damage:0,locked:false,abs:false});break;
+    case 'guides':
+     if((cars[current].drums&&i>=2)||b.guide<.15||b.seized||b.damage||!b.sensor)return false;
+     b.guide=b.bind=0;break;
+    case 'pad':b.wear=b.padGap=0;g[3]=tier;break;
+    case 'disc':
+     b.discWear=b.warp=b.judder=b.wet=0;b.temperature=s.brakeAmbient??19;g[4]=tier;
+     s.brakePulse=s.brakeSteer=0;break;
+    case 'caliper':Object.assign(b,{sensor:true,seized:0,damage:0,guide:0,bind:0,locked:false,abs:false});break;
     case 'axle':d.axles[i]=0;break;
     case 'clutch':d.clutchWear=0;d.clutchC=20;break;
     case 'gearbox':{

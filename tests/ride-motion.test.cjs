@@ -120,3 +120,11 @@ test('same suspension and camera history at 20, 30, 60, 90 and 120 Hz, including
  const expected=run(60);
  for(const hz of [20,30,90,120])assert.deepEqual(run(hz),expected);
 });
+test('signed brake pulses reach the camera only on the road and follow the ride setting',()=>{
+ const m=Ride.create();
+ const a=advance(m,{v:20,brakePulse:.8});
+ const b=advance(m,{v:20,brakePulse:-.8});
+ assert.ok(a.y>0&&b.y<0&&a.y<.003);
+ assert.equal(advance(m,{v:0,brakePulse:.8}).y,0);
+ assert.equal(advance(m,{v:20,free:true,brakePulse:.8}).y,0);
+});

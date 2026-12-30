@@ -6,7 +6,8 @@ const VehicleSave=(()=>{
  const pick=(o,keys)=>Object.fromEntries(keys.split(' ').map(k=>[k,o[k]]));
  const bands='innerWear centreWear outerWear leak bulge';
  const tyre='wear heat puncture flat studs sidewall '+bands;
- const brake='temperature fluidC wear discWear damage seized wet sensor';
+ const brakeParts='padGap warp guide';
+ const brake='temperature fluidC wear discWear damage seized wet sensor '+brakeParts;
  const climate='auxC damperC packC temperature started cabin humidity oilTemp gearTemp battery fan electric rearHeat ac recirc summerWash blower direction setpoint mist film side nozzle frozen wetClothes screenSnow sillSnow';
  const spills='level hole x z';
  function create({s,service,powertrain,care,wx,fx,fluids,pack,pits,traces,finish,repair,weather,storage,shop}){
@@ -42,6 +43,10 @@ const VehicleSave=(()=>{
   // without changing the parked car if another part of the save is invalid.
   function upgradeWinter(v){
    if(v?.version!==2||!Array.isArray(v.zones)||!v.care)return v;
+   if(Array.isArray(v.brakes)&&v.brakes.every(b=>b&&typeof b==='object'&&
+    !brakeParts.split(' ').some(k=>Object.hasOwn(b,k)))){
+    v={...v,brakes:v.brakes.map(b=>({...b,padGap:0,warp:0,guide:0}))};
+   }
    // Only migrate a completely old set. Partial new records must fail
    // validation before either the live car or its garage bank is touched.
    if(Array.isArray(v.tyres)&&v.tyres.every(t=>t&&typeof t==='object'&&
@@ -94,7 +99,7 @@ const VehicleSave=(()=>{
     Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
     Object.values(v.grime).every(unit)&&v.zones.every(z=>fraction(z,'ice water inside fog'))&&v.tyres.every(t=>
      fraction(t,'flat wear studs sidewall '+bands)&&t.wear===Math.max(t.innerWear,t.centreWear,t.outerWear))&&
-    v.brakes.every(b=>fraction(b,'wear discWear wet seized damage'))&&
+    v.brakes.every(b=>fraction(b,'wear discWear wet seized damage '+brakeParts)&&b.padGap<=b.wear)&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
     between(v.care.direction,0,2)&&between(v.care.setpoint,16,28);

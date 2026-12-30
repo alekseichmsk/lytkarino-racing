@@ -63,7 +63,7 @@ const RideMotion=(()=>{
    const idle=s.on&&!s.vehicle?.ev?(s.engineShake??rpm)*.00076:0;
    const harsh=load*(.0014*unit(s.wheelVibration||0)+.002*unit(s.rattle||0)+
      .00085*unit(s.suspensionNoise||0)+.0006*unit(s.absPulse||0));
-   const vibration=idle*Math.sin(engine)+harsh*Math.sin(road);
+   const vibration=idle*Math.sin(engine)+harsh*Math.sin(road)+.0022*load*(s.brakePulse||0);
    turn+=(forward*clamp(s.r||0,1.25)-turn)*(1-Math.exp(-dt*8));
    slip+=(forward*clamp(s.beta||0,.74)-slip)*(1-Math.exp(-dt*6));
    // Most of the change should be visible at ordinary road speeds.

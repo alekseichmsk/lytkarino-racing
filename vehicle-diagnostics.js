@@ -52,7 +52,11 @@ const VehicleDiagnostics=(()=>{
    if(!b.sensor)issue('sensor','Отказ датчика ABS','ABS этого колеса и EBD недоступны','caliper',true);
    if(b.seized)issue('seized',drum?'Цилиндр заедает':'Суппорт заедает','Тормоз подклинивает','caliper',true);
    if(b.damage)issue('brake','Повреждение тормоза '+pct(b.damage),b.damage>=1?'Нет отклика на педаль':b.temperature>300&&b.damage>.2?'Разрушается под нагрузкой':'Меньше тормозное усилие','caliper',b.damage>.55);
-   if(b.wear>.85)issue('pad','Износ колодок '+pct(b.wear),'Торможение слабее','pad',b.wear>=.98);
+   if(!drum&&b.guide>=.15&&!b.seized&&!b.damage&&b.sensor)
+    issue('guides',b.guide>.38?'Заедают направляющие':'Загрязнение направляющих',b.guide>.38?'Тормоз подклинивает и греется':'Неравномерный износ колодок','guides',b.guide>.7);
+   if(!drum&&b.warp>=.05)issue('warp','Биение тормозного диска','Вибрация при торможении','disc',b.warp>.65);
+   if(!drum&&b.padGap>.08)issue('pad','Неравномерный износ колодок','Разница '+Math.round(b.padGap*100)+' п. п.','pad',b.wear>=.98);
+   else if(b.wear>.85)issue('pad','Износ колодок '+pct(b.wear),'Торможение слабее','pad',b.wear>=.98);
    if(b.discWear>.85)issue('disc',(drum?'Износ барабана ':'Износ диска ')+pct(b.discWear),'Торможение слабее','disc',b.discWear>=.98);
    if(b.fluidC>190)issue('heat','Жидкость '+Math.round(b.fluidC)+' °C','Падает давление · Дайте тормозам остыть',null,true);
    if(h?.arm||h?.tie)issue('arm','Деформация рычага или тяги','Нарушены углы установки','arm');

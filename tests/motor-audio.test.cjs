@@ -411,3 +411,16 @@ test('a bulge pulse plays once at its own wheel and stays silent when stopped',a
  st.v=0;st.casings[1].thump={level:1};tick();st.v=10;tick();
  assert.equal(pulses().length,1);
 });
+
+test('disc knock, worn pads and caliper drag use the affected corner, stop at rest and release separately',async()=>{
+ const {a,st,tick}=await fixture(false,true);
+ const {discKnock,brakeTone,metal,hubBus}=a.channels;
+ st.v=14;const b={pressure:.4,wear:.91,damage:0,temperature:120,bind:.55,judder:.68,padGap:.12};
+ st.brakes=[b];tick();
+ assert.ok(discKnock.g.value>0&&brakeTone.g.value>0&&metal.g.value>0&&hubBus.pan.value<0);
+ st.brakes=[null,b];tick();assert.ok(hubBus.pan.value>0);
+ b.pressure=b.judder=0;tick();assert.ok(!discKnock.g.value&&!brakeTone.g.value&&metal.g.value>0);
+ st.v=0;tick();assert.ok(!metal.g.value);
+ st.v=15;st.free=true;b.pressure=b.judder=.5;tick();
+ assert.ok(!metal.g.value&&!brakeTone.g.value&&!discKnock.g.value);
+});

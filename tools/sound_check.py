@@ -23,15 +23,16 @@ def render(browser, origin, output):
         return [key,await r.arrayBuffer()];
       }));
       const buffers=new Map(samples);
-      for(const name of ['V8','sedan','diesel','sport','EV','transmission','powder','slush','storm','mute','worn','steam','rim','pothole','bump-stop']){
+      for(const name of ['V8','sedan','diesel','sport','EV','transmission','powder','slush','storm','mute','worn','steam','rim','pothole','bump-stop','disc','pads','caliper']){
         const ac=new OfflineAudioContext(2,rate*4,rate);
         const a=MotorAudio.create(ac,{load:key=>buffers.get(key).slice(0)});
         await a.ready;
         if(!a.LP.every(l=>l.src))throw Error('sample decode');
         const index=clips.length,engine=index<5||name==='worn',box=name==='transmission';
         const snow=name==='powder'||name==='slush',storm=name==='storm';
+        const brake=['disc','pads','caliper'].includes(name);
         for(const key of Object.keys(a.mix))a.mix[key]=0;
-        Object.assign(a.mix,{engine:+(engine||name==='steam'),transmission:+box,tyres:+(snow||name==='rim'||name==='pothole'||name==='bump-stop'),weather:+storm});
+        Object.assign(a.mix,{engine:+(engine||name==='steam'),transmission:+box,tyres:+(brake||snow||name==='rim'||name==='pothole'||name==='bump-stop'),weather:+storm});
         const st={v:0,vl:0,r:0,h:0,x:0,z:0,thr:0,mode:0,brk:0,sel:'D',g:1,rpm:800,
           on:engine||box,vehicle:index>0&&index<5?Workshop.cars[index]:null,
           studs:true,snowDepth:.103,snowWater:name==='slush'?.91:0,slush:name==='slush'?.48:0};
@@ -55,6 +56,12 @@ def render(browser, origin, output):
               st.roadHits=[null,null,null,null];
               st.roadHits[i===45?0:3]={kind:name==='pothole'?'pit':'stop',level:.85};
             }
+          }
+          if(brake){
+            w.contacts.fill(0);w.scrub.fill(0);st.studs=false;
+            st.brakes=[{pressure:name==='caliper'?0:.42,wear:name==='pads'?.93:0,
+              damage:0,temperature:160,bind:name==='caliper'?.6:0,
+              judder:name==='disc'?.66*Math.sin(2*Math.PI*7*t):0}];
           }
           a.update(st,w,!engine,1/60,t,wx);
         }

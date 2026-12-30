@@ -116,7 +116,7 @@ const WorkshopUI=(()=>{
    life('Щётки',wx.bladeWear||0);
    return html+'<div class="serviceHint">Для колёс показан минимум по четырём точкам. Прогноз ТО зависит от нагрузки и температуры. Замена доступна после расхода 10% ресурса.</div>';
   }
-  const jobNames={bead:'Герметизация борта',align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
+  const jobNames={guides:'Обслужить направляющие',bead:'Герметизация борта',align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
    engine:'Силовая установка',bay:'Под капот',motor:'Установка двигателя'};
@@ -140,7 +140,9 @@ const WorkshopUI=(()=>{
    if(j>=0){
     const tyre=s.casings[j],brake=s.brakes[j];
     html+='<div class="mapReading">'+(s.missing&(1<<j)?'Колесо отсутствует':tyre.pressure.toFixed(1).replace('.',',')+' бар · '+
-     'Тормоз '+Math.round(brake.temperature)+' °C · Колодки '+pct(brake.wear))+'</div>';
+     'Тормоз '+Math.round(brake.temperature)+' °C · Износ колодок '+pct(brake.wear))+'</div>';
+    if(!(cars[shop.current].drums&&j>=2))html+='<div class="mapReading">Остаток колодок · внутри '+
+     pct(1-brake.wear)+' · снаружи '+pct(1-brake.wear+brake.padGap)+'<br>Биение диска '+pct(brake.warp)+' · Загрязнение направляющих '+pct(brake.guide)+'</div>';
     const hub=s.hubs[j];
     if(hub?.arm||hub?.toe||hub?.camber){
      const degrees=a=>(a*180/Math.PI).toFixed(1).replace('.',',')+'°';
@@ -251,6 +253,13 @@ const WorkshopUI=(()=>{
     }
     if(!(s.missing&(1<<i)))html+=button('wheel',off?'Поставить колесо':'Снять колесо',!shop.lift?'Поднимите машину':'',!shop.lift);
     html+=quality()+line('Износ шины / колодок / диска',[w.wear,b.wear,b.discWear].map(pct).join(' / '));
+    if(!spec.drums||i<2){
+     html+=line('Остаток колодок','Внутр. '+pct(1-b.wear)+' / наруж. '+pct(1-b.wear+b.padGap));
+     html+=line('Биение тормозного диска',pct(b.warp));
+     html+=line('Загрязнение направляющих',pct(b.guide));
+     if(b.guide>=.15&&!b.damage&&!b.seized&&b.sensor)
+      html+=buy('guides','Обслужить направляющие',!off||!shop.lift);
+    }
     for(const [id,title] of [['tyre','Шина'],['rim','Колёсный диск'],['pad',spec.drums&&i>=2?'Барабанные колодки':'Колодки'],['disc',spec.drums&&i>=2?'Барабан':'Тормозной диск'],['caliper',spec.drums&&i>=2?'Цилиндр и датчик ABS':'Суппорт и датчик ABS'],['arm','Рычаг и тяга'],['damp','Амортизатор'],['axle','Полуось']])html+=buy(id,title,!off||!shop.lift);
    }else if(tab===2){
     const jobs=shop.bodyJobs(),locked=!!shop.lift||s.engineOut||shop.off>=0;
