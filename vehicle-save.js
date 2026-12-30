@@ -60,10 +60,18 @@ const VehicleSave=(()=>{
   function valid(v){
    v=upgradeWinter(v);
    if(v?.version!==2||!Array.isArray(v.hits)||v.hits.length>64)return false;
-   if(!v.hits.every(h=>Array.isArray(h)&&
-     (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
+   function validHit(h){
+    if(!Array.isArray(h))return false;
+    if(h.length===3||h.length===10){
+     const bits=h[h.length-1],raw=h.slice(0,-1);
+     return Number.isInteger(bits)&&between(bits,1,4095)&&validHit(raw)&&
+      (bits&CarDamage.remaining(raw))===bits;
+    }
+    return (h.length===2&&unit(h[0])&&between(h[1],-1,1)||
       (h.length===6||(h.length===7||h.length===8&&h[7]===true||
-       h.length===9&&typeof h[7]==='boolean'&&between(h[8],-100,100))&&between(h[6],0,2))&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean')))return false;
+       h.length===9&&typeof h[7]==='boolean'&&between(h[8],-100,100))&&between(h[6],0,2))&&h.slice(0,4).every(n=>between(n,-6,6))&&between(h[4],0,200)&&typeof h[5]==='boolean');
+   }
+   if(!v.hits.every(validHit))return false;
    if(!Array.isArray(v.service)||v.service.length&&(!pack.service||!WinterService.valid(v.service)))return false;
    if(service&&!service.valid(v.modules))return false;
    const baseline=capture();

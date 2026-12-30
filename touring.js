@@ -820,7 +820,7 @@ const Touring=(()=>{
    exportLog.disabled=!window.__vehicleLog.data().length;
    panel.showModal();filmOptions.quiet(true);
   }
-  return {open,start,impact,mount,tick,repair,playback:film.playback,mech,c,peer,get mode(){return mode},
+  return {open,start,impact,mount,tick,repair,clearReplay:film.reset,playback:film.playback,mech,c,peer,get mode(){return mode},
    get playing(){return film.playing},get paused(){return panel.open},get outage(){return clock<blackout},get lightning(){return bolt.visible},
    deposits(dt){
     const v=Math.hypot(s.v,s.vl),previous=finish.z;

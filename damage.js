@@ -40,6 +40,19 @@ const CarDamage=(()=>{
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
       hood:tear&&front&&speed>34};
   }
+  // A contact can survive several separate jobs. Bits 0/1 select metal
+  // and paint, 2..5 the four lights, 6..11 the six individual panes.
+  const panes=['front','back','leftGlass','rightGlass','leftBack','rightBack'];
+  const glassBit=id=>64<<panes.indexOf(id);
+  function remaining(h){
+    if(h.length===3||h.length===10)return h[h.length-1];
+    if(h.length===2)return 1|glassBit('front')|
+      (h[0]>.52?glassBit(h[1]>0?'rightGlass':'leftGlass'):0)|(h[0]>.79?glassBit('back'):0);
+    if(h[4]<=3.5)return 2;
+    const d=outcome(...h.slice(0,6),undefined,h[6]);
+    const lights=d.lampMask|(d.lampAim?(h[0]>0?1:2):0);
+    return 3|(lights<<2)|(d.crack?glassBit(d.window):0);
+  }
   // Reproject cracks onto the curved stock glazing rather than drawing a
   // screen overlay. The same pane stays in place in both camera views.
   function fracture(T,sites){
@@ -464,12 +477,13 @@ const CarDamage=(()=>{
       m.renderOrder=9;(body.visible?body:car).add(group);
       cracked.set(id,{group,sites,show,level:Math.max(...sites.map(q=>q.level))});sound('glass',.52);
     }
-    function roof(strength,side){
+    function roof(strength,side,mask=4095){
       if(!model.root)return;
       body.updateWorldMatrix(true,true);
-      pane('front',2,-side*.46,false,1.57);
-      if(strength>.52)pane(side>0?'rightGlass':'leftGlass',2,.5,true);
-      if(strength>.79)pane('back',2,.5,true);
+      if(mask&glassBit('front'))pane('front',2,-side*.46,false,1.57);
+      const id=side>0?'rightGlass':'leftGlass';
+      if(strength>.52&&(mask&glassBit(id)))pane(id,2,.5,true);
+      if(strength>.79&&(mask&glassBit('back')))pane('back',2,.5,true);
       refresh();bindings();
     }
     function hit(e,x,z,nx,nz){
@@ -478,12 +492,13 @@ const CarDamage=(()=>{
       body.updateWorldMatrix(true,true);
       const d=outcome(x,z,nx,nz,e.speed,e.tearAllowed,st.vehicle?.axles,e.height);
       const oldSize=removed.size;
-      if(d.shear)shedWheel(d.wheel,e);
-      if(d.lampAim){
+      const mask=e.bodyMask??4095,lights=(mask>>2)&15;
+      if(!e.bodyOnly&&d.shear)shedWheel(d.wheel,e);
+      if(d.lampAim&&(lights&(x>0?1:2))){
         const key=x>0?'aimL':'aimR';
         if(Math.abs(st[key]||0)<Math.abs(d.lampAim))st[key]=d.lampAim;
       }
-      const broken=d.lampMask&~(st.brokenLamps||0);
+      const broken=lights&d.lampMask&~(st.brokenLamps||0);
       if(broken){
         st.brokenLamps=(st.brokenLamps||0)|broken;
         st.dark=(st.brokenLamps&3)===3;
@@ -491,8 +506,8 @@ const CarDamage=(()=>{
         if(d.tear)chip(p.set(.77*side,broken&3?.9:1.04,broken&3?2.16:-2.28),side);
         sound('glass',.54);
       }
-      bendHub(d,nx,nz);
-      if(d.tear&&model.root.getObjectByName('Body_4')){
+      if(!e.bodyOnly)bendHub(d,nx,nz);
+      if((mask&1)&&d.tear&&model.root.getObjectByName('Body_4')){
         divide();
         const side=x>0?'L':'R';
         if(Math.abs(nz)>.65)detach(nz<0?'nose':'tail',e);
@@ -500,14 +515,14 @@ const CarDamage=(()=>{
         if(Math.abs(x)>.58&&z>.86)detach('wing'+side,e);
         if(Math.abs(nx)>.68&&z>-.45&&z<.9&&e.speed>36)detach('door'+side,e);
       }
-      if(d.hood)detach('hood',e);
-      if(d.mirror)detach(d.side,e);
-      if(d.crack){
+      if((mask&1)&&d.hood)detach('hood',e);
+      if((mask&1)&&d.mirror)detach(d.side,e);
+      if(d.crack&&(mask&glassBit(d.window))){
         const end=d.window==='front'||d.window==='back';
         pane(d.window,e.speed>18?2:e.speed>11?1:0,end?x:z,d.shatter,e.height);
       }
       if(removed.size!==oldSize)refresh();
-      mountsHit(x,z,nz,e.speed);
+      if(mask&1)mountsHit(x,z,nz,e.speed);else bindings();
       st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
       st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
     }
@@ -597,5 +612,5 @@ const CarDamage=(()=>{
     }
     return {hit,roof,tick,repair,restoreWheel,syncWheels,liftHood,lowerHood,restPanels,bends,removed,cracked,flying,original:m=>lifted?.copies.find(c=>c.m===m)?.src||shell.original(m)};
   }
-  return {create,pieces,outcome};
+  return {create,pieces,outcome,remaining,panes};
 })();

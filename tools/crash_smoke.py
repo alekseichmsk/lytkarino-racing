@@ -150,7 +150,45 @@ def smoke(browser, origin, output):
     assert run("__shop.shop.cash")==wallet
     tap("t5","save")
     assert run("JSON.parse(localStorage.getItem('lytkarino.x5.condition.v1')).hits.every(h=>h[7]===true)")
+    # The repair estimate must be accessible from the affected pane.
+    tap("t0","t6","zone-body")
+    page.locator('#serviceList article').filter(has_text='Лобовое стекло').locator('button').tap()
+    wait("document.querySelector('[data-a=buy-glass0]')?.classList.contains('located')")
+    estimate=run("__shop.shop.bodyJobs()")
+    costs={j['id']:j['cost'] for j in estimate}
+    print('Estimate',costs,flush=True)
+    assert sum(costs.values())==run("__shop.shop.price('body')")
+    page.set_viewport_size(dict(width=390,height=844))
+    wait("serviceList.scrollWidth<=serviceList.clientWidth+1 && innerWidth===390")
+    run('serviceList.scrollTop=0')
+    page.screenshot(path=output/'estimate.png')
+    for j in estimate:
+        assert run('''j=>{
+          const button=serviceList.querySelector('[data-a="buy-'+j.id+'"]');
+          return button && !button.disabled && button.scrollWidth<=button.clientWidth+1 &&
+            button.querySelector('small').textContent.replace(/[^0-9]/g,'')===String(j.cost);
+        }''',j)
+    tap("buy-glass0")
+    assert run("__shop.shop.cash")==wallet
+    tap("buy-glass0")
+    assert run("!__G.damage.cracked.has('front') && __G.damage.cracked.has('leftGlass') && coating()===finishBefore && signature()===before")
+    tap("buy-paint2","buy-paint2")
+    assert run("__G.XM.paintDamage.marks.length===1 && __G.XM.paintDamage.marks[0].face===0 && signature()===before")
+    tap("buy-panel0","buy-panel0")
+    assert run("__G.damage.cracked.has('leftGlass') && __ST.brokenLamps===3 && __ST.jammed===1 && __ST.fluidBrakeA<1")
+    tap("buy-lamp0","buy-lamp0")
+    assert run("__ST.brokenLamps===2 && !__ST.dark")
+    paid=sum(costs[k] for k in ['glass0','paint2','panel0','lamp0'])
+    assert run("__shop.shop.cash")==wallet-paid
+    assert run("__shop.shop.price('body')")==sum(costs.values())-paid
+    page.set_viewport_size(dict(width=940,height=440))
+    tap("t5","resume")
+    assert run("!__G.damage.cracked.has('front') && __G.damage.cracked.has('leftGlass') && __ST.brokenLamps===2 && __G.XM.paintDamage.marks.length===1 && __ST.jammed===1")
+    assert run("__shop.shop.cash")==wallet-paid
+    print('Individual repairs, costs and garage reload OK',flush=True)
     tap("t2","buy-body","buy-body")
+    assert run("__shop.shop.cash")==wallet-sum(costs.values())
+    assert not page.locator('[data-a="buy-body"]').count()
     assert run("!coating() && !__G.damage.cracked.size && !__ST.crushMap && __ST.jammed===1 && __ST.hubs[0].arm>0 && __ST.fluidBrakeA<1")
     tap("t5","load")
     assert run("glazing()===panes && coating()===finishBefore && signature()===before && strikes.length===2 && !__ST.lastHit && __ST.damageMap().fl.level===2")

@@ -35,7 +35,74 @@ const Workshop=(()=>{
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
  const prices={tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
-  body:22000,clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
+  clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
+ // Group contacts by the struck zone. Several hits in one zone are
+ // one job, even when they have separate rows in the damage history.
+ const panels=['Передок и капот','Задняя часть','Левая передняя дверь','Правая передняя дверь',
+  'Левая задняя дверь','Правая задняя дверь','Левое переднее крыло','Правое переднее крыло',
+  'Левое заднее крыло','Правое заднее крыло','Крыша'];
+ const glass=['Лобовое','Заднее','Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
+ const lights=['Левая фара','Правая фара','Левый фонарь','Правый фонарь'];
+ const faceName=['Передняя часть','Задняя часть','Левый борт','Правый борт'];
+ const isBody=id=>id==='body'||/^(panel|paint|lamp|glass)\d+$/.test(id);
+ function zone(h){
+  if(h.length<=3)return {face:4,panel:10};
+  const [,z,nx,nz]=h,end=Math.abs(nz)>=Math.abs(nx);
+  const face=end?(nz<0?0:1):(nx<0?2:3);
+  return {face,panel:end?face:face+(z>.95?4:z< -1.36?6:z< -.32?2:0)};
+ }
+ function estimate(fx,s){
+  const jobs=[],groups=new Map();
+  function add(id,group,label,info,price,face,broken=false){
+   jobs.push({id,group,label,info,cost:Math.round(price/50)*50,face,broken});
+  }
+  for(const h of fx.records){
+   const {face,panel}=zone(h),bits=CarDamage.remaining(h);
+   for(const key of [bits&1?'panel'+panel:null,bits&2?'paint'+face:null]){
+    if(!key)continue;
+    if(!groups.has(key))groups.set(key,{face,panel,k:0,count:0,drag:0});
+    const g=groups.get(key);
+    g.k=Math.max(g.k,h.length<=3?h[0]:Math.min(h[4]/34,1));
+    g.count++;g.drag+=Math.min(1.65,Math.abs(h[8]||0)*.084);
+   }
+  }
+  for(const [id,{face,panel,k,count,drag}] of groups){
+   const extra=Math.min(count-1,5);
+   if(id.startsWith('panel')){
+    const heavy=k>=.85;
+    add(id,'Панели',panels[panel],heavy?'Сильное смятие':'Рихтовка',
+     (face<2||face===4?2700:1650)+k*k*8100+extra*450,face);
+   }else{
+    add(id,'Покраска',faceName[face],drag?'Царапины':'Сколы',
+     950+2100*k+Math.min(3,drag)*460+extra*220,face);
+   }
+  }
+  CarDamage.panes.forEach((key,i)=>{
+   const pane=fx.damage.cracked?.get(key),broken=fx.damage.removed?.has(key);
+   if(broken||pane)add('glass'+i,'Замена стёкол',glass[i],broken?'Разбито':'Очагов трещин · '+pane.sites.length,
+    [6100,4700,2850,2850,2500,2500][i]+(broken?1050:250*pane.level+100*(pane.sites.length-1)),undefined,!!broken);
+  });
+  lights.forEach((label,i)=>{
+   const broken=s.brokenLamps&(1<<i);
+   if(broken||i<2&&(i?s.aimR:s.aimL))add('lamp'+i,'Свет',label,broken?'Замена':'Регулировка',broken?(i<2?3600:1950):650);
+  });
+  return jobs;
+ }
+ function afterRepair(rows,id){
+  if(id==='body')return [];
+  const result=[];
+  for(const h of rows){
+   const {face,panel}=zone(h),bits=CarDamage.remaining(h);
+   const remove=id==='panel'+panel?1:id==='paint'+face?2:
+    id.startsWith('lamp')?4<<Number(id.slice(4)):id.startsWith('glass')?64<<Number(id.slice(5)):0;
+   const left=bits&~remove;
+   if(!left)continue;
+   if(left===bits)result.push(h);
+   else if(h.length<=3)result.push([h[0],h[1],left]);
+   else result.push([...h.slice(0,6),h[6]??.62,h[7]??false,h[8]??0,left]);
+  }
+  return result;
+ }
  const tiers=['Эконом','Штатные','Спорт'];
  const fresh=()=>({exhaust:0,charge:1,heater:0,fixed:[0,0,0,0],grades:Array.from({length:4},()=>[1,1,1,1,1]),engine:1});
  const num=(v,max=1)=>Number.isFinite(v)&&v>=0&&v<=max;
@@ -44,7 +111,7 @@ const Workshop=(()=>{
  const validParts=p=>p&&num(p.charge)&&num(p.exhaust)&&num(p.heater,240)&&int(p.engine,2)&&
   arr(p.fixed,4,k=>int(k,7))&&arr(p.grades,4,row=>arr(row,5,k=>int(k,2)));
  const key='lytkarino.workshop.v1';
- function create({s,wx,care,fluids,fx,service,repair,slot,storage,tow,ready=()=>true,world,move,stains}){
+ function create({s,wx,care,fluids,fx,service,repair,slot,storage,tow,tour,ready=()=>true,world,move,stains}){
   let wallet=300000,current=0,parts=fresh(),bank=cars.map(()=>null),owned=1,metres=0;
   let lift=0,off=-1,cap=false,trialBackup=null;
   // Compact per-car reports. No world references, velocities to restore or
@@ -99,7 +166,13 @@ const Workshop=(()=>{
     if(earned){metres-=100*earned;wallet=Math.min(1e9,wallet+200*earned);}
    }
   }
+  const bodyJobs=()=>estimate(fx,s);
   function price(id,tier=1){
+   if(isBody(id)){
+    const jobs=bodyJobs();
+    if(id==='body')return jobs.reduce((total,j)=>total+j.cost,0)||Infinity;
+    return jobs.find(j=>j.id===id)?.cost??Infinity;
+   }
    if(Object.hasOwn(fluidsText,id))return id==='fuel'?3100:1450;
    if(!Object.hasOwn(prices,id)||!int(tier,2))return Infinity;
    return Math.round(prices[id]*(['tyre','pad','disc','damp','arm','engine'].includes(id)?[.65,1,1.65][tier]:1));
@@ -135,7 +208,7 @@ const Workshop=(()=>{
    if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
    if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
    const restore=flag=>{axle.restoreWheel(i,flag);parts.fixed[i]|=flag;};
-   switch(id){
+   switch(isBody(id)?'body':id){
     case 'tyre':Object.assign(w,{puncture:false,sidewall:0,wear:0,flat:0,pressure:2.4,tread:1,studs:1});g[0]=tier;break;
     case 'rim':restore(1);off=i;break;
     case 'arm':restore(2);g[1]=tier;break;
@@ -160,10 +233,21 @@ const Workshop=(()=>{
      if(s.vehicle?.ev)s.charge=1;else fluids.refuel();break;
     case 'body':{
      if(lift||off>=0||s.engineOut)return false;
-     // Keep running gear, even if a panel replacement erases hit history.
+     // Rebuild geometry from the remaining effects, leaving independent
+     // running gear, hydraulic faults and the manual save untouched.
+     const remaining=afterRepair(fx.records,id);
+     tour?.clearReplay?.();
      const hubs=s.hubs.slice(),bends=axle.bends.slice();
-     const save={};for(const k of ['missing','jammed','pull','bendDrag'])save[k]=s[k];
-     fx.repair();Object.assign(s,save);
+     const save={};for(const k of ['missing','jammed','pull','bendDrag','wheelVibration','archRub','jamDrag','jamYaw'])save[k]=s[k];
+     if(id!=='body'){
+      const lamp=id.startsWith('lamp')?Number(id.slice(4)):-1;
+      save.brokenLamps=(s.brokenLamps||0)&~(lamp<0?0:1<<lamp);
+      save.aimL=lamp===0?0:s.aimL||0;save.aimR=lamp===1?0:s.aimR||0;
+      save.dark=(save.brokenLamps&3)===3;
+     }
+     fx.repair();
+     if(remaining.length)fx.restorePanels(remaining,true);
+     Object.assign(s,save);
      for(let j=0;j<4;j++){s.hubs[j]=hubs[j];axle.bends[j]=bends[j];}
      axle.syncWheels();break;
     }
@@ -262,7 +346,7 @@ const Workshop=(()=>{
    wallet-=cost;save();return true;
   }
   function faults(){
-   return VehicleDiagnostics.inspect(s,wx,care,fluids,fx,cars[current],names,fluidsText);
+   return VehicleDiagnostics.inspect(s,wx,care,fluids,fx,cars[current],names,fluidsText,bodyJobs());
   }
   function damageMap(rows=faults()){return VehicleDiagnostics.map(rows);}
   bind();
@@ -277,7 +361,7 @@ const Workshop=(()=>{
    restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
+  return {bodyJobs,hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;
@@ -287,5 +371,5 @@ const Workshop=(()=>{
    get owned(){return owned;},get cash(){return wallet;},get current(){return current;},
    get lift(){return lift;},get off(){return off;},get cap(){return cap;},set cap(v){cap=!!v;}};
  }
- return {create,cars,names,tiers,fluidsText};
+ return {create,cars,names,tiers,fluidsText,isBody};
 })();

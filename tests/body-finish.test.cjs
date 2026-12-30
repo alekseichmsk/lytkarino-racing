@@ -7,8 +7,8 @@ require('../lib/GLTFLoader.js');
 const read=name=>readFileSync(require.resolve('../'+name+'.js'),'utf8');
 const canvas={createRadialGradient:()=>({addColorStop(){}}),fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
 const document={body:{appendChild(){}},createElement:()=>({getContext:()=>canvas,setAttribute(){},addEventListener(){}})};
-const {I,F,D,V,C}=runInNewContext(['fleet','impacts','damage','drive-effects','service-view'].map(read).join('\n')+
- '\n({I:Impacts,F:DriveEffects,D:CarDamage,V:ServiceView,C:CityFleet})',{window:{},document,Int8Array,Uint8Array,Float32Array});
+const {I,F,D,V,C,W}=runInNewContext(['fleet','impacts','damage','drive-effects','service-view','workshop'].map(read).join('\n')+
+ '\n({I:Impacts,F:DriveEffects,D:CarDamage,V:ServiceView,C:CityFleet,W:Workshop})',{window:{},document,Int8Array,Uint8Array,Float32Array});
 function rig(root=new T.Group()){
  const scene=new T.Scene(),body=new T.Group(),car=new T.Group();
  const st={h:0,x:0,z:0,r:0,vx:0,vz:0,contactTime:0};
@@ -99,4 +99,72 @@ test('each selectable fleet body uses its own windshield triangles and leaves th
   assert.ok(part.visible&&geo.attributes.uv.count>2&&geo.boundingBox.min.z>0&&geo.boundingBox.min.y>.8);
   assert.deepEqual(stock,g.attributes.position.array);
  }
+});
+async function serviceRig(){
+ const {st,fx}=rig(await model('x5'));
+ Object.assign(st,{brakes:[{}],casings:[{}],on:false});
+ const shop=W.create({s:st,fx});
+ const hit=(x,z,nx,nz,speed,slide=0)=>{
+  st.contactTime+=.3;
+  fx.hit({speed,cx:x,cz:z,nx,nz,slide,height:.77,tearAllowed:true});
+ };
+ return {st,fx,shop,hit};
+}
+test('replacing one shattered pane seals just its opening, new hits can break it again',async()=>{
+ const {fx,st,shop,hit}=await serviceRig();
+ hit(.97,.3,-1,0,31);hit(-.97,-1,1,0,32);
+ assert.equal(st.openPanes,17);
+ assert.ok(shop.install('glass2'));
+ assert.equal(st.openPanes,16);assert.equal(st.brokenWindow,1);
+ assert.ok(fx.damage.removed.has('rightBack')&&!fx.damage.removed.has('leftGlass'));
+ assert.ok(shop.install('glass5'));assert.equal(st.openPanes,0);assert.equal(st.brokenWindow,0);
+ hit(.97,.3,-1,0,31);assert.equal(st.openPanes,1);
+});
+test('glass, two lights, panel and paint can be restored independently and in any order',async()=>{
+ const {fx,st,shop,hit}=await serviceRig();
+ hit(0,2.45,0,-1,25,8);
+ const total=shop.price('body'),old=fx.records.slice();
+ assert.equal(shop.bodyJobs().length,5);assert.equal(st.brokenLamps,3);
+ assert.ok(shop.install('panel0'));
+ assert.ok(!st.crushMap&&fx.damage.cracked.has('front')&&fx.paint.marks.length===1);
+ assert.ok(shop.install('lamp1')&&!st.dark&&st.brokenLamps===1);
+ assert.ok(shop.install('paint0')&&fx.paint.marks.length===0);
+ const partial=fx.records.slice();fx.repair();fx.restorePanels(partial);
+ assert.ok(!st.crushMap&&fx.damage.cracked.has('front')&&st.brokenLamps===1&&!fx.paint.marks.length);
+ assert.ok(shop.install('lamp0')&&shop.install('glass0')&&!fx.damaged);
+ assert.equal(shop.cash,300000-total);
+ fx.restorePanels(old);
+ assert.equal(shop.price('body'),total);
+});
+test('roof repair retains shattered windows and glass-only records survive a reload',async()=>{
+ const {fx,shop,st}=await serviceRig();
+ fx.landing({roof:true,side:1,energy:7});
+ assert.equal(st.openPanes,6);
+ assert.ok(shop.install('glass0')&&shop.install('panel10'));
+ const rows=fx.records.slice();assert.equal(rows[0].length,3);
+ fx.repair();fx.restorePanels(rows);
+ assert.ok(!fx.damage.cracked.size&&st.openPanes===6);
+ assert.ok(shop.install('glass1')&&st.openPanes===2&&shop.install('glass3'));
+ assert.ok(!fx.damaged);
+});
+test('a paid paint job does not remove a later scratch or shift the wrong mark at the history limit',async()=>{
+ const {fx,shop,st,hit}=await serviceRig();
+ hit(.97,.3,-1,0,6);
+ assert.ok(shop.install('paint2')&&!fx.paint.marks.length);
+ for(let j=0;j<64;j++){
+  st.contactTime++;
+  st.onScuff(.97,.15,-1,0,.7,5+j/10,.71,false);
+ }
+ assert.equal(fx.records.length,64);assert.equal(fx.paint.marks.length,63);
+ assert.ok(shop.install('panel2')&&fx.paint.marks.length===63);
+ assert.ok(shop.install('paint2')&&!fx.damaged);
+});
+test('aim repair costs less than replacement and does not restore the opposite lamp',async()=>{
+ const {fx,shop,st,hit}=await serviceRig();
+ hit(.65,2.4,0,-1,8);hit(-.65,2.4,0,-1,14);
+ const adjust=shop.price('lamp0'),replace=shop.price('lamp1');
+ assert.ok(adjust>0&&adjust<replace&&st.aimL>0&&st.brokenLamps===2);
+ assert.ok(shop.install('lamp0')&&!st.aimL&&st.brokenLamps===2);
+ const saved=fx.records.slice();fx.repair();fx.restorePanels(saved);
+ assert.ok(!st.aimL&&st.brokenLamps===2);
 });

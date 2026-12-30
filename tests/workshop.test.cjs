@@ -82,7 +82,8 @@ test('one corner can be dismantled, paid for and rebuilt without repairing other
  assert.ok(shop.wheel(0)&&shop.raise(0));assert.ok(!shop.install('gearbox'));
 });
 test('panels and suspension can be serviced separately and the hub survives a save',()=>{
- const {s,shop,slot,damage}=garage();
+ const {s,shop,slot,damage,fx}=garage();
+ fx.records.push([-.97,.4,1,0,6,false]);
  s.hubs[1]={arm:.6,tie:.3,damper:.55,rim:.44,inset:.03,setback:.03,dx:.03,dz:.01,camber:.1,toe:.11,sag:.02};
  s.jammed=2;damage.bends[1]=.6;
  assert.ok(shop.install('body'));assert.equal(s.hubs[1].arm,.6);assert.equal(s.jammed,2);
@@ -248,6 +249,7 @@ test('the fluid service seals a rear fuel leak independently of the body or refu
  fluids.hit({cx:0,cz:-2.45,nx:0,nz:1,speed:23},0);
  assert.ok(fluids.reservoirs.fuel.rate>0&&fluids.ratio('fuel')===1);
  fluids.update(1);assert.ok(fluids.ratio('fuel')<1);
+ s.brokenLamps=12;
  assert.ok(shop.install('body')&&fluids.reservoirs.fuel.hole>0);
  shop.cap=true;assert.ok(shop.install('fill')&&fluids.reservoirs.fuel.hole>0);
  assert.ok(shop.install('fuel')&&fluids.reservoirs.fuel.hole===0);
@@ -456,6 +458,7 @@ test('the three latest impacts survive reload per car without replaying them or 
  assert.deepEqual(Array.from(shop.impacts,r=>r.face),[3,2,1]);
  shop.startTrial();hit(0);shop.endTrial();
  assert.deepEqual(Array.from(shop.impacts,r=>r.face),[3,2,1]);
+ s.aimL=.05;
  assert.ok(shop.install('body')&&shop.select(1));
  assert.equal(shop.impacts.length,0);
  hit(0);assert.ok(shop.save());
@@ -522,4 +525,39 @@ test('signed slide is validated before loading a vehicle and the old six-field r
  data.hits=[hit.slice(0,6),hit];assert.ok(slot.valid(data));
  for(const v of [null,NaN,101,-101,'-15']){hit[8]=v;assert.ok(!slot.valid(data));}
  hit[8]=15;hit[7]=0;assert.ok(!slot.valid(data));
+});
+
+test('body estimate rejects clean, unknown, unaffordable and raised work without charging',()=>{
+ const {shop,fx,data}=garage(),initial=shop.cash;
+ assert.ok(!shop.install('body')&&!shop.install('glass0')&&!shop.install('panel12'));
+ fx.records.push([.97,0,-1,0,.6,false,.7,false,14]);
+ assert.deepEqual(Array.from(shop.bodyJobs(),j=>j.id),['paint2']);
+ assert.ok(shop.raise(1)&&!shop.install('paint2')&&!shop.install('body')&&shop.raise(0));
+ assert.equal(shop.cash,initial);
+ assert.ok(shop.save());
+ const key='lytkarino.workshop.v1',copy=JSON.parse(data.get(key));
+ copy.wallet=120;data.set(key,JSON.stringify(copy));
+ assert.ok(shop.resume()&&!shop.install('paint2'));
+ assert.equal(shop.cash,120);assert.equal(fx.records.length,1);
+});
+test('repeated contacts share one job per zone, quotes grow with damage and partial records validate atomically',()=>{
+ const {shop,fx,slot}=garage();
+ fx.records.push([.97,.3,-1,0,6,false]);
+ const low=shop.price('panel2');
+ fx.records.push([.97,.3,-1,0,7,false],[.97,-.95,-1,0,7,false]);
+ assert.ok(shop.price('panel2')>low);
+ assert.equal(shop.bodyJobs().length,3);
+ const total=shop.price('body'),paid=shop.price('paint2');
+ const previous=slot.snapshot();
+ assert.ok(shop.install('paint2')&&!shop.install('paint2'));
+ assert.equal(shop.cash,300000-paid);assert.equal(shop.price('body'),total-paid);
+ assert.equal(previous.hits[0].length,6);
+ const current=slot.snapshot();
+ assert.ok(slot.valid(current)&&slot.valid(previous));
+ for(const bits of [-1,0,1.5,4096,2048,4]){
+  const bad=JSON.parse(JSON.stringify(current));bad.hits[0][9]=bits;
+  assert.ok(!slot.restore(bad));assert.equal(shop.price('body'),total-paid);
+ }
+ assert.ok(shop.install('panel2')&&shop.install('panel4'));
+ assert.equal(shop.cash,300000-total);assert.ok(!fx.records.length);
 });

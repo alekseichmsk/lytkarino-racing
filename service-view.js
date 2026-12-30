@@ -78,11 +78,11 @@ const ServiceView=(()=>{
     g.setAttribute('uv',uv);part.geometry.dispose();part.geometry=g;
    }
   }
-  let previous,revision,lastMask=-1,lastGlass;
+  let previous,revision,lastMask=-1,lastGlass,generation;
   function refresh(s,damage,lamplit,blink){
    const map=s.crushMap;
-   if(previous!==map||revision!==damage.revision||lastGlass!==damage.cracked?.size){
-    lastGlass=damage.cracked?.size;
+   if(generation!==damage.generation||previous!==map||revision!==damage.revision||lastGlass!==damage.cracked?.size){
+    generation=damage.generation;lastGlass=damage.cracked?.size;
     previous=map;revision=damage.revision;position.array.set(stock);
     if(map)for(let i=0;i<position.count;i++){
      const x=stock[3*i],y=stock[3*i+1],z=stock[3*i+2];

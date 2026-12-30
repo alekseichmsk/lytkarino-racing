@@ -17,7 +17,7 @@ const VehicleDiagnostics=(()=>{
   starter:'Затруднённый пуск',fan:'Риск перегрева в пробке',booster:'Слабее усиление тормозов'};
  const electric=new Set(['motor','radiator','pump','fan','battery','washer','ac','booster']);
  const pct=v=>Math.round(100*v)+'%';
- function inspect(s,wx,care,fluids,fx,spec,names,fluidsText){
+ function inspect(s,wx,care,fluids,fx,spec,names,fluidsText,jobs=[]){
   const out=[],d=s.mechanics,ev=!!spec.ev,bmw=spec.shape===-1;
   function add(id,zone,part,cause,result,target,critical=false,wheel=null){
    out.push({id,zones:Array.isArray(zone)?zone:[zone],part,cause,result,target,level:critical?2:1,wheel});
@@ -72,31 +72,32 @@ const VehicleDiagnostics=(()=>{
    const broken=s.brokenLamps&(1<<i);
    if(broken||i<2&&(i?s.aimR:s.aimL))add('lamp.'+i,['body',i<2?'front':'rear'],
     ['Левая фара','Правая фара','Левый фонарь','Правый фонарь'][i],broken?'Разбит плафон':'Сбито крепление',
-    broken?'Не горит':'Смещён луч','body');
+    broken?'Не горит':'Смещён луч','lamp'+i);
   }
-  if(s.brokenWindow)add('glass','body','Остекление','Разбито стекло','В салон попадают осадки','body');
+  const brokenPanes=jobs.filter(j=>j.broken&&j.id.startsWith('glass'));
+  for(const j of brokenPanes)add('glass.'+j.id.slice(5),'body',j.label+' стекло','Разбито стекло','В салон попадают осадки',j.id);
+  if(s.brokenWindow&&!brokenPanes.length)add('glass','body','Остекление','Разбито стекло','В салон попадают осадки','body');
   const panes={front:'Лобовое',back:'Заднее',leftGlass:'Переднее левое',rightGlass:'Переднее правое',
    leftBack:'Заднее левое',rightBack:'Заднее правое'};
   for(const [id,pane] of fx.damage?.cracked||[]){
    add('crack.'+id,'body',panes[id]+' стекло','Очагов трещин · '+pane.sites.length,
-     pane.level===2?'Сильное растрескивание':'Повреждено стекло','body');
+     pane.level===2?'Сильное растрескивание':'Повреждено стекло','glass'+CarDamage.panes.indexOf(id));
   }
   if(fx.damaged){
    const paint=fx.paint?.marks||[];
    for(let f=0;f<4;f++){
     const rows=paint.filter(m=>m.face===f);
     if(rows.length)add('paint.'+f,'body','Лакокрасочное покрытие',faces[f]+' · '+
-      (rows.some(m=>m.travel)?'продольные царапины':'сколы'),'Нужна покраска','body');
+      (rows.some(m=>m.travel)?'продольные царапины':'сколы'),'Нужна покраска','paint'+f);
    }
-   let dent=false;
-   if(s.crushMap)for(let f=0;f<4;f++){
+   for(const job of jobs.filter(j=>j.id.startsWith('panel'))){
+    const f=job.face;
     let depth=0;
-    for(let j=36*f;j<36*f+36;j++)depth=Math.max(depth,s.crushMap[j]);
-    if(depth<.005)continue;
-    add('dent.'+f,f<2?['body',f?'rear':'front']:'body','Кузов',faces[f]+' · смятие до '+Math.round(100*depth)+' см','Проверьте панели и свет','body');
-    dent=true;
+    if(s.crushMap&&f<4)for(let j=36*f;j<36*f+36;j++)depth=Math.max(depth,s.crushMap[j]);
+    const where=f===4?'Крыша':faces[f];
+    add('dent.'+job.id.slice(5),f<2?['body',f?'rear':'front']:'body',job.label,
+     where+(depth>=.005?' · смятие стороны до '+Math.round(100*depth)+' см':' · повреждение панели'),job.info,job.id);
    }
-   if(!dent&&!paint.length)add('panels','body','Кузов','После удара','Проверьте панели и свет','body');
   }
   // A leaking reservoir and a worn assembly can require separate operations.
   // service.wear() includes leaks. Read physical wear here to avoid duplicates.

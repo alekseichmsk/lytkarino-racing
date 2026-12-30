@@ -397,12 +397,13 @@ const DriveEffects=(()=>{
     function remember(row){
       // Retain severe impacts rather than disabling saves on hit 65.
       if(records.length===64){
-        const score=h=>h.length===2?24*h[0]:h[4]+(h[5]?8:0);
+        const score=h=>h.length<=3?24*h[0]:h[4]+(h[5]?8:0);
         let least=0;
         for(let i=1;i<64;i++)if(score(records[i])<score(records[least]))least=i;
         if(score(row)<score(records[least]))return false;
         const removed=records.splice(least,1)[0];
-        if(removed.length>2)paint.marks.splice(records.slice(0,least).filter(h=>h.length>2).length,1);
+        if(CarDamage.remaining(removed)&2)
+          paint.marks.splice(records.slice(0,least).filter(h=>CarDamage.remaining(h)&2).length,1);
       }
       records.push(row);return true;
     }
@@ -521,27 +522,31 @@ const DriveEffects=(()=>{
       if(dirty)window.__PLY?.clearDoor?.();
       for(const h of history)h.geometries.forEach(g=>g.dispose());
       st.crushMap=st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
+      damage.generation=(damage.generation||0)+1;
       paint.clear();lastScuff=null;damage.repair();shell.repair();faults.clear();dirty=false;button.hidden=true;
       recent.length=0;time=duration=peak=fade=0;message('','');
     }
-    function restorePanels(hits){
+    function restorePanels(hits,bodyOnly=false){
       const c=Math.cos(st.h),s=Math.sin(st.h);
       loading=true;
       try{
         if(hits.length)change();
         for(const row of hits){
           records.push(row);
-          if(row.length===2){
-            for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
-            damage.roof(row[0],row[1]);continue;
+          const mask=CarDamage.remaining(row);
+          if(row.length<=3){
+            if(mask&1)for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
+            damage.roof(row[0],row[1],mask);continue;
           }
           const [x,z,nx,nz,speed,tearAllowed,height=.62,narrow=false,slide=0]=row;
-          paint.add(row,revision);
-          if(speed<=3.5)continue;
+          if(mask&2)paint.add(row,revision);
+          if(!(mask&~2))continue;
           damage.restPanels();
-          Impacts.deform(st,x,z,nx,nz,speed,height,narrow);
-          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height,narrow,slide);
-          damage.hit({speed,tearAllowed,height,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
+          if(mask&1){
+            Impacts.deform(st,x,z,nx,nz,speed,height,narrow);
+            for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height,narrow,slide);
+          }
+          damage.hit({speed,tearAllowed,height,bodyMask:mask,bodyOnly,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
         }
         for(const item of damage.flying)item.group.visible=false;
         if(hits.length){paint.view(revision);dirty=true;button.hidden=false;}

@@ -24,6 +24,8 @@ body.inService > :not(#workshop,#gl,#ldr){visibility:hidden!important}
 #serviceList{padding:12px 14px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin}
 #serviceList>*{margin:0 0 7px}
 #serviceList>button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;gap:8px}
+#serviceList>button em{display:block;color:#b3c6d5;font-size:12px;font-style:normal;margin-top:3px}
+#serviceList>button[data-a="buy-body"]{background:#193e50;border-color:#477284}
 #serviceList small{color:#bfe4f8;font-size:13px;white-space:nowrap}
 #serviceList p{justify-content:space-between;padding:6px 1px;color:#becdda;font-size:13px}
 #serviceList p b{color:#e0e9f1;font-weight:600}

@@ -75,6 +75,12 @@ const WorkshopUI=(()=>{
   const levels=['Норма','Проверить','Критично'];
   const positions={fl:[15,20],fr:[85,20],rl:[15,80],rr:[85,80],front:[50,20],
    drive:[50,50],rear:[50,80],body:[15,50],all:[85,50]};
+  function bodyLabel(id){
+   if(id.startsWith('panel'))return 'Рихтовка';
+   if(id.startsWith('glass'))return 'Заменить стекло';
+   if(id.startsWith('lamp'))return 'Свет';
+   if(id.startsWith('paint'))return 'Покраска';
+  }
   const jobNames={arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
@@ -125,7 +131,7 @@ const WorkshopUI=(()=>{
    if(!z.count)html+='<div class="mapReading">Нет активных замечаний</div>';
    findings.forEach((f,index)=>{
     if(zone!=='all'&&!f.zones.includes(zone))return;
-    const job=f.target==='disc'?(cars[shop.current].drums&&f.wheel>=2?'Барабан':'Тормозной диск'):f.target==='fill'?(s.vehicle?.ev?'Зарядка':'Заправка'):jobNames[f.target]||fluidsText[f.target];
+    const job=f.target==='disc'?(cars[shop.current].drums&&f.wheel>=2?'Барабан':'Тормозной диск'):f.target==='fill'?(s.vehicle?.ev?'Зарядка':'Заправка'):jobNames[f.target]||fluidsText[f.target]||bodyLabel(f.target||'');
     html+='<article class="finding" data-level="'+f.level+'"><div>'+levels[f.level]+(impact?.newFaults?.includes(f.id)?' · После удара':'')+'</div><b>'+f.part+'</b><br>'+
      f.cause+' → '+f.result+(job?button('fix-'+index,job+' ›','',f.target==='bay'&&(!!shop.lift||!!window.__PLY?.foot)):'')+'</article>';
    });
@@ -150,7 +156,7 @@ const WorkshopUI=(()=>{
     item.scrollIntoView({block:'nearest'});
    }
    say(tab===1?'Поднимите машину и снимите колесо · '+names[i]:
-    id==='body'?'Опустите машину на землю':tab===2&&id!=='blades'?'Используйте подъёмник':'Выбрано · '+f.part);
+    Workshop.isBody(id)?shop.lift?'Опустите машину на землю':'Выбрано · '+f.part:tab===2&&id!=='blades'?'Используйте подъёмник':'Выбрано · '+f.part);
   }
   function show(reset=false){
    board.hidden=tab!==6;
@@ -190,7 +196,21 @@ const WorkshopUI=(()=>{
     html+=quality()+line('Износ шины / колодок / диска',[w.wear,b.wear,b.discWear].map(pct).join(' / '));
     for(const [id,title] of [['tyre','Шина'],['rim','Колёсный диск'],['pad',spec.drums&&i>=2?'Барабанные колодки':'Колодки'],['disc',spec.drums&&i>=2?'Барабан':'Тормозной диск'],['caliper',spec.drums&&i>=2?'Цилиндр и датчик ABS':'Суппорт и датчик ABS'],['arm','Рычаг и тяга'],['damp','Амортизатор'],['axle','Полуось']])html+=buy(id,title,!off||!shop.lift);
    }else if(tab===2){
-    html+=stand()+line('Кузов','На земле')+buy('body','Панели, стёкла и свет',!!shop.lift)+buy('blades','Щётки и трапеция');
+    const jobs=shop.bodyJobs(),locked=!!shop.lift||s.engineOut||shop.off>=0;
+    html+=stand()+line('Кузов',jobs.length?'На земле':'Повреждений нет');
+    if(jobs.length){
+     html+=buy('body','Весь кузов · '+jobs.length+' поз.',locked);
+     for(const group of ['Панели','Замена стёкол','Покраска','Свет']){
+      const items=jobs.filter(j=>j.group===group);
+      if(!items.length)continue;
+      html+=line(group,rub(items.reduce((total,j)=>total+j.cost,0)));
+      for(const j of items){
+       const title=(confirm===j.id?'Подтвердить · ':'')+j.label;
+       html+=button('buy-'+j.id,'<span>'+title+'<em>'+j.info+'</em></span>',rub(j.cost),locked||j.cost>shop.cash,confirm===j.id);
+      }
+     }
+    }
+    html+=line('Стеклоочистители','')+buy('blades','Щётки и трапеция');
     html+=line('Трансмиссия','На подъёмнике');
     if(!spec.ev)html+=buy('clutch','Сцепление',shop.lift!==2)+buy('exhaust','Выпуск',shop.lift!==2);
     html+=buy('gearbox',spec.ev?'Редуктор':'Коробка передач',shop.lift!==2)+buy('shaft','Кардан',shop.lift!==2);
@@ -287,11 +307,12 @@ const WorkshopUI=(()=>{
     const id=a.slice(4);
     if(previous!==id)confirm=id;
     else{
-     if(id==='body'||id==='tow')view?.clear();
+     const cost=shop.price(id,tier);
+     if(Workshop.isBody(id)||id==='tow')view?.clear();
      const ok=shop.install(id,i,tier);
-     if(ok&&suggested===a)suggested='';
-     if(ok&&!s.engineOut&&shop.off===-1)shop.save();
-     say(ok?'Готово · Списано '+rub(shop.price(id,tier)):'Проверьте положение машины и баланс');
+     if(ok&&(suggested===a||id==='body'))suggested='';
+     const saved=!ok||s.engineOut||shop.off!==-1||shop.save();
+     say(ok?(saved?'Готово · Списано ':'Не сохранено · Списано ')+rub(cost):'Проверьте положение машины и баланс');
     }
    }else if(a.startsWith('car-')){
     const id=+a.slice(4);
