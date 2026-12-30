@@ -200,6 +200,12 @@ const Impacts=(()=>{
     const yaw=(spec?.yaw??4300)+1.62*Math.max(0,mass-(spec?.mass??bmw.mass));
     const lever=mass/yaw*(.36*4300/bmw.mass);
     const invMass=other?mass/p.mass:0;
+    // Signed travel of the obstacle along the struck panel, including
+    // rotation of the contact patch. Positive runs towards local +X or +Z.
+    const tangent=dx*nz-dz*nx+r*(cz*nz+cx*nx);
+    const lateral=nx*Math.cos(st.h)-nz*Math.sin(st.h);
+    const forward=nx*Math.sin(st.h)+nz*Math.cos(st.h);
+    const slide=clamp(tangent*(Math.abs(forward)>=Math.abs(lateral)?-forward:lateral),-100,100);
     const rub=Math.abs(dx*nz-dz*nx);
     if(rub>1.5){
       const level=clamp(rub/18,0,1)*clamp(speed*4,.18,1);
@@ -222,6 +228,8 @@ const Impacts=(()=>{
       const axial=-(nx*Math.sin(st.h)+nz*Math.cos(st.h));
       if(Math.abs(axial)>.45)st.blockedDelta=(st.blockedDelta||0)+axial*j;
     }
+    if(speed<=1.5&&speed>.08&&Math.abs(slide)>3)
+      st.onScuff?.(cx,cz,nx,nz,speed,slide,hit.height??(kind==='kerb'?.22:.62),!!hit.narrow);
     if(speed>1.5){
       st.cruise=0;
       if(speed>4){
@@ -243,7 +251,7 @@ const Impacts=(()=>{
       const damage=crush(local,p,st.h,other?.h??hit.bay?.[2]??0,nx,nz,speed,workImpulse);
       if(target)dent(target,st.x+cx,st.z+cz,-nx,-nz,damage.otherDamage);
       const peak=Math.max(Math.hypot(beforeX,beforeZ),Math.abs(other?.v||0));
-      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,face,prior,narrow,height,...damage,
+      if(notify)notify({kind,speed,cx,cz,nx,nz,beforeX,beforeZ,face,prior,narrow,height,slide,...damage,
         deltaV:j,model:p?.model,mass:p?.mass,trafficId:other?.id,initiated:beforeX*nx+beforeZ*nz<-.8,
         tearAllowed:peak>31&&speed>31});
     }

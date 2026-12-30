@@ -36,13 +36,13 @@ const CarDamage=(()=>{
     const lampMask=lampZone?(Math.abs(x)<.31?(speed>13?3:0):x>0?1:2)<<(rear||!front&&z<0?2:0):0;
     return {window,side,wheel,shear,lampAim,lampMask,tear,hatch:tear&&rear&&speed>36&&Math.abs(x)<.79,direct,bend:corner&&low?severity*transfer:0,
       jam:jam&&!shear,
-      crack:speed>(front?10:7),shatter:tear&&!front,
+      crack:speed>(front?10:7)+(height<.36?12:height>=1.04?-2:0),shatter:tear&&!front,
       mirror:tear&&(!front&&!rear&&z>-.7||front&&corner&&speed>37),
       hood:tear&&front&&speed>34};
   }
   // Reproject cracks onto the curved stock glazing rather than drawing a
   // screen overlay. The same pane stays in place in both camera views.
-  function fracture(T,level,impact){
+  function fracture(T,sites){
     const canvas=document.createElement('canvas');canvas.width=768;canvas.height=384;
     const g=canvas.getContext('2d');
     let seed=4922;
@@ -78,9 +78,10 @@ const CarDamage=(()=>{
         g.lineWidth=.85;g.strokeStyle='#d2efffd9';g.stroke();
       }
     }
-    const u=clamp(impact,.15,.85);
-    web(u*768,270,level===2?330:205,level===2?19:13);
-    if(level===2)web((1-u*.6)*768,92,157,11);
+    for(const {u,v,level} of sites){
+      seed=4922+Math.round(u*1663+v*3301);
+      web(u*768,(1-v)*384,level===2?300:level===1?182:107,level===2?18:level===1?12:8);
+    }
     const texture=new T.CanvasTexture(canvas);
     return new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,transparent:true,depthWrite:false,
       polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3,toneMapped:false});
@@ -417,10 +418,9 @@ const CarDamage=(()=>{
       }
       glass.visible=true;glass.userData.age=0;
     }
-    function pane(id,level,impact,shatter){
+    function pane(id,level,impact,shatter,height=.62){
       if(removed.has(id))return;
       const old=cracked.get(id);
-      if(old&&!shatter&&old.level>=level)return;
       if(old){dispose(old.group);cracked.delete(id);}
       const group=extract(id);
       if(!group.children.length)return;
@@ -433,20 +433,41 @@ const CarDamage=(()=>{
       }
       const m=group.children[0],g=m.geometry,a=g.attributes.position;
       const uv=new T.BufferAttribute(new Float32Array(a.count*2),2);
-      const dim=bounds.getSize(new T.Vector3()),axis=dim.x>dim.z?'x':'z';
+      const dim=bounds.getSize(new T.Vector3()),axis=id==='front'||id==='back'?'x':'z';
+      // Use the struck pane's own extents: side windows run along Z.
+      // Low blows transfer stress from the sill into the lower glass edge.
+      const width=Math.max(.001,dim[axis]),span=Math.max(.001,dim.y);
+      const u=clamp((impact-bounds.min[axis])/width,.16,.84);
+      const v=clamp((height-bounds.min.y)/span,.16,.78);
+      const sites=old?.sites.slice()||[];
+      const near=sites.findIndex(q=>Math.hypot(q.u-u,q.v-v)<.15);
+      if(near>=0){
+        const q=sites[near];
+        sites[near]={...q,level:Math.min(2,Math.max(level,q.level+1))};
+      }else if(sites.length<4)sites.push({u,v,level});
+      else{
+        const weakest=sites.findIndex(q=>q.level<level);
+        if(weakest>=0)sites[weakest]={u,v,level};
+      }
       for(let i=0;i<a.count;i++){
         p.fromBufferAttribute(a,i);
-        uv.setXY(i,(p[axis]-bounds.min[axis])/dim[axis],(p.y-bounds.min.y)/dim.y);
+        uv.setXY(i,(p[axis]-bounds.min[axis])/width,(p.y-bounds.min.y)/span);
       }
-      g.setAttribute('uv',uv);m.material.dispose();m.material=fracture(T,level,impact);
-      m.renderOrder=9;car.add(group);cracked.set(id,{group,level});sound('glass',.52);
+      g.setAttribute('uv',uv);
+      let shown;
+      function show(list){
+        if(list===shown)return;
+        if(shown)m.material.map.dispose();
+        m.material.dispose();m.material=fracture(T,list);shown=list;
+      }
+      show(sites);
+      m.renderOrder=9;(body.visible?body:car).add(group);
+      cracked.set(id,{group,sites,show,level:Math.max(...sites.map(q=>q.level))});sound('glass',.52);
     }
     function roof(strength,side){
       if(!model.root)return;
       body.updateWorldMatrix(true,true);
-      const old=cracked.get('front');
-      if(old){dispose(old.group);cracked.delete('front')}
-      pane('front',2,.5-side*.28,false);
+      pane('front',2,-side*.46,false,1.57);
       if(strength>.52)pane(side>0?'rightGlass':'leftGlass',2,.5,true);
       if(strength>.79)pane('back',2,.5,true);
       refresh();bindings();
@@ -481,7 +502,10 @@ const CarDamage=(()=>{
       }
       if(d.hood)detach('hood',e);
       if(d.mirror)detach(d.side,e);
-      if(d.crack)pane(d.window,e.speed>18?2:1,.5+x*.45,d.shatter);
+      if(d.crack){
+        const end=d.window==='front'||d.window==='back';
+        pane(d.window,e.speed>18?2:e.speed>11?1:0,end?x:z,d.shatter,e.height);
+      }
       if(removed.size!==oldSize)refresh();
       mountsHit(x,z,nz,e.speed);
       st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
@@ -489,6 +513,10 @@ const CarDamage=(()=>{
     }
     function tick(dt){
       if(model.ready&&model.root)while(pending.length)hit(...pending.shift());
+      // The inspection room renders only the body. In cockpit view the
+      // body is hidden and the same pane follows the camera's car frame.
+      const parent=body.visible?body:car;
+      for(const {group} of cracked.values())if(group.parent!==parent)parent.add(group);
       flex(.68+st.mountTravel);
       for(let i=flying.length-1;i>=0;i--){
         const a=flying[i],o=a.group;a.t+=dt;

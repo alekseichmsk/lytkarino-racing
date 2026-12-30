@@ -75,7 +75,19 @@ const VehicleDiagnostics=(()=>{
     broken?'Не горит':'Смещён луч','body');
   }
   if(s.brokenWindow)add('glass','body','Остекление','Разбито стекло','В салон попадают осадки','body');
+  const panes={front:'Лобовое',back:'Заднее',leftGlass:'Переднее левое',rightGlass:'Переднее правое',
+   leftBack:'Заднее левое',rightBack:'Заднее правое'};
+  for(const [id,pane] of fx.damage?.cracked||[]){
+   add('crack.'+id,'body',panes[id]+' стекло','Очагов трещин · '+pane.sites.length,
+     pane.level===2?'Сильное растрескивание':'Повреждено стекло','body');
+  }
   if(fx.damaged){
+   const paint=fx.paint?.marks||[];
+   for(let f=0;f<4;f++){
+    const rows=paint.filter(m=>m.face===f);
+    if(rows.length)add('paint.'+f,'body','Лакокрасочное покрытие',faces[f]+' · '+
+      (rows.some(m=>m.travel)?'продольные царапины':'сколы'),'Нужна покраска','body');
+   }
    let dent=false;
    if(s.crushMap)for(let f=0;f<4;f++){
     let depth=0;
@@ -84,7 +96,7 @@ const VehicleDiagnostics=(()=>{
     add('dent.'+f,f<2?['body',f?'rear':'front']:'body','Кузов',faces[f]+' · смятие до '+Math.round(100*depth)+' см','Проверьте панели и свет','body');
     dent=true;
    }
-   if(!dent)add('panels','body','Кузов','После удара','Проверьте панели и свет','body');
+   if(!dent&&!paint.length)add('panels','body','Кузов','После удара','Проверьте панели и свет','body');
   }
   // A leaking reservoir and a worn assembly can require separate operations.
   // service.wear() includes leaks. Read physical wear here to avoid duplicates.

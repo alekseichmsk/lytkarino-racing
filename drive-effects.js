@@ -1,6 +1,97 @@
 // Allocate private vertex buffers only for the panels actually damaged.
 // Stock geometry stays intact for the cabin, other models and instant repair.
 const DriveEffects=(()=>{
+  // Four strips, one per face in the same order as Impacts.zone.
+  // Keep the canvas off the hot path until the first mark on a painted car.
+  function paintDamage(T){
+    const atlas={value:null},enabled={value:0},marks=[];
+    let g,revision=-1,bound=false;
+    function stamp(m){
+      const {face,u,y,k,travel,narrow}=m;
+      let seed=37+Math.round(997*u+7919*y+553*travel+171*k);
+      const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+      const stretch=face<2?2:1;
+      g.save();
+      g.beginPath();g.rect(0,face*256+2,1024,252);g.clip();
+      g.translate(512+u*200*stretch,face*256+256-y*160);
+      g.scale(stretch,1);
+      const drag=Math.abs(travel),length=(16+k*54)*(narrow?.55:1);
+      const slope=rand()*.15-.075;
+      // Abrasion is strongest at contact. Vary pressure along each streak
+      // and break the exposed primer into short, tapered highlights.
+      for(let i=0;i<4+10*k+drag*3;i++){
+        let x=(rand()-.5)*length,dy=(rand()-.5)*(14+42*k);
+        const run=200*travel*(.34+.66*rand())+(rand()-.5)*length;
+        const size=.55+rand()*(.85+2*k),steps=2+Math.ceil(Math.abs(run)/12);
+        const tilt=slope+(rand()-.5)*.022,light=i%3!==0;
+        for(let j=0;j<steps;j++){
+          const d=run/steps,next=dy+d*tilt+(rand()-.5)*1.12;
+          const pressure=(1-.8*j/steps)*(.35+.65*rand());
+          g.beginPath();g.moveTo(x,dy);g.lineTo(x+d,next);
+          g.globalAlpha=pressure*(.28+.54*k);
+          g.strokeStyle='#25282e';g.lineWidth=size*2.1;g.stroke();
+          if(rand()>.19){
+            g.globalAlpha=pressure*(.65+.32*k);
+            g.strokeStyle=light?'#d0cfc6':'#747a81';
+            g.lineWidth=size*(.45+.7*pressure);g.stroke();
+          }
+          x+=d;dy=next;
+        }
+      }
+      g.globalAlpha=.55+.45*k;
+      for(let i=0;i<7+k*65;i++){
+        const x=length*(rand()-.5)+travel*rand()*65,y=(rand()-.5)*(10+50*k);
+        g.fillStyle=i%4?'#383939cc':'#b8b3a6cf';
+        g.fillRect(x,y+slope*x,1+rand()*k*7,1+rand()*k*4);
+      }
+      g.restore();
+    }
+    function view(rev){
+      if(!bound||revision===rev)return;
+      revision=rev;
+      enabled.value=marks.some(m=>m.rev<=rev)?1:0;
+      if(!enabled.value)return;
+      if(!g){
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;
+        g=canvas.getContext('2d');
+        atlas.value=new T.CanvasTexture(canvas);atlas.value.flipY=false;
+      }
+      g.clearRect(0,0,1024,1024);
+      for(const m of marks)if(m.rev<=rev)stamp(m);
+      atlas.value.needsUpdate=true;
+    }
+    function add(row,rev){
+      const [x,z,nx,nz,speed,,height=.62,narrow=false,slide=0]=row;
+      const end=Math.abs(nz)>=Math.abs(nx),face=end?(nz<0?0:1):(nx<0?2:3);
+      const travel=Math.sign(slide)*Math.min(1.65,Math.abs(slide)*.084);
+      const u=end?x:z;
+      marks.push({face,u,y:height,k:Math.min(1,speed/23),travel,narrow,rev});
+    }
+    function patch(sh,position,mask='true'){
+      bound=true;
+      Object.assign(sh.uniforms,{scarMap:atlas,scarActive:enabled});
+      sh.fragmentShader='uniform sampler2D scarMap;uniform float scarActive;\n'+sh.fragmentShader.replace(
+       '#include <color_fragment>',`#include <color_fragment>
+       if(scarActive>.5 && ${mask}){
+         vec3 carPoint=${position};
+         float y=clamp(1.-carPoint.y/1.6,.013,.987);
+         vec4 mark=vec4(0.);
+         if(abs(carPoint.x)>.52){
+           float side=carPoint.x>0.?2.:3.;
+           mark=texture2D(scarMap,vec2(.5+carPoint.z/5.12,(side+y)*.25));
+         }
+         if(abs(carPoint.z)>1.69){
+           float endFace=carPoint.z>0.?0.:1.;
+           vec4 edge=texture2D(scarMap,vec2(.5+carPoint.x/2.56,(endFace+y)*.25));
+           if(edge.a>mark.a)mark=edge;
+         }
+         diffuseColor.rgb=mix(diffuseColor.rgb,mark.rgb*mark.rgb,mark.a);
+       }`);
+      view(Infinity);
+    }
+    function clear(){marks.length=0;revision=-1;enabled.value=0;}
+    return {marks,add,view,patch,clear};
+  }
   function panels(T,hoodParts){
     // Mark the actual lid and emblem once per stock geometry. Body_2 also
     // contains the fenders and pillars, which should not rise with the lid.
@@ -27,11 +118,13 @@ const DriveEffects=(()=>{
       copy.setAttribute('position',pos);changes.set(mesh,stock);mesh.geometry=copy;
       return copy;
     }
-    function dent(root,body,x,z,nx,nz,force,height=.62,narrow=false){
+    function dent(root,body,x,z,nx,nz,force,height=.62,narrow=false,slide=0){
       if(!root||force<.04)return;
       root.updateWorldMatrix(true,true);
       const base=new T.Matrix4().copy(body.matrixWorld).invert();
       const end=Math.abs(nz)>.65,span=narrow?.61:1;
+      const shear=Math.max(-1,Math.min(1,slide/17));
+      const skew=shear*(end?nz:-nx);
       const width=((end?.76:.59)+force*.52)*span,depth=end?(nz>0?.34:.43):.305;
       if(narrow)force=Math.min(1,force*1.22);
       root.traverse(mesh=>{
@@ -67,16 +160,18 @@ const DriveEffects=(()=>{
           }
           const dx=original.x-x,dz=original.z-z,dy=original.y-height;
           const along=dx*nx+dz*nz,across=dx*nz-dz*nx;
-          let d2=(across/width)**2+(along/.85)**2+(dy/.83)**2;
+          // A glancing impact stretches the fold behind the initial contact.
+          const reach=1+.74*Math.max(0,Math.sign(across)*skew);
+          let d2=(across/(width*reach))**2+(along/.85)**2+(dy/.83)**2;
           let panel=1;
           if(door){
             // Stiff sill, waist rail and B pillar frame two softer skins.
             const h=original.y-height-.115,b=original.z+.39;
-            const crease=Math.abs(h-.16*dz);
+            const crease=Math.abs(h-(.16+.18*shear)*dz);
             const ribs=sat(Math.abs(b)/.17)*sat((1.34-Math.abs(original.z))/.42);
             const crossPillar=sat((.14-Math.sign(z+.39)*b)/.28)*sat(Math.abs(z+.39)/.26);
             panel=(.25+.75*ribs)*(1-.87*crossPillar)*(.76+.24*sat(1-crease/.105));
-            d2=(dz/((.53+.37*force)*span))**2+(dx/.52)**2+(h/.53)**2;
+            d2=(dz/((.53+.37*force)*span*reach))**2+(dx/.52)**2+(h/.53)**2;
           }
           // A rolled lip resists folding more than the skin over the tyre.
           if(Math.abs(original.x)>.77&&Math.abs(original.z)>.91){
@@ -96,7 +191,7 @@ const DriveEffects=(()=>{
           const buckle=push*force*(1-d2);
           p.y+=push*(.14*Math.sin(across*17+dy*6)+.19*Math.sin(dy*15+along*7))
              +buckle*(.21*fold+.195*Math.max(0,dy));
-          const flare=.16*buckle*Math.sin(across*11-dy*8);
+          const flare=.16*buckle*Math.sin(across*11-dy*8)+.19*skew*push;
           p.x+=nz*flare;p.z-=nx*flare;
           p.applyMatrix4(inverse);dst.setXYZ(i,p.x,p.y,p.z);dirty=true;
         }
@@ -297,17 +392,19 @@ const DriveEffects=(()=>{
   function create(T,scene,model,body,st,mirrors,sound,restore){
     const shell=panels(T,CarDamage.pieces.hood),faults=failures(T,scene,st),flash=faults.flash;
     let loading=false;
-    const records=[];
+    const records=[],paint=model.paintDamage=paintDamage(T);
+    let lastScuff=null;
     function remember(row){
       // Retain severe impacts rather than disabling saves on hit 65.
       if(records.length===64){
         const score=h=>h.length===2?24*h[0]:h[4]+(h[5]?8:0);
         let least=0;
         for(let i=1;i<64;i++)if(score(records[i])<score(records[least]))least=i;
-        if(score(row)<score(records[least]))return;
-        records.splice(least,1);
+        if(score(row)<score(records[least]))return false;
+        const removed=records.splice(least,1)[0];
+        if(removed.length>2)paint.marks.splice(records.slice(0,least).filter(h=>h.length>2).length,1);
       }
-      records.push(row);
+      records.push(row);return true;
     }
     const damage=CarDamage.create(T,scene,model,body,st,shell,mirrors,(...args)=>{if(!loading)sound(...args);});
     const button=document.createElement('button');
@@ -354,6 +451,19 @@ const DriveEffects=(()=>{
       if(roof||Math.cos(st.roll)<.75)flash.burst(st.x,.1+st.z,Math.cos(st.h)*side,-Math.sin(st.h)*side,k);
       sound('crash',k*.8);
     }
+    // Sliding contact can strip the finish below the structural threshold.
+    // Do not wake the collision camera, wheel damage or glass for these marks.
+    st.onScuff=(cx,cz,nx,nz,speed,slide,height,narrow)=>{
+      const c=Math.cos(st.h),s=Math.sin(st.h),x=cx*c-cz*s,z=cx*s+cz*c;
+      const now=st.contactTime||0;
+      if(lastScuff&&now>=lastScuff.time&&now-lastScuff.time<.55&&
+         Math.hypot(x-lastScuff.x,z-lastScuff.z)<.6)return;
+      lastScuff={x,z,time:now};
+      const row=[x,z,nx*c-nz*s,nx*s+nz*c,speed,false,height,narrow,slide];
+      if(!remember(row))return;
+      damage.revision=++revision;paint.add(row,revision);paint.view(revision);
+      dirty=true;button.hidden=false;
+    };
     function hit(e){
       const c=Math.cos(st.h),s=Math.sin(st.h),nx=e.nx*c-e.nz*s,nz=e.nx*s+e.nz*c;
       const x=e.cx*c-e.cz*s,z=e.cx*s+e.cz*c;
@@ -369,17 +479,21 @@ const DriveEffects=(()=>{
       if(recent.length===8)recent.shift();
       recent.push({x,z,nx,nz,time:now,speed:e.speed,kind:e.kind,trafficId:e.trafficId});
       const strength=Math.min(1,e.speed/23);
+      const slide=Math.abs(e.slide||0)>3?e.slide:0;
+      if(e.speed<=3.5&&slide)st.onScuff(e.cx,e.cz,e.nx,e.nz,e.speed,slide,e.height??.62,!!e.narrow);
       if(e.speed>3.5){
         window.__PLY?.clearDoor?.();
         const height=e.height??(e.kind==='kerb'?.22:e.kind==='tree'?.96:.62);
         const row=[x,z,nx,nz,e.speed,e.tearAllowed!==false];
-        if(height!==.62||e.narrow)row.push(height);
-        if(e.narrow)row.push(true);
-        remember(row);
+        if(slide)row.push(height,!!e.narrow,slide);
+        else if(e.narrow)row.push(height,true);
+        else if(height!==.62)row.push(height);
+        const recorded=remember(row);
         Impacts.deform(st,x,z,nx,nz,e.speed,height,e.narrow);
         change();
+        if(recorded){paint.add(row,revision);paint.view(revision);}
         for(const root of [model.root,model.cab])
-          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23),height,e.narrow);
+          shell.dent(root,body,x,z,nx,nz,Math.min(1,(e.speed-2)/23),height,e.narrow,slide);
         damage.hit(e,x,z,nx,nz);
         dirty=true;button.hidden=false;
         if(e.kind!=='tree')flash.burst(st.x+e.cx,st.z+e.cz,e.nx,e.nz,strength);
@@ -407,30 +521,33 @@ const DriveEffects=(()=>{
       if(dirty)window.__PLY?.clearDoor?.();
       for(const h of history)h.geometries.forEach(g=>g.dispose());
       st.crushMap=st.crush=st.envelope=null;records.length=0;revision=damage.revision=history.length=0;
-      damage.repair();shell.repair();faults.clear();dirty=false;button.hidden=true;
+      paint.clear();lastScuff=null;damage.repair();shell.repair();faults.clear();dirty=false;button.hidden=true;
       recent.length=0;time=duration=peak=fade=0;message('','');
     }
     function restorePanels(hits){
       const c=Math.cos(st.h),s=Math.sin(st.h);
       loading=true;
       try{
+        if(hits.length)change();
         for(const row of hits){
-          damage.restPanels();
           records.push(row);
           if(row.length===2){
             for(const root of [model.root,model.cab])shell.roof(root,body,row[1],row[0]);
             damage.roof(row[0],row[1]);continue;
           }
-          const [x,z,nx,nz,speed,tearAllowed,height=.62,narrow=false]=row;
+          const [x,z,nx,nz,speed,tearAllowed,height=.62,narrow=false,slide=0]=row;
+          paint.add(row,revision);
+          if(speed<=3.5)continue;
+          damage.restPanels();
           Impacts.deform(st,x,z,nx,nz,speed,height,narrow);
-          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height,narrow);
+          for(const root of [model.root,model.cab])shell.dent(root,body,x,z,nx,nz,Math.min(1,(speed-2)/23),height,narrow,slide);
           damage.hit({speed,tearAllowed,height,nx:nx*c+nz*s,nz:nz*c-nx*s},x,z,nx,nz);
         }
         for(const item of damage.flying)item.group.visible=false;
-        if(hits.length){change();dirty=true;button.hidden=false;}
+        if(hits.length){paint.view(revision);dirty=true;button.hidden=false;}
       }finally{loading=false;}
     }
-    return {records,restorePanels,tick,hit,landing,repair,damage,faults,sparks:flash.lines,transient:[faults.cloud],get damaged(){return dirty;}};
+    return {records,paint,restorePanels,tick,hit,landing,repair,damage,faults,sparks:flash.lines,transient:[faults.cloud],get damaged(){return dirty;}};
   }
   // Billboard all dry tyre puffs in one instanced draw. No texture fetch
   // and no separate sprite materials, sorting or draw calls per wheel.

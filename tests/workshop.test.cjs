@@ -516,3 +516,10 @@ test('restoring one hydraulic circuit at a time returns half, then full braking 
  assert.equal(fluids.reservoirs.brakeB.hole,.6);
  assert.ok(shop.install('brakeB'));check(1);
 });
+
+test('signed slide is validated before loading a vehicle and the old six-field record remains valid',()=>{
+ const {slot}=garage(),data=slot.snapshot(),hit=[.97,.25,-1,0,.58,false,.78,false,-15];
+ data.hits=[hit.slice(0,6),hit];assert.ok(slot.valid(data));
+ for(const v of [null,NaN,101,-101,'-15']){hit[8]=v;assert.ok(!slot.valid(data));}
+ hit[8]=15;hit[7]=0;assert.ok(!slot.valid(data));
+});

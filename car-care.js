@@ -413,6 +413,7 @@ const CarCare=(()=>{
      careSoil:U.soiling,careFrame:{value:M},careInverse:U.carInverse,carePaths:{value:sheet.map},
      careAxis:{value:axis},careBounds:{value:new T.Vector4(u0,v0,width,height)}});
     const glass=kind==='glass',wheel=kind==='wheel';
+    if(kind==='paint')XM.paintDamage?.patch(sh,'careP');
     const position=glass?'careFrame*vec4(transformed,1.)':'careInverse*modelMatrix*vec4(transformed,1.)';
     sh.vertexShader='uniform mat4 careFrame,careInverse; varying vec3 careP,careLocal;\n'+sh.vertexShader.replace(
      '#include <project_vertex>','careP=('+position+').xyz;careLocal=transformed;\n#include <project_vertex>');

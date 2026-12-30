@@ -90,7 +90,7 @@ const CrashReplay=(()=>{
         soil:street.soiling.value.clone(),wind:wind.value,signals:traffic.clock||0,
         kmh:Math.hypot(s.vx,s.vz)*3.6,cars:traffic.cars.map(({x,z,h,id,bus,plow,lowered,salting,badge,police,indicator,braking,travel,dent})=>({x,z,h,id,bus,plow,lowered,salting,badge,police,indicator,braking,travel,dent})),
         sparks:sparks.visible?sparks.geometry.attributes.position.array.slice(0,sparks.geometry.drawRange.count*3):null,
-        cracks:Array.from(damage.cracked.keys()),bay:damage.removed.has('hood')};
+        cracks:new Map(Array.from(damage.cracked,([id,pane])=>[id,pane.sites])),bay:damage.removed.has('hood')};
       return frame;
     }
     function record(t){
@@ -127,12 +127,16 @@ const CrashReplay=(()=>{
         const p=a.shards.get(group);
         if(p)put(group,p,b.shards.get(group)||p,k);else group.visible=false;
       }
+      fx.paint?.view(a.rev);
       const history=dmg.history.find(h=>h.revision===a.rev);
       for(const [mesh,stock,now] of save.meshes){
         mesh.geometry=!a.rev?stock:history?history.geometries.get(mesh)||stock:now;
       }
       if(save.bay)save.bay.visible=a.bay;
-      for(const [key,pane] of dmg.cracked)pane.group.visible=a.cracks.includes(key);
+      for(const [key,pane] of dmg.cracked){
+        pane.group.visible=a.cracks.has(key);
+        if(pane.group.visible)pane.show(a.cracks.get(key));
+      }
       const flash=fx.sparks;
       flash.visible=!!a.sparks;
       if(a.sparks){

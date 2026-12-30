@@ -2,7 +2,7 @@
 // four wheel pivots and a body, on demand. No additional downloads.
 const ServiceView=(()=>{
  'use strict';
- function buildCar(T,g,spec){
+ function buildCar(T,g,spec,paintDamage){
   const root=new T.Group(),wheels=[],a=g.attributes,p=a.position,v=new T.Vector3(),paint=new T.Color(spec.paint);
   const buckets=Array.from({length:5},()=>({xyz:[],rgb:[],norm:[],roles:[]}));
   for(let i=0;i<g.index.count;i++){
@@ -26,12 +26,63 @@ const ServiceView=(()=>{
   }
   root.name=spec.name;
   const skin=root.children[0].geometry,position=skin.attributes.position,color=skin.attributes.color;
+  if(paintDamage){
+   const surface=root.children[0];
+   surface.material=mat.clone();
+   skin.setAttribute('painted',new T.Float32BufferAttribute(buckets[0].roles.map(role=>role===0||role===8?1:0),1));
+   surface.material.onBeforeCompile=sh=>{
+    sh.vertexShader='attribute float painted;varying vec4 finishPoint;\n'+sh.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nfinishPoint=vec4(position,painted);');
+    sh.fragmentShader='varying vec4 finishPoint;\n'+sh.fragmentShader;
+    paintDamage.patch(sh,'finishPoint.xyz','finishPoint.w>.5');
+   };
+  }
   const stock=position.array.slice(),base=color.array.slice(),lamps=[];
   buckets[0].roles.forEach((role,i)=>{if(role===5||role===6)lamps.push(i);});
-  let previous,revision,lastMask=-1;
+  // Fleet glass is tagged by material, not by the BMW triangle ranges.
+  // Classify the stock triangles once, then follow the dented positions.
+  let panes;
+  function glazing(damage){
+   if(!damage.cracked?.size&&!damage.removed?.size)return;
+   if(!panes){
+    panes=new Map();
+    const tri=new T.Triangle(),n=new T.Vector3(),mid=new T.Vector3();
+    for(let i=0;i<position.count;i+=3){
+     if(buckets[0].roles[i]!==1)continue;
+     tri.a.fromArray(stock,3*i);tri.b.fromArray(stock,3*i+3);tri.c.fromArray(stock,3*i+6);
+     tri.getNormal(n);tri.getMidpoint(mid);
+     if(Math.abs(n.y)>.98)continue;
+     const key=Math.abs(n.z)>Math.abs(n.x)?(mid.z>0?'front':'back'):
+       (mid.x>0?'left':'right')+(mid.z<-.32?'Back':'Glass');
+     if(!panes.has(key))panes.set(key,[]);
+     panes.get(key).push(i,i+1,i+2);
+    }
+   }
+   for(const id of damage.removed||[]){
+    for(const i of panes.get(id)||[])position.setXYZ(i,0,0,0);
+   }
+   for(const [id,pane] of damage.cracked||[]){
+    const part=pane.group.children[0],indices=panes.get(id);
+    part.visible=!!indices;
+    if(!indices)continue;
+    const g=new T.BufferGeometry(),points=new T.BufferAttribute(new Float32Array(indices.length*3),3);
+    const uv=new T.BufferAttribute(new Float32Array(indices.length*2),2);
+    indices.forEach((i,j)=>points.copyAt(j,position,i));
+    g.setAttribute('position',points);g.computeBoundingBox();
+    const axis=id==='front'||id==='back'?'x':'z';
+    const box=g.boundingBox,size=box.getSize(new T.Vector3());
+    for(let j=0;j<points.count;j++){
+     v.fromBufferAttribute(points,j);
+     uv.setXY(j,(v[axis]-box.min[axis])/Math.max(.001,size[axis]),(v.y-box.min.y)/Math.max(.001,size.y));
+    }
+    g.setAttribute('uv',uv);part.geometry.dispose();part.geometry=g;
+   }
+  }
+  let previous,revision,lastMask=-1,lastGlass;
   function refresh(s,damage,lamplit,blink){
    const map=s.crushMap;
-   if(previous!==map||revision!==damage.revision){
+   if(previous!==map||revision!==damage.revision||lastGlass!==damage.cracked?.size){
+    lastGlass=damage.cracked?.size;
     previous=map;revision=damage.revision;position.array.set(stock);
     if(map)for(let i=0;i<position.count;i++){
      const x=stock[3*i],y=stock[3*i+1],z=stock[3*i+2];
@@ -41,7 +92,7 @@ const ServiceView=(()=>{
      const fold=.085+.12*Math.sin(y*17+z*9+x*11)*Math.min(1,(dx+dz)*4);
      position.setXYZ(i,x-Math.sign(x)*dx,y+fold*(dx+dz),z-Math.sign(z)*dz);
     }
-    position.needsUpdate=true;
+    glazing(damage);position.needsUpdate=true;
     if(map)skin.computeVertexNormals();else{skin.attributes.normal.array.set(buckets[0].norm);skin.attributes.normal.needsUpdate=true;}
    }
    const brake=s.brk>.06||s.held||s.hb,signal=blink?(s.haz?2:s.ind||0):0;
@@ -138,7 +189,7 @@ const ServiceView=(()=>{
    const spec=s.vehicle;
    if(spec&&shapes()?.[spec.shape]){
     if(!cache.has(spec)){
-     const m=buildCar(T,shapes()[spec.shape],spec);cache.set(spec,m);body.add(m.root);
+     const m=buildCar(T,shapes()[spec.shape],spec,fx.paint);cache.set(spec,m);body.add(m.root);
     }
     const model=cache.get(spec);
     if(active&&active!==model)active.root.visible=false;

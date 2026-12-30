@@ -1,5 +1,6 @@
 """Exercise two contacts, panel-only service and a save round trip in WebGL."""
 import argparse
+import base64
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,60 @@ def smoke(browser, origin, output):
     run,wait=page.evaluate,page.wait_for_function
     wait("""window.__G?.XM?.cabOk&&__G.XM.ready&&window.__WX?.ws&&__ST.brakes
         &&__WX.t>.3&&!document.getElementById('ldr')""")
+    print(run("""()=>{
+      const s=__ST,{XM,damage,R}=__G;
+      window.__PHYHOLD=true;
+      Object.assign(s,{h:0,vx:.7,vz:14,r:0});
+      Impacts.strike(s,{cx:.97,cz:.54,nx:-1,nz:0,depth:.001,height:.78},'wall');
+      s.v=s.vl=s.vx=s.vz=0;
+      const paint=XM.paintDamage;
+      if(s.crushMap||damage.cracked.size||paint.marks.length!==1||paint.marks[0].travel>=0)
+        throw Error('Unexpected structural damage from glancing rub');
+      window.coating=()=>{
+        const m=XM.root.getObjectsByProperty('isMesh',true).find(o=>o.material.name==='CARPAINT');
+        const uniforms=R.properties.get(m.material).uniforms;
+        return uniforms?.scarActive.value?uniforms.scarMap.value.image.toDataURL():null;
+      };
+      return paint.marks;
+    }"""))
+    wait("!!coating()")
+    # Render the exact same viewpoint twice, so camera motion, rain and
+    # exposure cannot create a false difference between the two passes.
+    def compare(view):
+        result=run("""view=>{
+          const {R,car,body,cam,RENDER,XM,damage}=__G;
+          const lens=view==='side'?new THREE.PerspectiveCamera(40,940/440,.1,150):cam;
+          if(view==='side'){
+            lens.position.copy(car.localToWorld(new THREE.Vector3(3.5,1.18,0)));
+            lens.lookAt(car.localToWorld(new THREE.Vector3(.97,.78,0)));
+          }
+          const read=()=>{
+            RENDER(lens);
+            const canvas=R.domElement;
+            const out=document.createElement('canvas');
+            out.width=canvas.width;out.height=canvas.height;
+            const g=out.getContext('2d');
+            g.drawImage(canvas,0,0);
+            return [g.getImageData(0,0,out.width,out.height).data,out];
+          };
+          const hide=off=>{
+            if(view==='side')XM.paintDamage.view(off?0:damage.revision);
+            else damage.cracked.get('front').group.visible=!off;
+          };
+          hide(true);const [a]=read();
+          hide(false);const [b,out]=read();
+          let changed=0;
+          for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>36)changed++;
+          return [changed,out.toDataURL('image/png').split(',')[1]];
+        }""",view)
+        (output/(view+'.png')).write_bytes(base64.b64decode(result[1]))
+        print(view,'changed pixels',result[0],flush=True)
+        assert result[0]>25
+    compare('side')
+    assert run("!!__ST.diagnose().find(d=>d.id==='paint.2') && !__ST.diagnose().find(d=>d.id==='paint.3')")
+    page.locator('#restoreCar').tap()
+    wait("!coating() && !__XM.paintDamage.marks.length")
+    print('Glancing damage, BMW paint material and repair OK')
     page.locator("#bCam").tap()
     wait("!__G.chase && !!window.strikes")
     print(run("[__G.R.getContext().getParameter(7938),__ST.x,__ST.z]"))
@@ -48,12 +103,17 @@ def smoke(browser, origin, output):
       Object.assign(s,{v:0,vl:0,vx:0,vz:0,r:0});
       window.signature=()=>JSON.stringify([Array.from(s.crushMap||[]),s.hubs[0],s.jammed]);
       window.before=signature();
+      window.glazing=()=>JSON.stringify(Array.from(__G.damage.cracked,([k,v])=>[k,v.sites]));
+      window.panes=glazing();
+      window.finishBefore=coating();
+      if(!finishBefore||!__G.damage.cracked.has('front'))throw Error('Missing scars or cracks');
       return [nose,left,s.jammed,strikes,s.diagnose().map(q=>q.cause)];
     }"""))
     assert run("""strikes.length===2 && __ST.hubs[0]?.tie>0 && __ST.jammed===1 &&
         __ST.fluidCoolantRate>0 && !__G.damage.removed.size && !__G.damage.flying.length &&
         __ST.lastHit.leaks.includes('brakeA') && __ST.fluidBrakeA<1""")
     print('Two localized contacts, no torn parts')
+    compare('glass')
     page.screenshot(path=output/'cabin.jpg',quality=92)
     page.keyboard.press('9')
     wait("__shop.active")
@@ -61,7 +121,7 @@ def smoke(browser, origin, output):
         for action in actions:
             page.locator(f'#workshop button[data-a="{action}"]').tap()
     assert run("""['Спереди','Слева','Ступица заклинила'].every(t=>serviceList.innerText.includes(t))""")
-    page.locator('#serviceList article').filter(has_text='Спереди').scroll_into_view_if_needed()
+    page.locator('#serviceList article').filter(has_text='Спереди').first.scroll_into_view_if_needed()
     page.screenshot(path=output/'inspection.jpg',quality=94)
     tap("t6")
     assert run("""__ST.lastHit.newFaults.includes('fluid.brakeA') &&
@@ -91,9 +151,9 @@ def smoke(browser, origin, output):
     tap("t5","save")
     assert run("JSON.parse(localStorage.getItem('lytkarino.x5.condition.v1')).hits.every(h=>h[7]===true)")
     tap("t2","buy-body","buy-body")
-    assert run("!__ST.crushMap && __ST.jammed===1 && __ST.hubs[0].arm>0 && __ST.fluidBrakeA<1")
+    assert run("!coating() && !__G.damage.cracked.size && !__ST.crushMap && __ST.jammed===1 && __ST.hubs[0].arm>0 && __ST.fluidBrakeA<1")
     tap("t5","load")
-    assert run("signature()===before && strikes.length===2 && !__ST.lastHit && __ST.damageMap().fl.level===2")
+    assert run("glazing()===panes && coating()===finishBefore && signature()===before && strikes.length===2 && !__ST.lastHit && __ST.damageMap().fl.level===2")
     tap("close")
     page.locator('#restoreCar').tap()
     wait("!__ST.crushMap && !__ST.jammed && !__ST.hubs[0] && !__ST.lastHit")
