@@ -80,6 +80,56 @@ const Touring=(()=>{
    w.flat=sat(w.flat+dt*loss);
    syncTyre(w);
   }
+  // The bearing and the steering joint stay with the hub when
+  // the tyre is changed. Only the front axle has serviceable tie rods.
+  function clearGearMotion(w){
+   w.bearingDrag=w.bearingNoise=w.bearingToe=w.bearingCamber=w.rodOffset=0;
+  }
+  function syncGear(w){
+   w.bearingPlayMm=4.2*sat((w.bearingWear-.25)/.75)**1.5;
+   w.rodSlack=.014*sat((w.rodWear-.2)/.8)**1.5;
+  }
+  s.syncGear=syncGear;
+  s.renewBearing=w=>{
+   w.toe-=w.bearingToe;w.camber-=w.bearingCamber;
+   w.bearingWear=w.bearingDrag=w.bearingNoise=w.bearingToe=w.bearingCamber=0;
+   syncGear(w);
+  };
+  s.renewRod=i=>{
+   const w=wheels[i];
+   if(Number.isFinite(s.roadAngles?.[i]))s.roadAngles[i]-=w.rodOffset;
+   w.rodWear=w.rodOffset=0;syncGear(w);
+  };
+  function hitGear(i,k){
+   if(s.competition||s.free||s.missing&(1<<i))return;
+   const a=wheels[i];
+   a.bearingWear=sat(Math.hypot(a.bearingWear,.52*k));
+   if(i<2)a.rodWear=sat(Math.hypot(a.rodWear,.45*k));
+   syncGear(a);
+  }
+  function stepGear(w,t,i,dt,v){
+   if(s.competition||s.free||t.missing||t.jammed||!w.load){
+    clearGearMotion(w);return;
+   }
+   // Vertical motion already includes lateral transfer. Smooth the
+   // contact load for the ear, not the instantaneous force calculation.
+   const speed=s.brakes?.[i]?.locked?0:Math.abs(t.rim??v);
+   const load=Math.min(2,w.load),distance=dt*speed;
+   const rough=1+Math.min(2,Math.abs(w.closing)*.9);
+   const salt=s.saltedTyres?.[i]||0;
+   const strain=distance*load*rough*(1+.5*salt);
+   w.bearingWear=sat(w.bearingWear+strain*load/360000);
+   if(i<2)w.rodWear=sat(w.rodWear+strain*(1+1.6*sat(Math.abs(s.alat||0)/7))/420000);
+   syncGear(w);
+   const roughness=sat((w.bearingWear-.15)/.85);
+   w.bearingDrag=110*roughness*roughness*load*sat(speed/2);
+   const noise=roughness*sat(speed/7)*Math.min(1.6,load);
+   w.bearingNoise=speed<.4?0:w.bearingNoise+(noise-w.bearingNoise)*(1-Math.exp(-dt*14));
+   const tilt=w.bearingPlayMm*.001/.377*sat(speed/3);
+   const lateral=Math.max(-1,Math.min(1,(s.alat||0)/8));
+   w.bearingCamber=tilt*(.62*lateral+.38*Math.cos(w.angle));
+   w.bearingToe=tilt*(.58*Math.sin(w.angle)+.42*(i%2?-1:1)*sat(Math.abs(s.along||0)/9));
+  }
   // Towing settles the chassis but keeps the condition of each assembly.
   function recover(){
    flight=elapsed=vy=vp=vb=flutter=roll=omega=air=dy=bag=0;
@@ -89,7 +139,7 @@ const Touring=(()=>{
    s.roadHits=[null,null,null,null];
    for(const w of wheels){
     w.y=w.v=w.stroke=w.bump=w.height=w.rate=w.dip=w.toe=w.camber=0;
-    w.exiting=w.atStop=false;w.thump=null;
+    w.exiting=w.atStop=false;w.thump=null;clearGearMotion(w);
    }
   }
   function repair(){
@@ -101,7 +151,7 @@ const Touring=(()=>{
    s.missing=s.brokenLamps=0;
    Object.assign(s,{dead:false,dark:false,jamDrag:0,jamYaw:0,extraDrag:0,offset:0,limit:1,steam:0});
    wheels.forEach(w=>{
-    renewTyre(w);
+    renewTyre(w);w.bearingWear=w.rodWear=0;syncGear(w);
     Object.assign(w,{width:1,y:0,v:0,stroke:0,angle:0,runout:0,rub:0,barN:0,stopN:0,bufferN:0,bump:0,height:0,rate:0,load:1});
    });
   }
@@ -120,7 +170,7 @@ const Touring=(()=>{
    const k=sat((severity-1.18)/1.1);
    if(!k||s.competition||s.jammed&(1<<i))return;
    if(pit)pinchTyre(a,k*(.19+.15*soft));
-   s.onRoadStrike?.(i,k);
+   hitGear(i,k);s.onRoadStrike?.(i,k);
   }
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
@@ -270,6 +320,8 @@ const Touring=(()=>{
    if(e.speed>14&&Math.abs(x)>.52&&(e.height??.62)<1.02){
     const i=(z<0?2:0)+(x<0?1:0);
     if(Math.abs(z-(s.vehicle?.axles?.[i>>1].arm??(i<2?1.59:-1.38)))<.46||Math.abs(front)>.65){
+      if(Math.abs(z-(s.vehicle?.axles?.[i>>1].arm??(i<2?1.59:-1.38)))<.46)
+       hitGear(i,sat((e.speed-13)/16));
       wheels[i].puncture=true;
       wheels[i].sidewall=sat(wheels[i].sidewall+(e.speed-11)/17);
       const b=s.brakes?.[i];
@@ -334,6 +386,8 @@ const Touring=(()=>{
     s.contactLoad[i]=t.missing||t.jammed?0:w.load;
     const hub=s.hubs?.[i];
     w.rub=0;
+    stepGear(w,t,i,dt,v);
+    s.wheelVibration=Math.max(s.wheelVibration,sat(w.bearingNoise*.42));
     if(t.missing||t.jammed)w.toe=w.camber=0;
     if(!t.missing&&!s.free){
      s.suspensionNoise=Math.max(s.suspensionNoise,sat((Math.abs(w.closing)-.09)*.76+Math.abs(w.stopN)/4800));
@@ -387,9 +441,9 @@ const Touring=(()=>{
     }
     // Compression gains negative camber and a small amount of toe-in.
     // Store both angles (rad) for rendering and the contact solver.
-    w.camber=side*Math.max(-.052,Math.min(.052,w.stroke*.29));
-    w.toe=-side*(s.competition?1:1-.2*((s.upgrades?.[i]?.[1]??1)-1))*Math.max(-.013,Math.min(.013,w.stroke*.079));
-    const alignment=Math.max(.31,1-1.65*Math.abs(hub?.toe||0)-.72*Math.abs((hub?.camber||0)+w.camber));
+    w.camber=w.bearingCamber+side*Math.max(-.052,Math.min(.052,w.stroke*.29));
+    w.toe=w.bearingToe-side*(s.competition?1:1-.2*((s.upgrades?.[i]?.[1]??1)-1))*Math.max(-.013,Math.min(.013,w.stroke*.079));
+    const alignment=Math.max(.31,1-1.65*Math.abs((hub?.toe||0)+w.bearingToe)-.72*Math.abs((hub?.camber||0)+w.camber));
     w.adhesion=alignment*grip;
     const adhesion=w.adhesion*Math.min(1.1,Math.sqrt(t.weight))*sat(average/.34);
     if(i<2)front+=adhesion*.5;else rear+=adhesion*.5;

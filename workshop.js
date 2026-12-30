@@ -34,7 +34,7 @@ const Workshop=(()=>{
   grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
- const prices={guides:950,bead:900,align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
+ const prices={bearing:3800,rod:2100,guides:950,bead:900,align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
   clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
  // Group contacts by the struck zone. Several hits in one zone are
  // one job, even when they have separate rows in the damage history.
@@ -267,7 +267,7 @@ const Workshop=(()=>{
    }
    if(!available())return false;
    const b=s.brakes[i],w=s.casings[i],g=parts.grades[i],axle=fx.damage;
-   const needWheel=['guides','bead','tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
+   const needWheel=['bearing','rod','guides','bead','tyre','rim','arm','damp','pad','disc','caliper','axle'].includes(id);
    if(needWheel&&(!lift||!removed(i)))return false;
    if(['gearbox','shaft','clutch','exhaust'].includes(id)&&lift!==2)return false;
    if(s.vehicle?.ev&&['exhaust','fuel','oil','clutch'].includes(id)||id==='steering'&&!s.vehicle?.hydraulic)return false;
@@ -288,7 +288,13 @@ const Workshop=(()=>{
      if(!canAlign(i))return false;
      axle.restoreWheel(i,8);break;
     case 'rim':restore(1);off=i;break;
-    case 'arm':restore(2);g[1]=tier;break;
+    case 'bearing':
+     if(w.bearingWear<.01||s.missing&(1<<i))return false;
+     s.renewBearing(w);break;
+    case 'rod':
+     if(i>=2||w.rodWear<.01||s.hubs[i]?.arm||s.hubs[i]?.tie||(s.missing|s.jammed)&(1<<i))return false;
+     s.renewRod(i);break;
+    case 'arm':restore(2);if(i<2)s.renewRod(i);g[1]=tier;break;
     case 'damp':restore(4);g[2]=tier;break;
     case 'guides':
      if((cars[current].drums&&i>=2)||b.guide<.15||b.seized||b.damage||!b.sensor)return false;

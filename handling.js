@@ -279,7 +279,9 @@ const Handling=(()=>{
     b.deflectionM=.016*(b.load/5950)*(1+.53*flex);
     const local=front?tyre(b.alpha,(15.4-3.1*st.slick)*stiffness):tyre(b.alpha,(20.5-6.5*st.slick)*stiffness,1.28);
     const cap=b.capacity;
-    const brake=parked?cap*.84*Math.abs(u)/Math.max(.35,Math.hypot(u,y)):b.force;
+    // Bearing resistance acts at this contact, never as hydraulic work.
+    const drag=st.competition||b.locked?0:casing?.bearingDrag||0;
+    const brake=parked?cap*.84*Math.abs(u)/Math.max(.35,Math.hypot(u,y)):Math.min(cap,b.force+drag);
     const longitudinal=cap*reserve(local*slack,1);
     if(tc&&Math.abs(drive)>longitudinal){
       if(Math.abs(drive)>longitudinal+1)st.tc=1;
@@ -325,12 +327,21 @@ const Handling=(()=>{
     const retention=1-b.breakaway*(.042+.065*st.slick+.072*hydro);
     b.fy=cap*sideForce*reserve(b.fx,cap)*(parked||b.locked?1:retention);
   }
-  function roadAngles(st,delta,rearDelta){
+  function roadAngles(st,delta,rearDelta,dt,speed){
     const angles=st.roadAngles??=new Array(4);
     const curvature=(Math.tan(delta)-Math.tan(rearDelta))/(st.vehicle?.base??wheelbase);
     for(let i=0;i<4;i++){
       const offset=(st.vehicle?.axles?.[i>>1].half??rotors.track[i>>1])*(i%2?-1:1);
-      angles[i]=Math.atan(Math.tan(i<2?delta:rearDelta)/(1-curvature*offset));
+      const requested=Math.atan(Math.tan(i<2?delta:rearDelta)/(1-curvature*offset));
+      const w=st.casings?.[i];
+      // Each tie rod takes up its own clearance on a change of direction.
+      // Caster recentres a released wheel as it starts to roll.
+      const slack=i<2&&!st.competition&&!((st.missing|st.jammed)&(1<<i))?w?.rodSlack||0:0;
+      let angle=slack?clamp(angles[i]??0,requested-slack,requested+slack):requested;
+      if(slack&&Math.abs(requested)<.0001)
+        angle=blend(angle,requested,1-Math.exp(-dt*8*ramp(speed,0,5)));
+      angles[i]=angle;
+      if(w)w.rodOffset=angle-requested;
     }
   }
   function controller(pad,dead=.08,wheel=0){
@@ -474,7 +485,7 @@ const Handling=(()=>{
     st.lastDelta=lockAngle;
     st.frontAngle=delta;
     st.rearAngle=rearDelta;
-    roadAngles(st,delta,rearDelta);
+    roadAngles(st,delta,rearDelta,dt,speed);
     const cos=Math.cos(delta),sin=Math.sin(delta),cr=Math.cos(rearDelta),sr=Math.sin(rearDelta);
     const mode=modes[st.mode],split=st.fwd||st.rwd?rearShare:blend(rearShare,.9,slide);
     // Axles can straddle a patch of polished ice. Grip falls quickly and

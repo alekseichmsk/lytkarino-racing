@@ -279,3 +279,34 @@ test('120 Hz passage over a generated bowl hits both left wheels in rain and nei
  assert.ok(dry.rims[0]>0&&dry.rims[2]>0&&!dry.rims[1]&&!dry.rims[3]);
  assert.ok(!snow.hits&&!snow.rims.some(Boolean));
 });
+test('exit lip damages one bearing, only front joints wear, towing preserves damage',()=>{
+ for(let i=0;i<4;i++){
+  const {mech}=crossing(i<2?30:-30,i),a=mech.wheels[i];
+  assert.ok(a.bearingWear>.15);assert.equal(a.rodWear>.1,i<2);
+  assert.ok(mech.wheels.every(w=>w===a||w.bearingWear<.001));
+  const wear=a.bearingWear;mech.recover();assert.equal(a.bearingWear,wear);
+  mech.repair();assert.ok(!a.bearingWear&&!a.rodWear&&!a.bearingPlayMm&&!a.rodSlack);
+ }
+ const {mech}=crossing(30,0,.052,r=>r.st.competition=true);
+ assert.ok(mech.wheels.every(w=>!w.bearingWear&&!w.rodWear));
+});
+test('a loose left joint takes up clearance in both directions and recentres while rolling',()=>{
+ const {st,mech,tick}=rig(),a=mech.wheels[0];
+ a.rodWear=1;tick(2,0);
+ for(const sign of [1,-1]){
+  st.steer=sign*.05;tick(1,0);
+  assert.equal(st.roadAngles[0],0);assert.ok(sign*st.roadAngles[1]>.008);
+  assert.ok(sign*a.rodOffset<0&&Math.abs(a.rodOffset)<=a.rodSlack);
+ }
+ st.steer=.4;tick(1,0);assert.ok(st.roadAngles[0]>.03);
+ st.steer=0;tick(1,0);const before=Math.abs(st.roadAngles[0]);tick(15,0);
+ assert.ok(before>0&&Math.abs(st.roadAngles[0])<before*.3);
+ st.competition=true;st.steer=-.05;tick(1,0);
+ assert.ok(!a.rodOffset&&st.roadAngles[0]<-.008);
+});
+test('bearing resistance is local, bounded by contact and does not heat the brake',()=>{
+ const {st,mech,tick}=rig();mech.wheels[0].bearingWear=1;tick(2,0);
+ const [a,b]=st.brakes;
+ assert.ok(a.fx<b.fx-85&&Math.hypot(a.fx,a.fy)<=a.capacity);
+ assert.equal(a.work,0);assert.equal(a.pressure,0);
+});

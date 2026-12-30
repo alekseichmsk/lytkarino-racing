@@ -47,6 +47,8 @@ const VehicleTelemetry=(()=>{
      toeRad:(a.toe||0)+(s.hubs?.[i]?.toe||0),camberRad:(a.camber||0)+(s.hubs?.[i]?.camber||0),
      pitDepthM:w.pitDepth||0,roadHit:s.roadHits?.[i]?{...s.roadHits[i]}:null,
      barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
+     bearingWear:a.bearingWear,bearingPlayMm:a.bearingPlayMm,bearingDragN:a.bearingDrag,bearingNoise:a.bearingNoise,
+     rodWear:i<2?a.rodWear:null,rodSlackRad:i<2?a.rodSlack:null,rodOffsetRad:i<2?a.rodOffset:null,
      innerWear:a.innerWear,centreWear:a.centreWear,outerWear:a.outerWear,leak:a.leak,bulge:a.bulge,puncture:a.puncture,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,

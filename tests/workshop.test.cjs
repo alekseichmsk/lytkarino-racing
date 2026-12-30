@@ -796,3 +796,38 @@ test('legacy brake snapshots keep pad wear, incompatible and partial data never 
   assert.ok(!slot.restore(bad)&&s.brakes[1]===b&&b.wear===.44);
  }
 });
+test('separate bearing and steering jobs survive tyre changes, save and garage switches',()=>{
+ const {s,slot,shop}=garage(),cash=shop.cash;
+ Object.assign(s.casings[0],{bearingWear:.84,rodWear:.76});s.casings[1].bearingWear=.42;
+ assert.ok(slot.save()&&slot.load());
+ const a=s.casings[0];assert.ok(a.bearingPlayMm>2&&a.rodSlack>0);
+ assert.deepEqual(Array.from(shop.faults().filter(f=>f.wheel===0),f=>f.target).sort(),['bearing','rod']);
+ assert.ok(!shop.install('bearing')&&!shop.install('rod')&&shop.raise(1)&&shop.wheel(0));
+ assert.ok(!shop.install('bearing',1)&&shop.install('bearing')&&!shop.install('bearing'));
+ assert.ok(!a.bearingPlayMm&&!a.bearingWear&&a.rodWear===.76&&s.casings[1].bearingWear===.42);
+ assert.equal(shop.cash,cash-3800);
+ assert.ok(shop.install('tyre')&&a.rodWear===.76&&shop.wheel(0)&&shop.raise(0));
+ assert.ok(shop.select(1)&&!s.casings[0].rodWear&&shop.select(0));
+ assert.ok(s.casings[0].rodWear===.76&&!s.casings[0].bearingWear);
+ assert.ok(shop.raise(1)&&shop.wheel(0)&&shop.install('rod')&&!shop.install('rod'));
+ assert.ok(!s.casings[0].rodSlack&&s.casings[1].bearingWear===.42);
+ assert.ok(shop.wheel(0)&&shop.wheel(2)&&!shop.install('rod',2));
+});
+test('a steering tip alone cannot straighten a bent link, arm kit renews it without touching bearing',()=>{
+ const {s,shop}=garage();s.onRoadStrike(0,.9);
+ const a=s.casings[0];Object.assign(a,{bearingWear:.4,rodWear:.5});s.syncGear(a);
+ assert.ok(s.hubs[0].arm||s.hubs[0].tie);
+ assert.ok(!shop.faults().some(f=>f.target==='rod'));
+ assert.ok(shop.raise(1)&&shop.wheel(0)&&!shop.install('rod')&&shop.install('arm'));
+ assert.ok(!a.rodWear&&!a.rodSlack&&a.bearingWear===.4);
+});
+test('legacy cars gain healthy bearings, invalid joint data cannot overwrite a current car',()=>{
+ const {s,slot}=garage(),legacy=slot.snapshot();
+ delete legacy.runningGear;
+ assert.ok(slot.restore(legacy)&&s.casings.every(w=>!w.bearingWear&&!w.rodWear));
+ const a=s.casings[1];a.bearingWear=.42;
+ for(const change of [{rodWear:.1},{bearingWear:1.2},{bearingWear:null},{rodWear:undefined}]){
+  const bad=slot.snapshot();assert.ok(slot.valid(bad));Object.assign(bad.runningGear[2],change);
+  assert.ok(!slot.restore(bad)&&s.casings[1]===a&&a.bearingWear===.42);
+ }
+});

@@ -128,6 +128,12 @@ const MotorAudio=(()=>{
     hubBus?.connect(rubber);engineBus?.connect(exterior);
     const metal=layer(hubBus||rubber,'bandpass',1300,3.1),brakeTone=tone(hubBus||rubber,2210,'sine');
     const discKnock=layer(hubBus||rubber,'bandpass',112,1.6);
+    // Independent sources keep a loaded outer bearing on its own side.
+    const bearings=Array.from({length:4},()=>{
+      const bus=ac.createStereoPanner?.();
+      bus?.connect(rubber);
+      return {...layer(bus||rubber,'bandpass',165,4.7),bus};
+    });
     const fan=layer(dashboard,'lowpass',425,.8),absPump=layer(rubber,'bandpass',150,2);
     const snow=layer(rubber,'bandpass',290,.75);
     // Fixed source pool. A car keeps its pan and oscillator even when
@@ -364,7 +370,7 @@ const MotorAudio=(()=>{
     }
     const state={ac,LP,ready,burst,splash,collision,thunder,boost:0,mix,update,output:cab,
       dashboard,exterior,weather,
-      channels:{fire,pulses,knock,belt,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,brakeTone,discKnock,hubBus,echo,windshield,bonnet,roof,gale,leak}};
+      channels:{fire,pulses,knock,belt,bus,injectors,inverter,transmission,clutch,joint,jointBus,rolling,studs,rubber,powderBed,snow,sweep,city,farRoad,leaves,wash,other:voices[0].engine,voices,flow,wind,seal,flutter,air,sideAir,lift,mount,gearbox,finalDrive,chassis,trim,rubbing,metal,brakeTone,discKnock,bearings,hubBus,echo,windshield,bonnet,roof,gale,leak}};
     const sprayAt=[-1,-1,-1],sides=[-.62,0,.62].map(value=>{
       const bus=value&&ac.createStereoPanner?.();
       if(!bus)return rubber;
@@ -546,6 +552,13 @@ const MotorAudio=(()=>{
         const grind=wheel.metalRub||0;
         grinding=Math.max(grinding,grind);
         const rolling=!wheel.missing&&!wheel.jammed&&wheel.weight!==0&&!b?.locked;
+        const bearing=bearings[i],rpmSpeed=Math.abs(wheel.rim||0);
+        const hum=rolling&&!st.free&&rpmSpeed>.4?st.casings?.[i]?.bearingNoise||0:0;
+        set(bearing.g,hum*(inside?.34:.45),.035);
+        if(hum){
+          set(bearing.f,88+Math.min(740,rpmSpeed*9.6),.045);
+          if(bearing.bus)set(bearing.bus.pan,.68*(left*(i%2?-1:1)+front*(i<2?1:-1)),.055);
+        }
         const pulse=rolling?Math.abs(b?.judder||0):0;
         judder=Math.max(judder,rolling?Math.max(0,b?.judder||0):0);
         const drag=rolling?Math.max(b?.bind||0,b?.seized||0):0;

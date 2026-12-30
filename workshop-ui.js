@@ -116,7 +116,7 @@ const WorkshopUI=(()=>{
    life('Щётки',wx.bladeWear||0);
    return html+'<div class="serviceHint">Для колёс показан минимум по четырём точкам. Прогноз ТО зависит от нагрузки и температуры. Замена доступна после расхода 10% ресурса.</div>';
   }
-  const jobNames={guides:'Обслужить направляющие',bead:'Герметизация борта',align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
+  const jobNames={bearing:'Ступичный подшипник',rod:'Рулевой наконечник',guides:'Обслужить направляющие',bead:'Герметизация борта',align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
    engine:'Силовая установка',bay:'Под капот',motor:'Установка двигателя'};
@@ -143,6 +143,8 @@ const WorkshopUI=(()=>{
      'Тормоз '+Math.round(brake.temperature)+' °C · Износ колодок '+pct(brake.wear))+'</div>';
     if(!(cars[shop.current].drums&&j>=2))html+='<div class="mapReading">Остаток колодок · внутри '+
      pct(1-brake.wear)+' · снаружи '+pct(1-brake.wear+brake.padGap)+'<br>Биение диска '+pct(brake.warp)+' · Загрязнение направляющих '+pct(brake.guide)+'</div>';
+    if(!(s.missing&(1<<j)))html+='<div class="mapReading">Износ подшипника '+pct(tyre.bearingWear)+
+     ' · Люфт '+tyre.bearingPlayMm.toFixed(2).replace('.',',')+' мм'+(j<2?'<br>Износ наконечника '+pct(tyre.rodWear):'')+'</div>';
     const hub=s.hubs[j];
     if(hub?.arm||hub?.toe||hub?.camber){
      const degrees=a=>(a*180/Math.PI).toFixed(1).replace('.',',')+'°';
@@ -253,6 +255,15 @@ const WorkshopUI=(()=>{
     }
     if(!(s.missing&(1<<i)))html+=button('wheel',off?'Поставить колесо':'Снять колесо',!shop.lift?'Поднимите машину':'',!shop.lift);
     html+=quality()+line('Износ шины / колодок / диска',[w.wear,b.wear,b.discWear].map(pct).join(' / '));
+    if(!(s.missing&(1<<i))){
+     html+=line('Подшипник · износ',pct(w.bearingWear))+line('Люфт по ободу',w.bearingPlayMm.toFixed(2).replace('.',',')+' мм');
+     if(w.bearingWear>=.01)html+=buy('bearing','Ступичный подшипник',!off||!shop.lift);
+     if(i<2){
+      html+=line('Наконечник · износ',pct(w.rodWear))+line('Люфт поворота колеса',(w.rodSlack*180/Math.PI).toFixed(2).replace('.',',')+'°');
+      if(w.rodWear>=.01&&!s.hubs[i]?.arm&&!s.hubs[i]?.tie&&!(s.jammed&(1<<i)))
+       html+=buy('rod','Рулевой наконечник',!off||!shop.lift);
+     }
+    }
     if(!spec.drums||i<2){
      html+=line('Остаток колодок','Внутр. '+pct(1-b.wear)+' / наруж. '+pct(1-b.wear+b.padGap));
      html+=line('Биение тормозного диска',pct(b.warp));

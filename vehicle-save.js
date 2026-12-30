@@ -24,6 +24,7 @@ const VehicleSave=(()=>{
     blades:{wear:wx.bladeWear||0,heat:wx.motorHeat||0,damage:wx.linkDamage||0,cutout:!!wx.cutout},weather:wx.w,moisture:s.moisture??0,roadTemp:s.roadTemp??19,care:pick(c,climate),grime:{...c.grime},zones:c.zones.map(z=>({...z})),
     dirt:finish.toArray(),snow:snowRow(pack.body),
     snowPanels:Array.from({length:4},(_,i)=>snowRow(pack.panels?.[i])),
+    runningGear:s.casings.map(w=>pick(w,'bearingWear rodWear')),
     tyres:s.casings.map(t=>pick(t,tyre)),brakes:s.brakes.map(b=>pick(b,brake)),
     fluids:Object.fromEntries(Object.entries(fluids.reservoirs).map(([id,r])=>[id,pick(r,spills)])),
     oilWear:fluids.wear,overheated:!!s.fluidOverheat,diffTemp:s.diffTemp,
@@ -43,6 +44,8 @@ const VehicleSave=(()=>{
   // without changing the parked car if another part of the save is invalid.
   function upgradeWinter(v){
    if(v?.version!==2||!Array.isArray(v.zones)||!v.care)return v;
+   if(!Object.hasOwn(v,'runningGear'))
+    v={...v,runningGear:Array.from({length:4},()=>({bearingWear:0,rodWear:0}))};
    if(Array.isArray(v.brakes)&&v.brakes.every(b=>b&&typeof b==='object'&&
     !brakeParts.split(' ').some(k=>Object.hasOwn(b,k)))){
     v={...v,brakes:v.brakes.map(b=>({...b,padGap:0,warp:0,guide:0}))};
@@ -99,6 +102,7 @@ const VehicleSave=(()=>{
     Number.isInteger(v.environment.snowMode)&&between(v.environment.snowMode,0,3)&&
     Object.values(v.grime).every(unit)&&v.zones.every(z=>fraction(z,'ice water inside fog'))&&v.tyres.every(t=>
      fraction(t,'flat wear studs sidewall '+bands)&&t.wear===Math.max(t.innerWear,t.centreWear,t.outerWear))&&
+    v.runningGear.every((w,i)=>fraction(w,'bearingWear rodWear')&&(i<2||!w.rodWear))&&
     v.brakes.every(b=>fraction(b,'wear discWear wet seized damage '+brakeParts)&&b.padGap<=b.wear)&&
     Object.entries(v.fluids).every(([id,r])=>unit(r.hole)&&between(r.level,0,fluids.reservoirs[id].cap))&&
     fraction(v.care,'mist film side battery humidity')&&between(v.care.blower,0,3)&&
@@ -195,7 +199,8 @@ const VehicleSave=(()=>{
    s.roofSnow=pack.body.snowCover;s.snowPanels=pack.panels;s.roofSlide=wx.roofSlide=0;
    data.zones.forEach((z,i)=>Object.assign(care.c.zones[i],z));
    for(let i=0;i<4;i++){
-    Object.assign(s.casings[i],data.tyres[i]);s.syncTyre?.(s.casings[i]);
+    Object.assign(s.casings[i],data.tyres[i],data.runningGear[i]);
+    s.syncTyre?.(s.casings[i]);s.syncGear?.(s.casings[i]);
     Object.assign(s.brakes[i],data.brakes[i]);
    }
    fluids.restore(data.fluids,data.oilWear);

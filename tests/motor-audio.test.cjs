@@ -424,3 +424,15 @@ test('disc knock, worn pads and caliper drag use the affected corner, stop at re
  st.v=15;st.free=true;b.pressure=b.judder=.5;tick();
  assert.ok(!metal.g.value&&!brakeTone.g.value&&!discKnock.g.value);
 });
+test('bearing channels follow wheel speed, camera and load with no hum at rest or when locked',async()=>{
+ const {st,a,tick}=await fixture(false,true);
+ st.v=15;st.casings=[{bearingNoise:.6},{bearingNoise:.3}];tick();
+ const [l,r,back]=a.channels.bearings,f=l.f.value;
+ assert.ok(l.g.value>r.g.value&&r.g.value>0&&!back.g.value);
+ assert.ok(l.bus.pan.value<0&&r.bus.pan.value>0);
+ st.v=22;tick(false);
+ assert.ok(l.f.value>f&&l.bus.pan.value>0&&r.bus.pan.value<0);
+ st.brakes=[{locked:true}];tick();assert.ok(!l.g.value&&r.g.value);
+ st.brakes=null;st.free=true;tick();assert.ok(!l.g.value&&!r.g.value);
+ st.free=false;st.v=0;tick();assert.ok(!l.g.value&&!r.g.value);
+});

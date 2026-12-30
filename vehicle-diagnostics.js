@@ -59,6 +59,12 @@ const VehicleDiagnostics=(()=>{
    else if(b.wear>.85)issue('pad','Износ колодок '+pct(b.wear),'Торможение слабее','pad',b.wear>=.98);
    if(b.discWear>.85)issue('disc',(drum?'Износ барабана ':'Износ диска ')+pct(b.discWear),'Торможение слабее','disc',b.discWear>=.98);
    if(b.fluidC>190)issue('heat','Жидкость '+Math.round(b.fluidC)+' °C','Падает давление · Дайте тормозам остыть',null,true);
+   if(!(s.missing&(1<<i))){
+    if(w.bearingWear>=.2)issue('bearing','Износ ступичного подшипника '+pct(w.bearingWear),
+     w.bearingPlayMm>.1?'Гул и люфт колеса':'Гул под нагрузкой','bearing',w.bearingWear>.75);
+    if(i<2&&w.rodWear>=.25&&!h?.arm&&!h?.tie&&!(s.jammed&(1<<i)))
+     issue('rod','Люфт рулевого наконечника','Запаздывание при смене направления руля','rod',w.rodWear>.75);
+   }
    if(h?.arm||h?.tie)issue('arm','Деформация рычага или тяги','Нарушены углы установки','arm');
    else if(h?.toe||h?.camber)issue('align','Сбиты углы установки','Увод машины и потеря сцепления','align');
    if(h?.damper)issue('damper','Повреждён амортизатор','Раскачка подвески','damp');

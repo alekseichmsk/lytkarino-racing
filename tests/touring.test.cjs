@@ -176,3 +176,49 @@ test('an exhausted shoulder fails independently and no rubber is lost on a missi
  assert.ok(m.wheels[0].puncture&&m.wheels[0].centreWear<.01);
  assert.equal(m.wheels[1].wear,0);
 });
+test('outer bearing gets louder and wears faster with lateral transfer in either direction',()=>{
+ for(const lat of [-6,6]){
+  const {s,m,run}=fixture();s.alat=lat;
+  for(const a of m.wheels)a.bearingWear=.8;
+  run(100,16);
+  const outer=m.wheels[+(lat>0)],inner=m.wheels[+(lat<0)];
+  assert.ok(outer.bearingNoise>2*inner.bearingNoise&&inner.bearingNoise>0);
+  assert.ok(outer.bearingWear>inner.bearingWear&&outer.rodWear>inner.rodWear);
+  assert.equal(m.wheels[2].rodWear,0);
+  const wear=outer.bearingWear;
+  run(3,0);assert.equal(outer.bearingWear,wear);
+  assert.ok(!outer.bearingNoise&&!outer.bearingDrag&&!outer.bearingToe&&!outer.bearingCamber);
+ }
+});
+test('bearing uses absolute wheel speed, skips blocked and absent wheels and leaves time trials unchanged',()=>{
+ for(const change of [{competition:true},{missing:1},{jammed:1},{brakes:[{locked:true}]},{}]){
+  const {s,m,w,run}=fixture(),a=m.wheels[0];
+  a.bearingWear=.8;w[0].rim=-16;run(10,16);
+  assert.ok(a.bearingNoise&&a.bearingDrag&&a.bearingPlayMm>2);
+  const wear=a.bearingWear;
+  Object.assign(s,change);if(!Object.keys(change).length)w[0].rim=0;
+  run(4,16);
+  assert.equal(a.bearingWear,wear);
+  assert.ok(!a.bearingNoise&&!a.bearingDrag&&!a.bearingCamber&&!a.bearingToe);
+ }
+});
+test('only a low wheel strike damages the corresponding bearing and front joint',()=>{
+ const {m}=fixture(),hit={cx:.87,cz:1.58,nx:-1,nz:0,speed:23};
+ m.crash({...hit,height:1.2});m.crash({...hit,cz:0});
+ assert.ok(m.wheels.every(a=>!a.bearingWear&&!a.rodWear));
+ m.crash(hit);const [a]=m.wheels;
+ assert.ok(a.bearingWear>.3&&a.rodWear>.25&&a.rodSlack);
+ assert.ok(m.wheels.slice(1).every(w=>!w.bearingWear&&!w.rodWear));
+});
+test('one kilometre on a flat road gives the same wear at 30, 60 and 120 Hz with local salt exposure',()=>{
+ for(const hz of [30,60,120]){
+  const {m,s,w}=fixture();s.saltedTyres=[1,0,0,0];
+  for(let i=0;i<hz*40;i++)m.step(1/hz,25,0,w);
+  for(const [i,a] of m.wheels.entries()){
+   const distance=i===0?1500:1000;
+   assert.ok(Math.abs(a.bearingWear-distance/360000)<1e-10);
+   assert.ok(Math.abs(a.rodWear-(i<2?distance/420000:0))<1e-10);
+   assert.ok(!a.bearingPlayMm&&!a.rodSlack&&!a.bearingNoise&&!a.bearingDrag);
+  }
+ }
+});
