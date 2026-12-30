@@ -387,3 +387,18 @@ test('belt squeal requires partial drive, knock tracks RPM and hot oil still his
  st.on=false;tick();assert.ok(!knock.g.value&&leak.g.value>0);
  a.mix.engine=0;tick();assert.equal(leak.g.value,0);
 });
+
+test('road strikes follow each corner once, with a distinct compression knock and no parked repeats',async()=>{
+ const {st,tick,sources}=await fixture(false,true);
+ st.v=22;tick();
+ const at=sources.length;
+ st.roadHits=[{kind:'pit',level:.8},null,null,{kind:'pit',level:.6}];
+ tick();tick();
+ const tones=f=>sources.slice(at).filter(s=>s.to.frequency?.value===f);
+ assert.equal(tones(114).length,1);assert.equal(tones(93).length,1);
+ assert.ok(tones(114)[0].to.to.to.pan.value<0&&tones(93)[0].to.to.to.pan.value>0);
+ st.roadHits[0]={kind:'stop',level:1};tick();
+ assert.equal(tones(184).length,1);assert.equal(tones(872).length,1);
+ st.v=0;st.roadHits[0]={kind:'pit',level:1};tick();st.v=12;tick();
+ assert.equal(tones(114).length,1);
+});

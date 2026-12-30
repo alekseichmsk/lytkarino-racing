@@ -42,7 +42,10 @@ const VehicleTelemetry=(()=>{
    wheels:tyres.wheels.map((w,i)=>{
     const b=s.brakes[i],a=s.casings[i];
     return {wheel:labels[i],cleared:s.clearedTyres?.[i]||0,brine:s.saltedTyres?.[i]||0,steer:s.roadAngles?.[i]||0,omega:w.omega,slip:w.slipRatio,spin:w.spin,
-     lateralBreakaway:b.breakaway,slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
+     lateralBreakaway:b.breakaway,slipAngle:w.slipAngle,radiusM:b.radius,fxN:b.fx,fyN:b.fy,limitN:b.capacity,driveNm:b.driveNm,reactionNm:b.reactionNm,loadN:b.load,travelM:a.y,strokeM:a.stroke,
+     toeRad:(a.toe||0)+(s.hubs?.[i]?.toe||0),camberRad:(a.camber||0)+(s.hubs?.[i]?.camber||0),
+     pitDepthM:w.pitDepth||0,roadHit:s.roadHits?.[i]?{...s.roadHits[i]}:null,
+     barN:a.barN,stopN:a.stopN,bufferN:a.bufferN,road:w.kind,water:s.wheelWater[i],ice:s.wheelIce?.[i]||0,
      sidewall:a.sidewall,hub:s.hubs?.[i]?{...s.hubs[i]}:null,runoutM:a.runout,rub:a.rub,rutM:w.rut,hydro:s.hydro[i],tempC:a.heat,bar:a.pressure,wear:a.wear,flat:a.flat,missing:w.missing,jam:w.jammed,
      brakeC:b.temperature,brakeFluidC:b.fluidC,stabilityN:b.stabilityForce,torqueNm:b.torque,pressure:b.pressure,absRelief:b.relief,abs:b.abs,lock:b.locked,
      brakeDamage:b.damage,padWear:b.wear,discWear:b.discWear,fade:b.fade};

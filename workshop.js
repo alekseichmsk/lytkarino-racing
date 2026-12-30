@@ -34,7 +34,7 @@ const Workshop=(()=>{
   grip:[.978,.954,.987,.985],bias:.595,heat:[4920,3980],pedal:.59,recovery:.97});
  const names=['Переднее левое','Переднее правое','Заднее левое','Заднее правое'];
  const fluidsText={coolant:'Антифриз',oil:'Масло двигателя',brakeA:'Контур ПЛ / ЗП',brakeB:'Контур ПП / ЗЛ',washer:'Омыватель',atf:'Масло КПП',differential:'Масло редуктора',ac:'Хладагент',steering:'Жидкость ГУР',fuel:'Топливо'};
- const prices={tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
+ const prices={align:1200,tyre:5400,rim:6800,arm:4600,damp:7100,pad:1700,disc:3900,caliper:5500,axle:8600,
   clutch:12500,gearbox:32000,shaft:11000,exhaust:5500,blades:1300,heater:300,engine:65000,tow:1500,fill:2600};
  // Group contacts by the struck zone. Several hits in one zone are
  // one job, even when they have separate rows in the damage history.
@@ -158,13 +158,16 @@ const Workshop=(()=>{
    if(z<-1.3&&Math.abs(x)<.92&&e.speed>9&&(e.height??.62)<1.15&&!s.vehicle?.ev){
     parts.exhaust=Math.min(1,parts.exhaust+(e.speed-9)/24);s.exhaustDamage=parts.exhaust;
    }
-   for(let i=0;i<4;i++){
-    const h=s.hubs?.[i];
-    if(h?.rim||(s.missing&(1<<i)))parts.fixed[i]&=~1;
-    if(h?.arm||(s.jammed&(1<<i)))parts.fixed[i]&=~2;
-    if(h?.damper)parts.fixed[i]&=~4;
-   }
+   for(let i=0;i<4;i++)wheelDamage(i);
   }
+  // A new strike supersedes any previous repair replayed on load.
+  function wheelDamage(i){
+   const h=s.hubs?.[i];
+   if(h?.rim||(s.missing&(1<<i)))parts.fixed[i]&=~1;
+   if(h?.arm||h?.toe||h?.camber||(s.jammed&(1<<i)))parts.fixed[i]&=~2;
+   if(h?.damper)parts.fixed[i]&=~4;
+  }
+  s.onWheelDamage=wheelDamage;
   function step(dt,competition){
    s.vehicle=competition||!current?null:cars[current];
    s.maintenance=competition?null:parts.log;
@@ -250,6 +253,11 @@ const Workshop=(()=>{
    return !trialBackup&&!s.competition&&!s.crank&&!lift&&off<0&&!s.engineOut&&
     (!s.free||s.onRoof)&&Math.hypot(s.vx,s.vz)<.15&&Math.hypot(s.v,s.vl)<.15;
   }
+  function canAlign(i){
+   const h=s.hubs?.[i];
+   return !!(h&&(h.toe||h.camber)&&!h.arm&&!h.tie&&!s.missing&&!s.jammed&&
+    !lift&&off<0&&!s.engineOut&&available());
+  }
   function install(id,i=0,tier=1){
    const cost=price(id,tier),d=s.mechanics;
    if(!int(i,3)||!int(tier,2)||wallet<cost)return false;
@@ -273,6 +281,9 @@ const Workshop=(()=>{
      break;
     }
     case 'tyre':Object.assign(w,{puncture:false,sidewall:0,wear:0,flat:0,pressure:2.4,tread:1,studs:1});g[0]=tier;break;
+    case 'align':
+     if(!canAlign(i))return false;
+     axle.restoreWheel(i,8);break;
     case 'rim':restore(1);off=i;break;
     case 'arm':restore(2);g[1]=tier;break;
     case 'damp':restore(4);g[2]=tier;break;
@@ -427,7 +438,7 @@ const Workshop=(()=>{
    restore(v.car);s.lastHit=v.lastHit;if(stains)stains.restore(v.marks);
    s.on=v.on&&fluids.canStart();s.epb=!s.on;
   }
-  return {advance,serviceReport,bodyJobs,hit,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
+  return {advance,serviceReport,bodyJobs,hit,canAlign,canTow,noteImpact,get impacts(){return impacts;},step,save,resume,backgroundSave,get pendingCar(){return pendingCar;},select,install,raise,wheel,motor,price,faults,damageMap,repaired,removed,stow,startTrial,endTrial,
    record:()=>({car:snapshot(false),...trip()}),
    valid:(v,data)=>{
     const sim={...data};delete sim.garage;

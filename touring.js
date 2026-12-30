@@ -25,7 +25,11 @@ const Touring=(()=>{
    ride.vy=ride.y=ride.bank=ride.pitch=0;
    Object.assign(s,{free:false,onRoof:false,roll:0,air:0,lift:0,rollover:false,landing:null,
     slow:0,bag:0,bodyBank:0,bodyPitch:0,bankRate:0,pitchRate:0,kerb:null,kerbHits:null});
-   for(const w of wheels)w.y=w.v=w.stroke=w.bump=w.height=w.rate=0;
+   s.roadHits=[null,null,null,null];
+   for(const w of wheels){
+    w.y=w.v=w.stroke=w.bump=w.height=w.rate=w.dip=w.toe=w.camber=0;
+    w.exiting=w.atStop=false;
+   }
   }
   function repair(){
    recover();
@@ -41,6 +45,22 @@ const Touring=(()=>{
   // Four 53 kg wheel assemblies couple the road to a 2208 kg sprung body.
   const ride={y:0,pitch:0,bank:0,vy:0};
   let vy=0,vp=0,vb=0,flight=0,elapsed=0,flutter=0;
+  // The exit lip loads the unsprung mass once. A swept sample may
+  // contain the whole depression even if the endpoints were level.
+  function strike(i,kind,speed,depth){
+   const a=wheels[i],pit=kind==='pit';
+   const soft=sat((2.4-a.pressure)/.9),mass=s.vehicle?.mass||2420;
+   const severity=(pit?depth*speed:speed/12)*(1+.48*soft)*Math.sqrt((s.mass||mass)/mass);
+   s.roadHits[i]={kind,age:0,speed,depth,level:sat(severity/.95)};
+   if(pit)a.v+=.8*Math.sqrt(19.62*depth)*sat(speed/18);
+   const k=sat((severity-1.18)/1.1);
+   if(!k||s.competition||s.jammed&(1<<i))return;
+   if(pit){
+    a.sidewall=sat(a.sidewall+k*(.10+.15*soft));
+    if(a.sidewall>.9)a.puncture=true;
+   }
+   s.onRoadStrike?.(i,k);
+  }
   function vertical(dt,speed,tyres){
    const count=Math.ceil(dt*240),h=dt/count;
    const damping=[.89,1,1.13][s.mode]??1;
@@ -52,7 +72,8 @@ const Touring=(()=>{
    const rollI=1420*sprung/2208*(.72+.28*(cg/.56)**2);
    const pitchI=4500*sprung/2208*(base/2.975)**2+Math.abs(s.payloadMoment||0)*.65;
    const barScale=Math.sqrt(car?.spring??1);
-   const rollDamping=(1950+650*sat(speed/30))*viscous*rollI/1420;
+   const lost=s.hubs?.reduce((sum,hub)=>sum+(hub?.damper||0),0)||0;
+   const rollDamping=(1950+650*sat(speed/30))*viscous*rollI/1420*(1-.68*lost/4);
    let shock=0;
    for(let j=0;j<count;j++){
     const free=flight>0||Math.cos(roll)<.86;
@@ -84,7 +105,16 @@ const Touring=(()=>{
      const excess=Math.max(0,Math.abs(stroke)-(stroke>0?.08:.099));
      a.stopN=Math.sign(stroke)*excess*(52000+Math.min(.065,excess)*2300000);
      const hub=s.hubs?.[i];
-     const rate=(closing>0?3070:4380)*(s.vehicle?.damping??1)*(s.competition?1:1+.12*((s.upgrades?.[i]?.[2]??1)-1))*viscous*(1-.68*(hub?.damper||0));
+     // Hysteresis prevents repeated knocks while resting on the buffer.
+     if(stroke<.055)a.atStop=false;
+     if(stroke>.08&&!a.atStop){
+      a.atStop=true;
+      if(!free&&closing>.25&&speed>1&&!(s.missing&(1<<i))){
+       s.roadHits[i]={kind:'stop',age:0,speed,depth:stroke,level:sat(.3+closing*.32)};
+      }
+     }
+     const rebound=sat((-stroke-.069)/.03);
+     const rate=(closing>0?3070:4380*(1+.4*rebound*rebound))*(s.vehicle?.damping??1)*(s.competition?1:1+.12*((s.upgrades?.[i]?.[2]??1)-1))*viscous*(1-.68*(hub?.damper||0));
      const damper=rate*closing*(.64+.36/(1+Math.max(0,Math.abs(closing)-.4)*1.4));
      // Hydraulic cushion over the last 25 mm before the compression stop.
      // It only absorbs energy on compression, never holds a static load.
@@ -203,8 +233,22 @@ const Touring=(()=>{
    const hits=s.kerbHits;
    for(let i=0;i<4;i++){
     const impact=hits?.[i]||(s.kerb?.i===i?s.kerb.impact:0);
-    if(!impact||s.free)continue;
-    const a=wheels[i];
+    const a=wheels[i],t=tyres[i],last=s.roadHits[i];
+    if(last&&(last.age+=dt)>.18)s.roadHits[i]=null;
+    if(s.free||flight||t.pitJump||s.missing&(1<<i)){
+     a.dip=0;a.exiting=false;s.roadHits[i]=null;continue;
+    }
+    if(!impact){
+     const depth=t.pitDepth||0;
+     if(depth<.003)a.exiting=false;
+     if(v<1.5||a.exiting)a.dip=0;
+     else if(a.dip>.009&&depth<a.dip*.45){
+      strike(i,'pit',v,a.dip);a.dip=0;a.exiting=depth>=.003;
+     }else a.dip=Math.max(a.dip,depth);
+     continue;
+    }
+    a.dip=0;
+    strike(i,'kerb',impact,0);
     a.bump=1;a.height=Math.min(.112,.044+impact*.004);a.rate=Math.min(16,6+impact*.76);
     // A sharp kerb can bruise the sidewall without an instant blowout.
     const pinch=sat((impact-7)/12)*(.22+.56*sat((2.5-a.pressure)/1.4));
@@ -225,6 +269,7 @@ const Touring=(()=>{
     s.contactLoad[i]=t.missing||t.jammed?0:w.load;
     const hub=s.hubs?.[i];
     w.rub=0;
+    if(t.missing||t.jammed)w.toe=w.camber=0;
     if(!t.missing&&!s.free){
      s.suspensionNoise=Math.max(s.suspensionNoise,sat((Math.abs(w.closing)-.09)*.76+Math.abs(w.stopN)/4800));
      s.wheelVibration=Math.max(s.wheelVibration,Math.abs(w.runout)/.012);

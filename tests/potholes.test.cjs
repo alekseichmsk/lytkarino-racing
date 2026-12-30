@@ -43,16 +43,17 @@ test('water fills a bowl from below, one splash fires on entry, snow supports th
   const {pits,candidates}=fixture(),p=candidates[0],w={x:p.x,z:p.z,sf:0,depth:0};
   pits.tick(p,0,.1,0,0);pits.wheel(w);
   assert.equal(w.pool,0);assert.ok(w.roadY<-.01);
+  const dry=w.pitDepth;assert.ok(dry>.01);
   pits.tick(p,2,2,2,0);pits.wheel(w);
   assert.ok(w.pool>0&&w.splash>0);
   assert.ok(pits.pool(p.x,p.z)>pits.pool(p.x,p.z+.75*p.rz));
   const before=w.pool;
   w.splash=0;
   pits.tick(p,2,6,2,0);pits.wheel(w);
-  assert.ok(w.pool>before);assert.equal(w.splash,0);
+  assert.equal(w.pitDepth,dry);assert.ok(w.pool>before);assert.equal(w.splash,0);
   w.x+=3;pits.wheel(w);w.x-=3;pits.wheel(w);assert.ok(w.splash>0);
   pits.tick(p,3,1,0,.135);pits.wheel(w);
-  assert.equal(w.pool,0);assert.ok(Math.abs(w.roadY)<.0001);
+  assert.equal(w.pitDepth,0);assert.equal(w.pool,0);assert.ok(Math.abs(w.roadY)<.0001);
 });
 test('a fast crossing registers a short dip and one burst between physics poses',()=>{
   const {pits,candidates}=fixture(),p=candidates[0];
@@ -61,8 +62,8 @@ test('a fast crossing registers a short dip and one burst between physics poses'
   pits.wheel(wheel);
   wheel.z+=2.1;pits.wheel(wheel);
   assert.equal(wheel.pool,0);
-  assert.ok(wheel.splash>.01&&wheel.roadY<-.01);
-  wheel.splash=0;wheel.z-=8;pits.wheel(wheel);
+  assert.ok(wheel.splash>.01&&wheel.roadY<-.01&&wheel.pitDepth>.01&&!wheel.pitJump);
+  wheel.splash=0;wheel.z-=8;pits.wheel(wheel);assert.ok(wheel.pitJump);
   assert.equal(wheel.splash,0);
   pits.tick(p,3,1,0,.129);
   wheel.z=p.z;pits.wheel(wheel);
@@ -74,7 +75,7 @@ test('water freezes inside the same basin, supports the tyre and thaws after war
  const before=pits.fill.x;assert.ok(before>.97);
  pits.advance({roadTemp:-12},4,30,0);pits.wheel(wheel);
  assert.ok(Math.abs(pits.fill.x+pits.fill.z-before)<1e-6);
- assert.ok(pits.glaze(p.x,p.z)>.85&&Math.abs(wheel.roadY)<.002&&wheel.pool<.001);
+ assert.ok(pits.glaze(p.x,p.z)>.85&&wheel.pitDepth<.002&&Math.abs(wheel.roadY)<.002&&wheel.pool<.001);
  assert.equal(pits.glaze(p.x+2,p.z),0);
  pits.advance({roadTemp:12},0,6,0);
  assert.ok(pits.fill.z<.5&&pits.pool(p.x,p.z)>.1);

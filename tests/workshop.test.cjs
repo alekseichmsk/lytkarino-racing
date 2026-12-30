@@ -668,3 +668,23 @@ test('per-car mileage and service records survive manual save, garage reload and
  delete copy.garage.car.parts.log;data.set(key,JSON.stringify(copy));
  assert.ok(slot.load());assert.equal(s.maintenance.metres,0);assert.ok(shop.save());
 });
+
+test('road damage survives earlier repairs, alignment is a separate ground-only job',()=>{
+ const {s,shop,slot}=garage();
+ s.onRoadStrike(0,.85);
+ assert.ok(!shop.canAlign(0)&&!shop.install('align',0));
+ assert.ok(shop.raise(1)&&shop.wheel(0)&&shop.install('arm')&&shop.install('rim')&&shop.install('damp'));
+ assert.ok(shop.wheel(0)&&shop.raise(0)&&!s.hubs[0]);
+ s.onRoadStrike(0,.42);
+ assert.ok(slot.save()&&slot.load());
+ assert.ok(shop.faults().some(f=>f.wheel===0&&f.target==='align'));
+ assert.ok(s.hubs[0].rim&&s.hubs[0].damper&&s.hubs[0].toe);
+ assert.ok(shop.raise(1)&&!shop.install('align')&&shop.wheel(0)&&shop.install('rim'));
+ assert.ok(!s.hubs[0].rim&&s.hubs[0].toe&&shop.wheel(0)&&shop.raise(0));
+ const cash=shop.cash;
+ assert.ok(!shop.install('align',1)&&shop.install('align')&&!shop.install('align'));
+ assert.equal(shop.cash,cash-1200);
+ assert.ok(slot.save()&&slot.load());
+ assert.ok(!s.hubs[0].toe&&!s.hubs[0].camber&&s.hubs[0].damper);
+ assert.ok(!shop.faults().some(f=>f.target==='align'));
+});

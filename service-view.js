@@ -200,7 +200,7 @@ const ServiceView=(()=>{
      const wheel=model.wheels[i];wheel.visible=!shop.removed(i);
      const h=s.hubs[i],pivot=wheel.userData.pivot;
      wheel.position.set(pivot.x+(h?.dx||0),pivot.y+(s.casings[i]?.y||0),pivot.z+(h?.dz||0));
-     wheel.rotation.y=(s.roadAngles?.[i]||0)+(h?.toe||0);
+     wheel.rotation.y=(s.roadAngles?.[i]||0)+(h?.toe||0)+(s.casings?.[i]?.toe||0);
      wheel.rotation.x=XM.wheels?.[i]?.sp.rotation.x||0;
      wheel.rotation.z=(h?.camber||0)+(s.casings[i]?.camber||0);
     }

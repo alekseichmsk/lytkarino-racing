@@ -32,7 +32,7 @@ function rig(){
       set.update(st,0,dt,()=>0,()=>0);
     }
   }
-  return {st,mech,damage,wheels:set.wheels,strike,tick};
+  return {st,mech,damage,set,wheels:set.wheels,strike,tick};
 }
 
 test('each hard hub impact locks only the loaded wheel and shifts its contact patch until repair',()=>{
@@ -51,7 +51,11 @@ test('each hard hub impact locks only the loaded wheel and shifts its contact pa
     if(i>=2){st.thr=1;tick(30);assert.ok(st.rearBias*side<0);}
     mech.repair();damage.repair();tick(2);
     assert.equal(st.jammed+st.jamDrag+st.jamYaw+st.pull+st.bendDrag,0);
-    assert.ok(!st.hubs[i]&&!w.jammed&&w.rim===18&&w.x===w.offset&&w.z===w.axle);
+    assert.ok(!st.hubs[i]&&!w.jammed&&w.x===w.offset&&w.z===w.axle);
+    // Even a healthy suspension toes in slightly over textured asphalt.
+    assert.equal(w.heading,mech.wheels[i].toe);
+    assert.equal(w.rim,18*Math.cos(w.heading));
+    assert.ok(w.rim>17.999);
   }
 });
 
@@ -178,4 +182,100 @@ test('a seized wheel uses grip on its own side and axle, including in reverse',(
   assert.ok(dry.yaw*side>slick.yaw*side&&slick.yaw*side>0);
   assert.ok(dry.reverse*side<slick.reverse*side);
  }
+});
+
+function crossing(v,i=0,depth=.052,setup=()=>{}){
+  const r=rig(),t=r.wheels[i];
+  r.st.v=v;setup(r);
+  t.pitDepth=depth;t.roadY=-depth;r.tick(2);
+  t.pitDepth=t.roadY=0;r.tick(1);
+  return r;
+}
+test('a deep exit lip loads only the crossing wheel in either direction and a soft tyre is more vulnerable',()=>{
+  for(let i=0;i<4;i++){
+    const {st,tick,mech,damage}=crossing(i<2?30:-30,i);
+    assert.equal(st.roadHits[i].kind,'pit');
+    assert.equal(st.hubs.filter(Boolean).length,1);
+    const h=st.hubs[i],side=i%2?-1:1;
+    assert.ok(h.rim>0&&h.toe*side>0&&h.camber*side>0&&h.damper>0&&!h.arm);
+    assert.ok(!st.jammed&&!st.missing&&mech.wheels[i].sidewall>0);
+    tick(14);assert.ok(!st.roadHits.some(Boolean));
+    mech.recover();assert.equal(st.hubs[i],h);
+    damage.repair();mech.repair();assert.ok(!st.hubs.some(Boolean));
+  }
+  const slow=crossing(18),soft=crossing(18,0,.052,r=>r.mech.wheels[0].flat=.28);
+  assert.ok(slow.st.roadHits[0]&&!slow.st.hubs[0]&&soft.st.hubs[0]?.rim>0);
+  assert.ok(!crossing(30,0,.022).st.hubs[0]);
+  assert.ok(crossing(30,0,.052,r=>r.st.mass=2850).st.hubs[0].rim>crossing(30).st.hubs[0].rim);
+});
+test('no phantom pothole strike at rest, in flight, after teleportation, or on a missing wheel',()=>{
+  for(const setup of [r=>r.st.missing=1,r=>r.wheels[0].pitJump=true,r=>r.st.v=0]){
+    const {st}=crossing(30,0,.052,setup);assert.ok(!st.hubs[0]&&!st.roadHits[0]);
+  }
+  const {wheels,st,tick}=rig();st.v=33;wheels[0].pitDepth=.052;tick(1);
+  st.free=true;wheels[0].pitDepth=0;tick(1);assert.ok(!st.roadHits[0]&&!st.hubs[0]);
+  const trial=crossing(32,0,.052,r=>r.st.competition=true);
+  assert.ok(trial.st.roadHits[0]&&!trial.st.hubs[0]&&!trial.mech.wheels[0].sidewall);
+});
+test('one lip event per wheel down a long taper, distinct events on the next hole',()=>{
+  const {st,tick,wheels}=rig();
+  for(const depth of [.052,.044,.021,.019,.014,.007,0]){
+    wheels[1].pitDepth=depth;tick(1);
+  }
+  assert.equal(st.roadHits[1].depth,.052);
+  const first=st.roadHits[1];wheels[1].pitDepth=.04;tick(1);wheels[1].pitDepth=0;tick(1);
+  assert.notEqual(st.roadHits[1],first);
+});
+test('a compression stop gives one knock, a hard kerb can damage a rim without trapping the wheel',()=>{
+  const {st,tick,mech}=rig(),a=mech.wheels[0];
+  a.y=.083;a.v=1;tick(1);
+  const hit=st.roadHits[0];assert.equal(hit.kind,'stop');assert.ok(!st.hubs[0]);
+  a.y=.086;a.v=1;tick(1);assert.equal(st.roadHits[0],hit);
+  mech.recover();assert.ok(!st.roadHits.some(Boolean));
+  st.kerbHits=[0,0,0,23];tick(1);assert.equal(st.roadHits[3].kind,'kerb');
+  assert.ok(st.hubs[3].arm>0&&st.hubs[3].rim>0&&!st.jammed&&!st.missing);
+});
+
+function sway(damper){
+ const {mech,tick,wheels,st}=rig();
+ if(damper)st.hubs[0]={damper};
+ wheels[0].roadY=.06;tick(4);wheels[0].roadY=0;
+ let acc=0,peak=0;
+ for(let j=0;j<120;j++){
+  tick(1);peak=Math.max(peak,Math.abs(mech.ride.bank));
+  if(j>10)acc+=mech.ride.bank**2;
+ }
+ return {acc,peak,end:Math.abs(mech.ride.bank)};
+}
+test('a worn damper leaves more residual body roll after the same single-wheel bump',()=>{
+ const fresh=sway(0),worn=sway(.8);
+ assert.ok(worn.acc>fresh.acc*1.15);
+ for(const r of [fresh,worn])assert.ok(r.end<r.peak*.15);
+});
+
+const {Potholes,RoadSpace}=runInNewContext(['graphics','roads','potholes'].map(n=>readFileSync(require.resolve('../'+n+'.js'),'utf8')).join('\n')+'\n({Potholes,RoadSpace})',{Math});
+function roadRun(weather,v){
+ const road=RoadSpace.index([{w:10,p:[[-70,0],[70,0]]}]);
+ const pits=Potholes.create(T,new T.Scene(),road,new T.MeshStandardMaterial(),{});
+ const candidates=[];
+ for(let i=-8;i<=7;i++)for(let j=-1;j<=0;j++){
+   const p=pits.layout.cell(i,j);if(p)candidates.push(p);
+ }
+ const p=candidates.sort((a,b)=>b.depth-a.depth)[0];
+ pits.tick(p,weather,12,weather===2?2:0,weather===3?.135:0);
+ const {st,mech,set}=rig(),events=new Set();
+ Object.assign(st,{v,x:p.x-.838,z:p.z-3});
+ for(let j=0;j<Math.ceil(6/v*120);j++){
+  mech.step(1/120,v,weather,set.wheels);
+  set.update(st,weather,1/120,()=>0,()=>0,0,null,pits);
+  st.z+=v/120;
+  if(st.roadHits[0])events.add(st.roadHits[0]);
+ }
+ return {hits:events.size,rims:st.hubs.map(h=>h?.rim||0)};
+}
+test('120 Hz passage over a generated bowl hits both left wheels in rain and neither on deep snow',()=>{
+ const dry=roadRun(0,31),wet=roadRun(2,31),snow=roadRun(3,31);
+ assert.equal(dry.hits,1);assert.deepEqual(dry,wet);
+ assert.ok(dry.rims[0]>0&&dry.rims[2]>0&&!dry.rims[1]&&!dry.rims[3]);
+ assert.ok(!snow.hits&&!snow.rims.some(Boolean));
 });

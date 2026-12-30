@@ -369,7 +369,8 @@ const MotorAudio=(()=>{
       if(!bus)return rubber;
       bus.pan.value=value;bus.connect(rubber);return bus;
     });
-    let dropIn=0,pressure=0,vent=0,lastPit=0,snowPlume=0;
+    const heard=[null,null,null,null];
+    let dropIn=0,pressure=0,vent=0,snowPlume=0;
     // The flash is visible immediately. Measure the delay from the bolt
     // to the listener, then send one crack and two low tails to weather.
     function thunder(x,z,st,inside,t=ac.currentTime){
@@ -622,12 +623,11 @@ const MotorAudio=(()=>{
       set(gale.f,274+245*(st.blizzard||0)+73*Math.sin(clock*2.4),.1);
       // Studs follow wheel rotation, even in a burnout. A locked wheel
       // scrapes instead. Snow masks the individual metal impacts.
-      let studSpeed=0,pit=0;
+      let studSpeed=0;
       for(const wheel of wheels.wheels){
         if(wheel.missing||wheel.weight===0||st.free)continue;
         if(wheel.kind<2||wheel.kind===5||wheel.kind===6||wheel.kind===9)
           studSpeed+=.25*Math.abs(wheel.rim)*(wheel.kind===9?.48:wheel.kind>=5?.74:1);
-        pit=Math.max(pit,wheel.holeDepth||0);
       }
       set(studs.g,st.studs ? .38*clamp(studSpeed/7):0,.023);
       set(studs.rate,.39+Math.min(1.7,studSpeed*.055));
@@ -646,8 +646,20 @@ const MotorAudio=(()=>{
       set(snow.f,155+185*pace+66*(1-powder)+70*rut-45*wetSnow,.11);
       set(sweep.g,(roll*(.025+.069*pace+.045*polish+.15*wetSnow)+.12*slip+.09*sideSlip)*(1-.36*powder),.095);
       set(sweep.f,640+540*pace+275*slip-201*powder+220*polish,.12);
-      if(pit>.012&&lastPit<=.012&&sp>1.5)burst(139,.9,.16,.57*clamp(pit/.048)*clamp(sp/8)*(1-.82*a1[8]*powder),rubber,t);
-      lastPit=pit;
+      // Physics can run several steps between audio updates. Consume each
+      // corner independently, even when both axles cross the same hole.
+      for(let i=0;i<4;i++){
+        const hit=st.roadHits?.[i];
+        if(!hit||heard[i]===hit)continue;
+        heard[i]=hit;
+        if(st.free||sp<1||st.missing&(1<<i))continue;
+        const pan=left*(i%2?-1:1)+front*(i<2?1:-1);
+        const bus=sides[pan<-.25?0:pan>.25?2:1],stop=hit.kind==='stop';
+        const gain=hit.level*(inside?.72:1)*(1-.82*a1[8]*powder);
+        burst(stop?184:i<2?114:93,1.1,stop?.105:.17,.51*gain,bus,t);
+        if(stop||hit.kind==='kerb'||st.hubs?.[i]?.rim>.15)
+          burst(stop?872:487,1.7,.074,(stop?.29:.15)*gain,bus,t+.014);
+      }
       nearby(traffic,st,inside,life,clamp(Math.max(wet,wheels.wet||0,wx.w===2?1:wx.w===1?.45:0)),openL,openR,set);
       const rainLevel=wx.liquidRate??(st.rainfall??wx.rainLevel??(wx.w===1||wx.w===2?wx.w:0))*(wx.exposure??1);
       const wake=clamp((wx.roadSpray?.mist||0)/Math.max(.008,dt));

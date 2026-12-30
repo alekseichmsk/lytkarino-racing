@@ -116,7 +116,7 @@ const WorkshopUI=(()=>{
    life('Щётки',wx.bladeWear||0);
    return html+'<div class="serviceHint">Для колёс показан минимум по четырём точкам. Прогноз ТО зависит от нагрузки и температуры. Замена доступна после расхода 10% ресурса.</div>';
   }
-  const jobNames={oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
+  const jobNames={align:'Развал-схождение',oilChange:'Плановое ТО',gearChange:'Плановое ТО',coolantChange:'Плановое ТО',arm:'Рычаг и тяга',rim:'Колёсный диск',tyre:'Шина',pad:'Колодки',
    caliper:'Тормоз и датчик',axle:'Полуось',damp:'Амортизатор',gearbox:'Трансмиссия',clutch:'Сцепление',
    shaft:'Кардан',body:'Кузов и свет',heater:'Разморозить',blades:'Щётки и трапеция',exhaust:'Выпуск',
    engine:'Силовая установка',bay:'Под капот',motor:'Установка двигателя'};
@@ -142,9 +142,9 @@ const WorkshopUI=(()=>{
     html+='<div class="mapReading">'+(s.missing&(1<<j)?'Колесо отсутствует':tyre.pressure.toFixed(1).replace('.',',')+' бар · '+
      'Тормоз '+Math.round(brake.temperature)+' °C · Колодки '+pct(brake.wear))+'</div>';
     const hub=s.hubs[j];
-    if(hub?.arm){
+    if(hub?.arm||hub?.toe||hub?.camber){
      const degrees=a=>(a*180/Math.PI).toFixed(1).replace('.',',')+'°';
-     html+='<div class="mapReading">Смещение внутрь '+Math.round(hub.inset*1000)+' мм · Схождение '+
+     html+='<div class="mapReading">'+(hub.inset?'Смещение внутрь '+Math.round(hub.inset*1000)+' мм · ':'')+'Схождение '+
       degrees(hub.toe)+' · Развал '+degrees(hub.camber)+'</div>';
     }
    }
@@ -191,7 +191,7 @@ const WorkshopUI=(()=>{
    if(item){
     item.scrollIntoView({block:'nearest'});
    }
-   say(tab===1?'Поднимите машину и снимите колесо · '+names[i]:
+   say(id==='align'?(shop.canAlign(i)?'Развал-схождение · ':'Все колёса на земле · ')+names[i]:tab===1?'Поднимите машину и снимите колесо · '+names[i]:
     Workshop.isBody(id)?shop.lift?'Опустите машину на землю':'Выбрано · '+f.part:tab===2&&id!=='blades'?'Используйте подъёмник':'Выбрано · '+f.part);
   }
   function show(reset=false){
@@ -231,6 +231,15 @@ const WorkshopUI=(()=>{
    }else if(tab===1){
     html+=stand()+'<div class="row">'+['ПЛ','ПП','ЗЛ','ЗП'].map((n,j)=>button('w'+j,n,'',shop.off>=0&&shop.off!==j,i===j)).join('')+'</div>';
     html+=line(wheel,w.pressure.toFixed(1)+' бар');
+    if(!(s.missing&(1<<i))){
+     const hub=s.hubs?.[i],deg=a=>((a||0)*180/Math.PI).toFixed(2).replace('.',',')+'°';
+     html+=line('Отклонение развала',deg(hub?.camber))+line('Отклонение схождения',deg(hub?.toe));
+     if(hub?.arm||hub?.tie)html+=line('Развал-схождение','Сначала замените рычаг');
+     else if(hub?.camber||hub?.toe){
+      if(!shop.canAlign(i))html+=line('Для регулировки','Все колёса на земле');
+      html+=buy('align','Развал-схождение',!shop.canAlign(i));
+     }
+    }
     if(!(s.missing&(1<<i)))html+=button('wheel',off?'Поставить колесо':'Снять колесо',!shop.lift?'Поднимите машину':'',!shop.lift);
     html+=quality()+line('Износ шины / колодок / диска',[w.wear,b.wear,b.discWear].map(pct).join(' / '));
     for(const [id,title] of [['tyre','Шина'],['rim','Колёсный диск'],['pad',spec.drums&&i>=2?'Барабанные колодки':'Колодки'],['disc',spec.drums&&i>=2?'Барабан':'Тормозной диск'],['caliper',spec.drums&&i>=2?'Цилиндр и датчик ABS':'Суппорт и датчик ABS'],['arm','Рычаг и тяга'],['damp','Амортизатор'],['axle','Полуось']])html+=buy(id,title,!off||!shop.lift);

@@ -297,7 +297,9 @@ const Potholes=(()=>{
       const h=t.sf===0?holes.sample(t.x,t.z):0;
       const track=t.rut=t.sf===0?rut(t.x,t.z):0;
       const patch=t.sf===0?(road.wear?.(t.x,t.z)||0):0;
-      t.roadY=patch*clamp(1-fill.y/.015)-Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)),track*(1-fill.z)-fill.y);
+      // Water splashes but only snow and solid ice support a tyre.
+      t.pitDepth=Math.max(0,h-Math.max(fill.y,solid(t.x,t.z)));
+      t.roadY=patch*clamp(1-fill.y/.015)-Math.max(t.pitDepth,track*(1-fill.z)-fill.y);
       const roof=road.roof?.(t.x,t.z);
       if(track>0&&!roof){
         const d=clamp((track*fill.x-fill.y)/.036);
@@ -308,12 +310,15 @@ const Potholes=(()=>{
       const now=h&&!roof?liquid(t.x,t.z):0;
       // Preserve brief impacts between updates at motorway speeds.
       const dx=t.x-t.lastPitX,dz=t.z-t.lastPitZ,d2=dx*dx+dz*dz;
+      t.pitJump=d2>=9;
       if(d2>.036&&d2<9&&t.sf===0&&!t.missing){
         const steps=Math.ceil(Math.sqrt(d2)/.17);
         for(let i=1;i<steps;i++){
           const x=t.lastPitX+dx*i/steps,z=t.lastPitZ+dz*i/steps;
           const dip=holes.sample(x,z);
-          t.roadY=Math.min(t.roadY,Math.max(fill.y,solid(x,z))-dip);
+          const effective=dip-Math.max(fill.y,solid(x,z));
+          t.pitDepth=Math.max(t.pitDepth,effective);
+          t.roadY=Math.min(t.roadY,-effective);
           if(fill.y>0&&dip>.006&&h<=.006&&!(t.previousDip>.006))t.snowKick=Math.min(dip,fill.y);
           if(fill.x>0&&!(t.pool>.004)){
             const depth=road.roof?.(x,z)?0:liquid(x,z);if(!traces&&depth>.004&&!(t.splash>.004))ripple(x,z,depth);

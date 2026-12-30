@@ -107,6 +107,21 @@ const CarDamage=(()=>{
     const mounts=st.mounts={nose:0,tail:0,hood:0,hatch:0,doorL:0,doorR:0};
     const loose=[];
     st.openPanes=st.brokenWindow=st.jammed=st.looseness=st.mountTravel=st.rattle=0;
+    // Vertical impacts can buckle a rim or disturb alignment without
+    // applying the lateral crash impulse that traps or tears off a wheel.
+    st.onRoadStrike=(i,k)=>{
+      if(!(k>0)||st.competition||st.free||(st.missing|st.jammed)&(1<<i))return;
+      const h=hubs[i]??={inset:0,setback:0,tie:0,damper:0,rim:0,arm:0,dx:0,dz:0,camber:0,toe:0,sag:0};
+      const side=i%2?-1:1;
+      const add=(value,amount)=>Math.min(1,Math.hypot(value,Math.max(0,amount)));
+      h.rim=add(h.rim,.74*k);
+      h.toe=side*Math.max(Math.abs(h.toe),Math.min(.065,add(h.toe,.03*k)));
+      h.camber=side*Math.max(Math.abs(h.camber),Math.min(.09,add(h.camber,.04*k)));
+      h.damper=add(h.damper,.8*(k-.24));
+      h.arm=bends[i]=add(h.arm,.72*(k-.55));
+      h.tie=add(h.tie,.55*(k-.55));
+      syncWheels();st.onWheelDamage?.(i);
+    };
     function bendHub(d,nx,nz){
       const i=d.wheel,bit=1<<i,side=i%2?-1:1;
       if(st.missing&bit){
@@ -126,7 +141,7 @@ const CarDamage=(()=>{
       const damper=Math.max(old?.damper||0,k*(.42+.5*inward));
       const rim=Math.max(old?.rim||0,k*(.55+.45*inward));
       hubs[i]={inset,setback,tie,damper,rim,arm:k,dx:-side*inset,dz:(i<2?-1:1)*setback,
-        camber:side*k*(.12+inset),toe:side*(.086*tie+.5*setback),sag:.068*k};
+        camber:side*Math.max(Math.abs(old?.camber||0),k*(.12+inset)),toe:side*Math.max(Math.abs(old?.toe||0),.086*tie+.5*setback),sag:.068*k};
     }
     let lifted=null,glass=null;
     const local=new T.Matrix4();
@@ -590,7 +605,8 @@ const CarDamage=(()=>{
         if(h)for(const k of ['inset','setback','tie','arm','dx','dz','camber','toe','sag'])h[k]=0;
       }
       if(h&&flags&4)h.damper=0;
-      if(h&&!h.arm&&!h.damper&&!h.rim)hubs[i]=null;
+      if(h&&flags&8&&!h.arm&&!h.tie)h.toe=h.camber=0;
+      if(h&&!h.arm&&!h.damper&&!h.rim&&!h.toe&&!h.camber)hubs[i]=null;
       st.pull=(bends[0]-bends[1])*.032+(bends[2]-bends[3])*.012;
       st.bendDrag=bends.reduce((a,b)=>a+b,0)*680;
     }

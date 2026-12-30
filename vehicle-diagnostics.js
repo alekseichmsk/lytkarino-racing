@@ -50,6 +50,7 @@ const VehicleDiagnostics=(()=>{
    if(b.discWear>.85)issue('disc',(drum?'Износ барабана ':'Износ диска ')+pct(b.discWear),'Торможение слабее','disc',b.discWear>=.98);
    if(b.fluidC>190)issue('heat','Жидкость '+Math.round(b.fluidC)+' °C','Падает давление · Дайте тормозам остыть',null,true);
    if(h?.arm||h?.tie)issue('arm','Деформация рычага или тяги','Нарушены углы установки','arm');
+   else if(h?.toe||h?.camber)issue('align','Сбиты углы установки','Увод машины и потеря сцепления','align');
    if(h?.damper)issue('damper','Повреждён амортизатор','Раскачка подвески','damp');
    if(h?.rim)issue('rim','Погнут колёсный диск','Биение колеса','rim');
    if(d?.axles[i])issue('axle',d.axles[i]>=1?'Обрыв полуоси':'Повреждена полуось','Потеря тяги','axle',d.axles[i]>=1);

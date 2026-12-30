@@ -25,7 +25,7 @@ const Tyres=(()=>{
       set.pushLoad=set.spin=set.extra=set.scrape=set.wet=set.speed=0;
       contacts.fill(0);scrub.fill(0);
       for(const w of wheels)Object.assign(w,{spin:0,slip:0,spinSpeed:0,omega:0,slipRatio:0,slipAngle:0,rim:0,roll:0,sideSpeed:0,
-        kind:0,depth:0,film:0,inWater:false,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
+        kind:0,depth:0,film:0,inWater:false,sf:0,mudCarry:0,softRut:0,roadY:0,holeDepth:0,pitDepth:0,pitJump:false,pool:0,splash:0,snowKick:0,previousDip:0,lastPitX:undefined,lastPitZ:undefined,last:null,weight:undefined,missing:false,jammed:false});
     }
     function update(st,weather,dt,materialAt,puddle,poolScale,traces,pits){
       const water=poolScale??(weather===2?1:weather===1?.57:0);
@@ -81,7 +81,7 @@ const Tyres=(()=>{
         const original=w.kind;
         const exposed=original===8?(st.clearedTyres?.[i]||0):original===9?.68*(st.saltedTyres?.[i]||0):0;
         if(exposed>.55)w.kind=5;
-        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
+        const delta=(st.roadAngles?.[i]??((front?st.frontAngle:st.rearAngle)||0))+(hub?.toe||0)+(st.casings?.[i]?.toe||0),cs=Math.cos(delta),sn=Math.sin(delta);
         const u=st.v-st.r*offset,v=st.vl+st.r*axle;
         const ground=u*cs+v*sn;
         w.roll=ground;w.sideSpeed=v*cs-u*sn;w.heading=st.h+delta;

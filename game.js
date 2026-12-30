@@ -1738,7 +1738,7 @@ function bodyTick(dt){lightTick();const delta=st.frontAngle||0;
  WH.forEach((w,i)=>{
   const hub=st.hubs[i];
   w.g.rotation.z=(st.casings?.[i]?.camber||0)+(hub?hub.camber*(1+.09*Math.cos(w.sp.rotation.x)):0);
-  w.g.rotation.y=(st.roadAngles?.[i]??(w.f?delta:(st.rearAngle||0)))+(hub?.toe||0);
+  w.g.rotation.y=(st.roadAngles?.[i]??(w.f?delta:(st.rearAngle||0)))+(hub?.toe||0)+(st.casings?.[i]?.toe||0);
   const omega=(st.jammed&(1<<i))?0:tyres.wheels[i].omega;
   w.sp.rotation.x+=omega*dt;});
  tailM.color.setHex(st.brk>.1||st.held||st.hillTime>0||st.hb?0xff1010:(lights?0x8a1010:0x400606));revM.color.setHex(st.sel==='R'?0xffffff:0x333333);
